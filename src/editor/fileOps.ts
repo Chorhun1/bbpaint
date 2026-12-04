@@ -16,6 +16,8 @@ import {
   setWindowTitle,
   stripExt,
   writeFile,
+  fileExists,
+  pickPath,
   backupBeforeSave,
   backupList,
   type BackupRow,
@@ -23,11 +25,13 @@ import {
   type RecoveryRow
 } from '../lib/ipc';
 import { BbpError, docFromImage, readBbp, thumbnail, writeBbp } from '../io/bbp';
+import { decodeGif, isGif } from '../io/gif';
 import { decodeImage, encodePng, pngDataUrl, type Image } from '../io/png';
 import { cropImage, opaqueBounds } from '../model/pixels';
 import { scaleInt } from '../model/resample';
 import { colorsFromImage, parsePalette, rgbaToU32 } from '../io/paletteFiles';
-import { editor as ed, type DocTab, type ExportCfg } from './state.svelte';
+import { editor as ed, type DocTab, type ExportCfg, type ExportFormat } from './state.svelte';
+import { encodeApng, encodeGif, type AnimFrame } from '../io/gif';
 import { settings } from './settings.svelte';
 import { palettes } from './palette.svelte';
 import { ui } from './ui.svelte';
@@ -35,6 +39,7 @@ import { ui } from './ui.svelte';
 const PROJECT_FILTER = { name: t('files.projectType'), extensions: ['bbp'] };
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
 const PALETTE_EXT = ['gpl', 'pal', 'hex'];
+export const VIDEO_EXT = ['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v'];
 
 const ext = (name: string) => name.toLowerCase().split('.').pop() ?? '';
 
@@ -73,6 +78,13 @@ export async function openPicked(f: PickedFile): Promise<void> {
       await palettes.create(p.name, p.colors.map(rgbaToU32));
       ed.toast('palette.imported', { name: p.name, n: p.colors.length });
       return;
+    } else if (e === 'gif' && isGif(f.bytes)) {
+      const frames = decodeGif(f.bytes);
+      if (!frames.length) throw new Error('empty gif');
+      if (frames.length === 1) {
+        ed.openTab(docFromImage(frames[0].img, stripExt(f.name), t('layers.defaultName', { n: 1 })), null);
+      } else ed.openFrames(stripExt(f.name), frames);
+      ed.tab.savedId = ed.tab.history.topId;
     } else {
       const img = await decodeImage(f.bytes, f.name);
       const doc = docFromImage(img, stripExt(f.name), t('layers.defaultName', { n: 1 }));
@@ -88,6 +100,11 @@ export async function openPicked(f: PickedFile): Promise<void> {
 }
 
 export async function openPath(path: string): Promise<void> {
+  if (VIDEO_EXT.includes(ext(path))) {
+    const { importVideo } = await import('./video');
+    await importVideo(path, stripExt(fileName(path)));
+    return;
+  }
   try {
     const bytes = await readFile(path);
     await openPicked({ path, name: fileName(path), bytes });
@@ -109,6 +126,61 @@ async function remember(tab: DocTab): Promise<void> {
   } catch (e) {
     console.error(e);
   }
+}
+
+// ---------- import as animation ----------
+/** File > Import: GIF, video, numbered PNGs (name_001.png, name_002.png ...) or a sprite sheet. */
+export async function importAnimation(kind: 'gif' | 'video' | 'sequence' | 'sheet'): Promise<void> {
+  if (kind === 'video') {
+    const p = await pickPath(t('files.importTitle'), [{ name: t('video.label'), extensions: VIDEO_EXT }]);
+    if (!p) return;
+    const { importVideo } = await import('./video');
+    await importVideo(p, stripExt(fileName(p)));
+    return;
+  }
+  if (kind === 'gif') {
+    const f = await pickFile(t('files.importTitle'), [{ name: 'GIF', extensions: ['gif'] }]);
+    if (f) await openPicked(f);
+    return;
+  }
+  const f = await pickFile(t('files.importTitle'), [{ name: t('files.imageType'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }]);
+  if (!f) return;
+  try {
+    if (kind === 'sheet') {
+      ed.sheetImport = { name: stripExt(f.name), img: await decodeImage(f.bytes, f.name) };
+      ed.dialog = 'sheetImport';
+      return;
+    }
+    const m = /^(.*?)(\d+)(\.[^.]+)$/.exec(f.path);
+    if (!m) return ed.toast('files.notSequence');
+    const [, head, num, tail] = m;
+    const imgs: { img: Image; delayMs: number }[] = [];
+    for (let n = Number(num); imgs.length < 2000; n++) {
+      const p = `${head}${String(n).padStart(num.length, '0')}${tail}`;
+      if (n !== Number(num) && !(await fileExists(p))) break;
+      const bytes = n === Number(num) ? f.bytes : await readFile(p);
+      const img = await decodeImage(bytes, p);
+      if (imgs.length && (img.width !== imgs[0].img.width || img.height !== imgs[0].img.height)) break;
+      imgs.push({ img, delayMs: 100 });
+    }
+    ed.openFrames(stripExt(fileName(head)).replace(/[_\-\s]+$/, '') || stripExt(f.name), imgs);
+    ed.toast('files.sequenceOpened', { n: imgs.length });
+  } catch (e) {
+    failed(e);
+  }
+}
+
+/** Cuts a sprite sheet into frames: a grid of `cols` x `rows` cells. */
+export function sliceSheet(img: Image, cols: number, rows: number, count: number, delayMs: number): { img: Image; delayMs: number }[] {
+  const fw = Math.floor(img.width / cols), fh = Math.floor(img.height / rows);
+  const out: { img: Image; delayMs: number }[] = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      if (out.length >= count) break;
+      const cell = cropImage(img, { x: c * fw, y: r * fh, w: fw, h: fh });
+      out.push({ img: cell, delayMs });
+    }
+  return out;
 }
 
 // ---------- save ----------
@@ -148,7 +220,7 @@ const safeName = (name: string) => (name || t('doc.untitled')).replace(/[\\/:*?"
 /** Ctrl+E: repeats the last export of this project; the first time (or with `as`) opens the export dialog. */
 export async function quickExport(as = false): Promise<void> {
   const tab = ed.tab;
-  if (!as && tab.exportCfg && ext(tab.exportCfg.path) === 'png') {
+  if (!as && tab.exportCfg) {
     await doExport(tab.exportCfg);
     return;
   }
@@ -164,10 +236,108 @@ export function exportImage(cfg: Pick<ExportCfg, 'scale' | 'trim'>): Image {
   return scaleInt(img, Math.max(1, Math.min(20, Math.round(cfg.scale))));
 }
 
+/** Frame indexes an export covers. */
+export function exportFrames(range = 'all'): number[] {
+  const d = ed.doc;
+  const all = d.frames.map((_, i) => i);
+  if (d.mode !== 'animation' || range === 'current') return [d.activeFrame];
+  if (range === 'range' && ed.frameRange) {
+    const [a, b] = ed.frameRange;
+    return all.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+  const tag = d.tags.find((tg) => tg.id === range);
+  if (tag) return all.slice(tag.from, tag.to + 1);
+  return all;
+}
+
+/** The pictures of the chosen frames, trimmed to one shared box and scaled. */
+export function exportAnim(cfg: ExportCfg): AnimFrame[] {
+  const d = ed.doc;
+  const list = exportFrames(cfg.range);
+  const imgs = list.map((i) => ({ img: { width: d.width, height: d.height, data: ed.frameImage(i)! } as Image, delayMs: d.frames[i].durationMs }));
+  let box = { x: 0, y: 0, w: d.width, h: d.height };
+  if (cfg.trim) {
+    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+    for (const f of imgs) {
+      const b = opaqueBounds(f.img);
+      if (!b) continue;
+      x0 = Math.min(x0, b.x);
+      y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w);
+      y1 = Math.max(y1, b.y + b.h);
+    }
+    if (x1 >= 0) box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  const k = Math.max(1, Math.min(20, Math.round(cfg.scale)));
+  return imgs.map((f) => ({ img: scaleInt(cfg.trim ? cropImage(f.img, box) : f.img, k), delayMs: f.delayMs }));
+}
+
+/** Packs frames into one picture, plus Aseprite-style JSON describing it. */
+export function spriteSheet(cfg: ExportCfg, imageName: string): { img: Image; json: string } {
+  const frames = exportAnim(cfg);
+  const fw = frames[0].img.width, fh = frames[0].img.height;
+  const n = frames.length;
+  const pad = Math.max(0, Math.min(64, cfg.sheetPad ?? 0));
+  const cols = cfg.sheetLayout === 'column' ? 1 : cfg.sheetLayout === 'grid' ? Math.max(1, Math.min(n, cfg.sheetCols ?? Math.ceil(Math.sqrt(n)))) : n;
+  const rows = Math.ceil(n / cols);
+  const W = cols * fw + (cols - 1) * pad, H = rows * fh + (rows - 1) * pad;
+  const data = new Uint8ClampedArray(W * H * 4);
+  const list = exportFrames(cfg.range);
+  const meta: unknown[] = [];
+  frames.forEach((f, i) => {
+    const x = (i % cols) * (fw + pad), y = Math.floor(i / cols) * (fh + pad);
+    for (let r = 0; r < fh; r++) data.set(f.img.data.subarray(r * fw * 4, (r + 1) * fw * 4), ((y + r) * W + x) * 4);
+    meta.push({
+      filename: `${ed.doc.name} ${list[i] + 1}`,
+      frame: { x, y, w: fw, h: fh },
+      rotated: false,
+      trimmed: cfg.trim,
+      spriteSourceSize: { x: 0, y: 0, w: fw, h: fh },
+      sourceSize: { w: fw, h: fh },
+      duration: f.delayMs
+    });
+  });
+  const first = list[0];
+  const json = JSON.stringify(
+    {
+      frames: meta,
+      meta: {
+        app: 'bbpaint',
+        image: imageName,
+        format: 'RGBA8888',
+        size: { w: W, h: H },
+        scale: String(cfg.scale),
+        frameTags: ed.doc.tags
+          .filter((tg) => tg.to >= first && tg.from <= list[list.length - 1])
+          .map((tg) => ({ name: tg.name, from: Math.max(0, tg.from - first), to: Math.min(n - 1, tg.to - first), direction: 'forward', color: tg.color }))
+      }
+    },
+    null,
+    2
+  );
+  return { img: { width: W, height: H, data }, json };
+}
+
+const stem = (p: string) => p.replace(/\.[^./\\]+$/, '');
+
 export async function doExport(cfg: ExportCfg): Promise<boolean> {
+  const format: ExportFormat = cfg.format ?? 'png';
   try {
-    const bytes = encodePng(exportImage(cfg));
-    await writeFile(cfg.path, bytes);
+    if (format === 'png') await writeFile(cfg.path, encodePng(exportImage(cfg)));
+    else if (format === 'gif') await writeFile(cfg.path, encodeGif(exportAnim(cfg), cfg.loop ?? true));
+    else if (format === 'apng') await writeFile(cfg.path, encodeApng(exportAnim(cfg), cfg.loop ?? true));
+    else if (format === 'sheet') {
+      const sheet = spriteSheet(cfg, fileName(cfg.path));
+      await writeFile(cfg.path, encodePng(sheet.img));
+      if (cfg.sheetJson ?? true) await writeFile(`${stem(cfg.path)}.json`, new TextEncoder().encode(sheet.json));
+    } else if (format === 'frames') {
+      const frames = exportAnim(cfg);
+      const digits = Math.max(3, String(frames.length).length);
+      for (let i = 0; i < frames.length; i++) await writeFile(`${stem(cfg.path)}_${String(i + 1).padStart(digits, '0')}.png`, encodePng(frames[i].img));
+    } else if (format === 'video') {
+      const { exportVideo } = await import('./video');
+      if (!(await exportVideo(cfg, exportAnim(cfg)))) return false;
+    }
   } catch (e) {
     failed(e, 'files.writeFailed');
     return false;
@@ -178,11 +348,14 @@ export async function doExport(cfg: ExportCfg): Promise<boolean> {
   return true;
 }
 
-export async function pickExportPath(current: string): Promise<string | null> {
-  const name = current ? fileName(current) : `${safeName(ed.doc.name)}.png`;
-  const p = await pickSavePath(t('files.exportTitle'), name, [{ name: 'PNG', extensions: ['png'] }], current ? dirOf(current) : settings.v.lastExportFolder || settings.v.lastFolder);
+export const FORMAT_EXT: Record<ExportFormat, string> = { png: 'png', gif: 'gif', apng: 'png', sheet: 'png', frames: 'png', video: 'mp4' };
+
+export async function pickExportPath(current: string, format: ExportFormat = 'png'): Promise<string | null> {
+  const want = format === 'video' ? ['mp4', 'webm', 'mov'] : [FORMAT_EXT[format]];
+  const base = current ? stem(fileName(current)) : safeName(ed.doc.name);
+  const p = await pickSavePath(t('files.exportTitle'), `${base}.${want[0]}`, [{ name: want[0].toUpperCase(), extensions: want }], current ? dirOf(current) : settings.v.lastExportFolder || settings.v.lastFolder);
   if (!p) return null;
-  return ext(p) === 'png' ? p : p + '.png';
+  return want.includes(ext(p)) ? p : `${p}.${want[0]}`;
 }
 
 // ---------- close and quit ----------

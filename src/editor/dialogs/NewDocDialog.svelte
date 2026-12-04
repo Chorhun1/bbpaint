@@ -1,5 +1,5 @@
 <script lang="ts">
-  // New canvas (SPEC 4.0, 4.1): size presets, picture/animation (animation comes later), background.
+  // New canvas (SPEC 4.0, 4.1): size presets, picture or animation, background.
   import { t } from '../../i18n';
   import Dialog from '../../ui/Dialog.svelte';
   import NumberField from '../../ui/NumberField.svelte';
@@ -16,13 +16,14 @@
   // svelte-ignore state_referenced_locally
   let height = $state(preset);
   let bg = $state<'transparent' | 'white' | 'right'>('transparent');
+  let mode = $state<'image' | 'animation'>('image');
   const PRESETS = [16, 32, 64, 128, 256];
   let nameField: { settle: () => Promise<void> } | undefined = $state();
 
   async function create() {
     await nameField?.settle();
     const fill: RGBA | null = bg === 'white' ? [255, 255, 255, 255] : bg === 'right' ? ed.rightColor : null;
-    ed.newDocument(width, height, name, fill);
+    ed.newDocument(width, height, name, fill, mode);
     onclose();
   }
 </script>
@@ -38,12 +39,10 @@
       label={t('newDoc.kind')}
       options={[
         { value: 'image', label: t('newDoc.image') },
-        { value: 'animation', label: t('newDoc.animationLater') }
+        { value: 'animation', label: t('newDoc.animation') }
       ]}
-      value="image"
-      onchange={(v) => {
-        if (v === 'animation') ed.toast('newDoc.animationNotReady');
-      }} />
+      value={mode}
+      onchange={(v) => (mode = v as 'image' | 'animation')} />
   </div>
   <div class="row">
     <span class="lbl">{t('newDoc.presets')}</span>

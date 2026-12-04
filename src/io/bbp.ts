@@ -38,6 +38,7 @@ type Manifest = {
   activeFrame: number;
   activeLayerId: string;
   guides: Doc['guides'];
+  tags?: Doc['tags'];
   root: NodeJson[];
   extra?: Record<string, unknown>;
 };
@@ -59,6 +60,7 @@ export function thumbnail(doc: Doc, max = 96): Image {
 
 export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Array {
   const files: Record<string, Uint8Array> = {};
+  const written = new Map<Cel, string>(); // linked cels (shared between frames) are stored once
   const nodeJson = (n: LayerNode): NodeJson => {
     const base = {
       id: n.id,
@@ -78,8 +80,14 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
         cels[f.id] = null;
         continue;
       }
+      const known = written.get(cel);
+      if (known) {
+        cels[f.id] = known;
+        continue;
+      }
       const file = `cels/${n.id}_${f.id}.png`;
       files[file] = encodePng(gridToImage(cel.grid));
+      written.set(cel, file);
       cels[f.id] = file;
     }
     return { ...base, cels };
@@ -96,6 +104,7 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
     activeFrame: doc.activeFrame,
     activeLayerId: doc.activeLayerId,
     guides: doc.guides.map((g) => ({ ...g })),
+    tags: doc.tags.map((t) => ({ ...t })),
     root: doc.root.children.map(nodeJson),
     extra
   };
@@ -130,6 +139,7 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
   if (W < 1 || H < 1 || W > MAX_SIDE || H > MAX_SIDE) throw new BbpError('files.badSize');
   const frames: Frame[] = Array.isArray(m.frames) && m.frames.length ? m.frames.map((f) => ({ id: String(f.id), durationMs: Number(f.durationMs) || 100 })) : [{ id: newId('frame'), durationMs: 100 }];
 
+  const loadedCels = new Map<string, Cel>();
   const node = (j: NodeJson): LayerNode => {
     const base = {
       id: String(j.id || newId('layer')),
@@ -144,12 +154,19 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
     const cels = new Map<string, Cel>();
     for (const f of frames) {
       const file = j.cels?.[f.id];
+      const shared = file ? loadedCels.get(file) : undefined;
+      if (shared) {
+        cels.set(f.id, shared);
+        continue;
+      }
       let grid = new TileGrid(W, H);
       if (file && files[file]) {
         const img = decodePng(files[file]);
         if (img && img.width === W && img.height === H) grid = imageToGrid(img);
       }
-      cels.set(f.id, { id: newId('cel'), grid });
+      const cel = { id: newId('cel'), grid };
+      if (file) loadedCels.set(file, cel);
+      cels.set(f.id, cel);
     }
     return { ...base, kind: 'pixel', cels } as PixelLayer;
   };
@@ -178,12 +195,29 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
     root,
     activeLayerId: ids.has(m.activeLayerId) ? m.activeLayerId : (firstPixel(children) ?? children[0]?.id ?? ''),
     selection: null,
+    tags: Array.isArray(m.tags) ? m.tags.filter((t) => t && Number.isFinite(t.from) && Number.isFinite(t.to)).map((t) => ({ id: newId('tag'), name: String(t.name ?? ''), color: String(t.color ?? '#4a9cf0'), from: Math.max(0, t.from | 0), to: Math.min(frames.length - 1, t.to | 0) })) : [],
     guides: Array.isArray(m.guides) ? m.guides.filter((g) => g && (g.axis === 'x' || g.axis === 'y')).map((g) => ({ id: newId('guide'), axis: g.axis, pos: Number(g.pos) || 0 })) : []
   };
   return { doc, extra: m.extra ?? {} };
 }
 
 /** A new document from a flat image (PNG/JPG/WebP open). */
+/** A new animation from a list of pictures (GIF, video, sprite sheet, numbered PNGs). */
+export function docFromFrames(list: { img: Image; delayMs: number }[], name: string, layerName: string): Doc {
+  const doc = docFromImage(list[0].img, name, layerName);
+  const layer = doc.root.children[0] as PixelLayer;
+  doc.mode = 'animation';
+  doc.frames = [];
+  layer.cels = new Map();
+  for (const f of list) {
+    if (f.img.width !== doc.width || f.img.height !== doc.height) continue;
+    const fr: Frame = { id: newId('frame'), durationMs: Math.max(10, Math.min(60000, Math.round(f.delayMs))) };
+    doc.frames.push(fr);
+    layer.cels.set(fr.id, { id: newId('cel'), grid: imageToGrid(f.img) });
+  }
+  return doc;
+}
+
 export function docFromImage(img: Image, name: string, layerName: string): Doc {
   if (img.width > MAX_SIDE || img.height > MAX_SIDE) throw new BbpError('files.badSize');
   const frame: Frame = { id: newId('frame'), durationMs: 100 };
@@ -209,6 +243,7 @@ export function docFromImage(img: Image, name: string, layerName: string): Doc {
     root: { kind: 'group', id: newId('group'), name: 'root', visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', collapsed: false, children: [layer] },
     activeLayerId: layer.id,
     selection: null,
-    guides: []
+    guides: [],
+    tags: []
   };
 }

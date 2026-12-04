@@ -4,6 +4,7 @@ mod files;
 mod icons;
 mod library;
 mod settings;
+mod video;
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -197,6 +198,51 @@ fn data_dir_move(target: String, state: State<'_, AppState>) -> Res<()> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+// ---------- video (FFmpeg on the user's machine) ----------
+fn ffmpeg_path(state: &AppState) -> Option<std::path::PathBuf> {
+    let custom = settings::load(&state.paths.settings).get("ffmpegPath").and_then(|v| v.as_str()).map(String::from);
+    video::find(custom.as_deref(), &state.paths.data_dir)
+}
+
+/// Where FFmpeg was found, or null.
+#[tauri::command]
+fn video_status(state: State<'_, AppState>) -> Option<String> {
+    ffmpeg_path(&state).map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+fn video_work_dir() -> Res<String> {
+    Ok(video::work_dir("out")?.display().to_string())
+}
+
+#[tauri::command]
+fn video_encode(state: State<'_, AppState>, dir: String, out: String) -> Res<()> {
+    let ff = ffmpeg_path(&state).ok_or("ffmpeg-missing")?;
+    let dir = std::path::PathBuf::from(dir);
+    let result = video::encode(&ff, &dir, std::path::Path::new(&out));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+#[tauri::command]
+fn video_decode(state: State<'_, AppState>, path: String, fps: u32, max_frames: u32) -> Res<String> {
+    let ff = ffmpeg_path(&state).ok_or("ffmpeg-missing")?;
+    Ok(video::decode(&ff, std::path::Path::new(&path), fps, max_frames)?.display().to_string())
+}
+
+/// Removes one of our own work folders (only folders made by video_work_dir / video_decode).
+#[tauri::command]
+fn dir_remove(path: String) -> Res<()> {
+    let p = std::path::PathBuf::from(&path);
+    let tmp = std::env::temp_dir();
+    let ok = p.starts_with(&tmp) && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("bbpaint-"));
+    if !ok {
+        return Err("not a work folder".into());
+    }
+    std::fs::remove_dir_all(p).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -229,7 +275,12 @@ pub fn run() {
             recent_list,
             recent_add,
             recent_remove,
-            data_dir_move
+            data_dir_move,
+            video_status,
+            video_work_dir,
+            video_encode,
+            video_decode,
+            dir_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

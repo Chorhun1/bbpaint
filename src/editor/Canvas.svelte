@@ -147,6 +147,10 @@
     void ed.active;
     void ed.textEdit;
     void ed.textOpts;
+    void ed.onion;
+    void ed.playing;
+    void ed.rev;
+    void ed.histRev;
     void settings.v;
     schedule();
   });
@@ -172,6 +176,27 @@
     return [Math.min(a, b), ed.docY(y), Math.abs(b - a), h * ed.view.zoom];
   }
 
+  const onionCache = new WeakMap<Uint8ClampedArray, HTMLCanvasElement>();
+  /** A frame's picture as a tinted canvas for onion skinning. */
+  function onionCanvas(img: Uint8ClampedArray, W: number, H: number, tint: [number, number, number]): HTMLCanvasElement {
+    let c = onionCache.get(img);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const id = new ImageData(W, H);
+    for (let i = 0; i < W * H * 4; i += 4) {
+      if (!img[i + 3]) continue;
+      id.data[i] = (img[i] + tint[0] * 3) >> 2;
+      id.data[i + 1] = (img[i + 1] + tint[1] * 3) >> 2;
+      id.data[i + 2] = (img[i + 2] + tint[2] * 3) >> 2;
+      id.data[i + 3] = img[i + 3];
+    }
+    c.getContext('2d')!.putImageData(id, 0, 0);
+    onionCache.set(img, c);
+    return c;
+  }
+
   function drawOverlay() {
     const ctx = overlay?.getContext('2d');
     if (!ctx) return;
@@ -186,6 +211,28 @@
     const { zoom: z, panX, panY } = ed.view;
     const W = ed.doc.width, H = ed.doc.height;
     const s = settings.v;
+
+    // onion skin: earlier frames tinted red, later ones blue
+    if (ed.doc.mode === 'animation' && ed.onion.on && !ed.playing && ed.doc.frames.length > 1) {
+      const [rx, ry, rw, rh] = rectOf(0, 0, W, H);
+      for (const [dir, n, tint] of [[-1, ed.onion.before, [255, 60, 60]], [1, ed.onion.after, [60, 120, 255]]] as const) {
+        for (let k = n; k >= 1; k--) {
+          const fi = ed.doc.activeFrame + dir * k;
+          const img = fi >= 0 && fi < ed.doc.frames.length ? ed.frameImage(fi) : null;
+          if (!img) continue;
+          const c = onionCanvas(img, W, H, tint as unknown as [number, number, number]);
+          ctx.save();
+          ctx.globalAlpha = (ed.onion.opacity / 100) * (1 - (k - 1) / (n + 1));
+          ctx.imageSmoothingEnabled = false;
+          if (ed.flipView) {
+            ctx.translate(rx + rw, ry);
+            ctx.scale(-1, 1);
+            ctx.drawImage(c, 0, 0, rw, rh);
+          } else ctx.drawImage(c, rx, ry, rw, rh);
+          ctx.restore();
+        }
+      }
+    }
 
     // pixel grid (only the visible part)
     if (ed.showPixelGrid && z >= s.pixelGridMinZoom) {
@@ -556,6 +603,7 @@
 
   function onDown(e: PointerEvent) {
     ed.focusArea = 'canvas';
+    if (ed.playing) ed.stop();
     if (session || e.button > 2 || !ed.tabs.length) return;
     host.focus();
     const s = local(e);

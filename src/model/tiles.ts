@@ -100,6 +100,12 @@ export class TileGrid {
     return g;
   }
 
+  /** True when no stored tile has a visible pixel. */
+  isBlank(): boolean {
+    for (const t of this.tiles.values()) for (let i = 3; i < t.length; i += 4) if (t[i]) return false;
+    return true;
+  }
+
   /** Bytes held by stored tiles. */
   byteSize(): number {
     return this.tiles.size * TILE * TILE * 4;

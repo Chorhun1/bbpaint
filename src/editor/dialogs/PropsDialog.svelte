@@ -9,11 +9,12 @@
 
   let { onclose }: { onclose: () => void } = $props();
   let name = $state(ed.doc.name);
+  let mode = $state(ed.doc.mode);
   let field: { settle: () => Promise<void> } | undefined = $state();
 
   async function apply() {
     await field?.settle();
-    ed.setProps(name, ed.doc.mode);
+    ed.setProps(name, mode);
     onclose();
   }
 </script>
@@ -29,12 +30,10 @@
       label={t('newDoc.kind')}
       options={[
         { value: 'image', label: t('newDoc.image') },
-        { value: 'animation', label: t('newDoc.animationLater') }
+        { value: 'animation', label: t('newDoc.animation') }
       ]}
-      value="image"
-      onchange={(v) => {
-        if (v === 'animation') ed.toast('newDoc.animationNotReady');
-      }} />
+      value={mode}
+      onchange={(v) => (mode = v as 'image' | 'animation')} />
   </div>
   <div class="row">
     <span class="lbl">{t('newDoc.size')}</span>

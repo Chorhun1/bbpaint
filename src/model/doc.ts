@@ -40,7 +40,11 @@ export type Doc = {
   /** null = nothing selected (tools work on the whole layer) */
   selection: Selection | null;
   guides: Guide[];
+  /** Named frame ranges (animation), inclusive indexes. */
+  tags: Tag[];
 };
+
+export type Tag = { id: string; name: string; color: string; from: number; to: number };
 
 export type Guide = { id: string; axis: 'x' | 'y'; pos: number };
 
@@ -58,7 +62,7 @@ export function createDoc(name: string, width: number, height: number, layerName
   const frames: Frame[] = [{ id: newId('frame'), durationMs: 100 }];
   const layer = newPixelLayer(layerName, frames, width, height);
   const root = newGroup('root', [layer]);
-  return { id: newId('doc'), name, width, height, mode: 'image', frames, activeFrame: 0, root, activeLayerId: layer.id, selection: null, guides: [] };
+  return { id: newId('doc'), name, width, height, mode: 'image', frames, activeFrame: 0, root, activeLayerId: layer.id, selection: null, guides: [], tags: [] };
 }
 
 export const currentFrame = (doc: Doc): Frame => doc.frames[doc.activeFrame];

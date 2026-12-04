@@ -12,6 +12,7 @@
   import TextField from '../../ui/TextField.svelte';
   import NumberField from '../../ui/NumberField.svelte';
   import Select from '../../ui/Select.svelte';
+  import Timeline from './Timeline.svelte';
 
   let { dock = 'bottom' }: { dock?: DockId } = $props();
   const vertical = $derived(dock !== 'bottom');
@@ -125,7 +126,7 @@
 
 <svelte:window onpointerdown={(e) => { if (ctx && !(e.target as HTMLElement).closest?.('.lctx')) ctx = null; }} />
 
-<div class="lp" class:vertical role="presentation" onpointerdown={() => (ed.focusArea = 'layers')}>
+<div class="lp" class:vertical role="presentation" onpointerdown={(e) => (ed.focusArea = (e.target as HTMLElement).closest?.('.tl') ? 'timeline' : 'layers')}>
   <div class="bar">
     <button class="ib" title={t('layers.new')} aria-label={t('layers.new')} onclick={() => ed.addLayer()}><Icon id="layer-new" size={15} /></button>
     <button class="ib" title={t('layers.newGroup')} aria-label={t('layers.newGroup')} onclick={() => ed.addGroup()}><Icon id="layer-new-group" size={15} /></button>
@@ -150,6 +151,7 @@
     {/if}
   </div>
 
+  <div class="body" class:anim={isAnim}>
   <div class="list" role="tree" aria-label={t('layers.title')} aria-multiselectable="true">
     {#each rows as { node, depth, hidden, locked } (node.id)}
       {@const sel = ed.selectedLayers.has(node.id)}
@@ -235,6 +237,10 @@
       </div>
     {/each}
   </div>
+  {#if isAnim}
+    <Timeline />
+  {/if}
+  </div>
 </div>
 
 {#if ctx}
@@ -294,11 +300,34 @@
     margin-left: 10px;
     color: var(--ui-text-dim);
   }
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .list {
     flex: 1;
     overflow-y: auto;
     min-height: 0;
     padding: 2px 0 8px;
+  }
+  /* animation, panel along the bottom: layers on the left, frames on the right */
+  .lp:not(.vertical) .body.anim {
+    flex-direction: row;
+  }
+  .lp:not(.vertical) .body.anim .list {
+    flex: 0 0 auto;
+    width: clamp(220px, 32%, 420px);
+    border-right: 1px solid var(--ui-border);
+  }
+  .lp:not(.vertical) .body.anim :global(.tl) {
+    flex: 1;
+    min-width: 0;
+    border-top: 0;
+  }
+  .lp.vertical .body.anim .list {
+    min-height: 96px;
   }
   .row {
     position: relative;

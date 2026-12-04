@@ -31,6 +31,7 @@
   import ExportDialog from './dialogs/ExportDialog.svelte';
   import SettingsDialog from './dialogs/SettingsDialog.svelte';
   import EffectDialog from './dialogs/EffectDialog.svelte';
+  import SheetImportDialog from './dialogs/SheetImportDialog.svelte';
   import { EFFECT_GROUPS } from '../model/effects';
   import SmallDialogs from './dialogs/SmallDialogs.svelte';
   import { recentList, type RecentRow, type BackupRow } from '../lib/ipc';
@@ -102,7 +103,18 @@
     void ed.active;
     void ed.leftTool, ed.rightTool, ed.leftColor, ed.rightColor, ed.pickerTarget, ed.leftBrush, ed.rightBrush, ed.leftOpts, ed.rightOpts, ed.view, ed.smoothing;
     void ed.selectedLayers;
+    void ed.playing;
     broadcast();
+  });
+
+  // an animation needs room for the frame strip under the layers: grow a short bottom dock once
+  let grewForAnim = false;
+  $effect(() => {
+    void ed.rev;
+    if (grewForAnim || !ed.tabs.length || ed.doc.mode !== 'animation') return;
+    const b = layout.l.docks.bottom;
+    if (b.slots.some((sl) => sl.stacks.some((st) => st.tabs.includes('layers'))) && b.size < 250) layout.setDockSize('bottom', 250);
+    grewForAnim = true;
   });
 
   // window title and the dirty marker
@@ -116,7 +128,6 @@
 
   const cmd = (id: string): MenuItem => ({ kind: 'cmd', id });
   const sep: MenuItem = { kind: 'sep' };
-  const later = (label: string): MenuItem => ({ kind: 'item', label: t(label), note: t('menu.later'), disabled: true });
 
   const menus: Menu[] = [
     {
@@ -147,7 +158,16 @@
         },
         cmd('file.export'),
         cmd('file.exportAs'),
-        later('menu.import'),
+        {
+          kind: 'sub',
+          label: t('menu.importAnim'),
+          items: () => [
+            { kind: 'item', label: t('import.gif'), action: () => void files.importAnimation('gif') },
+            { kind: 'item', label: t('import.sequence'), action: () => void files.importAnimation('sequence') },
+            { kind: 'item', label: t('import.sheet'), action: () => void files.importAnimation('sheet') },
+            { kind: 'item', label: t('import.video'), action: () => void files.importAnimation('video') }
+          ]
+        },
         sep,
         cmd('file.close'),
         cmd('file.home'),
@@ -221,6 +241,34 @@
           items: () => [cmd('layer.rotateCw'), cmd('layer.rotateCcw'), cmd('layer.rotate180'), sep, cmd('layer.flipCanvasH'), cmd('layer.flipCanvasV')]
         },
         { kind: 'item', label: t('menu.colorMode'), note: 'RGB', disabled: true }
+      ]
+    },
+    {
+      key: 'menu.frame',
+      items: () => [
+        cmd('frame.mode'),
+        sep,
+        cmd('frame.play'),
+        {
+          kind: 'sub',
+          label: t('timeline.loop'),
+          disabled: !ed.tabs.length || ed.doc.mode !== 'animation',
+          items: () => (['loop', 'pingpong', 'once'] as const).map((m) => ({ kind: 'item', label: t(`timeline.loop_${m}`), checked: ed.loopMode === m, action: () => (ed.loopMode = m) }))
+        },
+        cmd('frame.prev'),
+        cmd('frame.next'),
+        cmd('frame.first'),
+        cmd('frame.last'),
+        sep,
+        cmd('frame.new'),
+        cmd('frame.duplicate'),
+        cmd('frame.delete'),
+        cmd('frame.moveLeft'),
+        cmd('frame.moveRight'),
+        sep,
+        cmd('frame.link'),
+        cmd('frame.unlink'),
+        cmd('frame.onion')
       ]
     },
     {
@@ -477,6 +525,8 @@
   <ExportDialog onclose={closeDialog} />
 {:else if ed.dialog === 'effect' && ed.tabs.length}
   {#key ed.effectId}<EffectDialog id={ed.effectId} onclose={closeDialog} />{/key}
+{:else if ed.dialog === 'sheetImport' && ed.sheetImport}
+  <SheetImportDialog onclose={closeDialog} />
 {:else if ed.dialog === 'settings'}
   <SettingsDialog onclose={closeDialog} />
 {:else if ed.dialog === 'grow' || ed.dialog === 'shrink' || ed.dialog === 'border' || ed.dialog === 'about' || ed.dialog === 'shortcuts' || ed.dialog === 'saveLayout' || ed.dialog === 'labels'}

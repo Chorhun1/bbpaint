@@ -18,6 +18,7 @@ export type Command = {
 
 const hasDoc = () => ed.tabs.length > 0;
 const hasSel = () => hasDoc() && !!ed.doc.selection;
+const isAnim = () => hasDoc() && ed.doc.mode === 'animation';
 /** Ctrl+A a second time clears the selection. */
 const isAllSelected = () => {
   const b = ed.doc.selection?.bounds;
@@ -62,7 +63,7 @@ export const COMMANDS: Command[] = [
   { id: 'edit.paste', label: 'menu.paste', group: 'menu.edit', keys: ['Ctrl+V'], run: () => void files.pasteFromSystem(false) },
   { id: 'edit.pasteInPlace', label: 'menu.pasteInPlace', group: 'menu.edit', keys: ['Ctrl+Alt+V'], run: () => void files.pasteFromSystem(false, null, true), enabled: hasDoc },
   { id: 'edit.pasteNewLayer', label: 'menu.pasteNewLayer', group: 'menu.edit', keys: ['Ctrl+Shift+V'], run: () => void files.pasteFromSystem(true), enabled: hasDoc },
-  { id: 'edit.clear', label: 'menu.clear', group: 'menu.edit', keys: ['Delete', 'Backspace'], run: () => (ed.focusArea === 'layers' && !ed.doc.selection ? ed.deleteLayer() : ed.clearSelectionPixels()), enabled: hasDoc },
+  { id: 'edit.clear', label: 'menu.clear', group: 'menu.edit', keys: ['Delete', 'Backspace'], run: () => (ed.focusArea === 'timeline' && !ed.doc.selection ? ed.deleteFrames() : ed.focusArea === 'layers' && !ed.doc.selection ? ed.deleteLayer() : ed.clearSelectionPixels()), enabled: hasDoc },
   { id: 'edit.fill', label: 'menu.fill', group: 'menu.edit', keys: [], run: () => ed.fillSelection('left'), enabled: hasDoc },
   { id: 'edit.stroke', label: 'menu.strokeSelection', group: 'menu.edit', keys: [], run: () => ed.strokeSelection('left'), enabled: hasSel },
   { id: 'edit.makeBrush', label: 'menu.makeBrush', group: 'menu.edit', keys: ['Ctrl+B'], run: () => ed.makeBrush(), enabled: hasDoc },
@@ -110,6 +111,21 @@ export const COMMANDS: Command[] = [
   { id: 'layer.rotate180', label: 'menu.rotate180', group: 'menu.layer', keys: [], run: () => ed.rotateCanvas('180'), enabled: hasDoc },
   { id: 'layer.flipCanvasH', label: 'menu.flipCanvasH', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('h'), enabled: hasDoc },
   { id: 'layer.flipCanvasV', label: 'menu.flipCanvasV', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('v'), enabled: hasDoc },
+  // frames (animation)
+  { id: 'frame.mode', label: 'menu.animationMode', group: 'menu.frame', keys: [], run: () => ed.setMode(ed.doc.mode === 'animation' ? 'image' : 'animation'), enabled: hasDoc, checked: () => hasDoc() && ed.doc.mode === 'animation' },
+  { id: 'frame.play', label: 'timeline.play', group: 'menu.frame', keys: ['Enter'], run: () => ed.togglePlay(), enabled: isAnim, checked: () => ed.playing },
+  { id: 'frame.prev', label: 'timeline.prev', group: 'menu.frame', keys: [','], run: () => ed.setFrame(ed.doc.activeFrame - 1), enabled: isAnim },
+  { id: 'frame.next', label: 'timeline.next', group: 'menu.frame', keys: ['.'], run: () => ed.setFrame(ed.doc.activeFrame + 1), enabled: isAnim },
+  { id: 'frame.first', label: 'timeline.first', group: 'menu.frame', keys: ['Home'], run: () => ed.setFrame(0), enabled: isAnim },
+  { id: 'frame.last', label: 'timeline.last', group: 'menu.frame', keys: ['End'], run: () => ed.setFrame(ed.doc.frames.length - 1), enabled: isAnim },
+  { id: 'frame.new', label: 'timeline.newFrame', group: 'menu.frame', keys: ['Alt+N'], run: () => ed.addFrame(false), enabled: isAnim },
+  { id: 'frame.duplicate', label: 'timeline.duplicateFrame', group: 'menu.frame', keys: ['Alt+D'], run: () => ed.addFrame(true), enabled: isAnim },
+  { id: 'frame.delete', label: 'timeline.deleteFrame', group: 'menu.frame', keys: ['Alt+C'], run: () => ed.deleteFrames(), enabled: isAnim },
+  { id: 'frame.moveLeft', label: 'timeline.moveLeft', group: 'menu.frame', keys: [], run: () => ed.moveFrame(ed.doc.activeFrame, ed.doc.activeFrame - 1), enabled: isAnim },
+  { id: 'frame.moveRight', label: 'timeline.moveRight', group: 'menu.frame', keys: [], run: () => ed.moveFrame(ed.doc.activeFrame, ed.doc.activeFrame + 1), enabled: isAnim },
+  { id: 'frame.link', label: 'timeline.link', group: 'menu.frame', keys: [], run: () => ed.linkCels(), enabled: () => isAnim() && !!ed.frameRange },
+  { id: 'frame.unlink', label: 'timeline.unlink', group: 'menu.frame', keys: [], run: () => ed.unlinkCel(), enabled: () => isAnim() && ed.celState(ed.doc.activeFrame) === 'linked' },
+  { id: 'frame.onion', label: 'timeline.onion', group: 'menu.frame', keys: ['F3'], run: () => (ed.onion = { ...ed.onion, on: !ed.onion.on }), enabled: isAnim, checked: () => ed.onion.on },
   // view
   { id: 'view.zoomIn', label: 'menu.zoomIn', group: 'menu.view', keys: ['Ctrl+='], run: () => ed.zoomStep(1), enabled: hasDoc },
   { id: 'view.zoomOut', label: 'menu.zoomOut', group: 'menu.view', keys: ['Ctrl+-'], run: () => ed.zoomStep(-1), enabled: hasDoc },

@@ -125,6 +125,14 @@ export async function fileExists(path: string): Promise<boolean> {
 export const fileName = (path: string): string => path.replace(/^browser:/, '').split(/[\\/]/).pop() ?? path;
 export const stripExt = (name: string): string => name.replace(/\.[^.]+$/, '');
 
+/** Shows the system open dialog and returns the path only (large files such as videos). */
+export async function pickPath(title: string, filters: FileFilter[]): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const path = await open({ title, multiple: false, directory: false, filters });
+  return typeof path === 'string' ? path : null;
+}
+
 /** Shows the system open dialog and reads the chosen file. */
 export async function pickFile(title: string, filters: FileFilter[]): Promise<PickedFile | null> {
   if (isTauri()) {
@@ -350,4 +358,22 @@ export async function onFileDrop(handler: (files: PickedFile[]) => void, hover: 
     }
     handler(files);
   });
+}
+
+// ---------- video (FFmpeg on the user's machine) ----------
+export async function videoStatus(): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke<string | null>('video_status');
+}
+export async function videoWorkDir(): Promise<string> {
+  return invoke<string>('video_work_dir');
+}
+export async function videoEncode(dir: string, out: string): Promise<void> {
+  return invoke('video_encode', { dir, out });
+}
+export async function videoDecode(path: string, fps: number, maxFrames: number): Promise<string> {
+  return invoke<string>('video_decode', { path, fps, maxFrames });
+}
+export async function dirRemove(path: string): Promise<void> {
+  if (isTauri()) await invoke('dir_remove', { path }).catch(() => {});
 }

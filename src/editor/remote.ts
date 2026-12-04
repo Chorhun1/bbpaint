@@ -5,7 +5,7 @@ import { DocTab, editor as ed, rawEditor, satellitePanel, setRemoteSend, type Re
 import { settings, type AppSettings } from './settings.svelte';
 import { palettes } from './palette.svelte';
 import { layout, type PanelId, type PanelWindow } from './layout.svelte';
-import { createDoc, newId, type GroupNode, type LayerNode } from '../model/doc';
+import { createDoc, newId, type Frame, type GroupNode, type LayerNode, type Tag } from '../model/doc';
 import { t } from '../i18n';
 
 type Handler = (payload: unknown) => void;
@@ -39,7 +39,20 @@ type Snapshot = {
   view: { zoom: number; panX: number; panY: number };
   stageSize: { w: number; h: number };
   flipView: boolean;
-  doc: { name: string; width: number; height: number; mode: 'image' | 'animation'; activeLayerId: string; root: LiteNode[] } | null;
+  doc: {
+    name: string;
+    width: number;
+    height: number;
+    mode: 'image' | 'animation';
+    activeLayerId: string;
+    root: LiteNode[];
+    frames: Frame[];
+    activeFrame: number;
+    tags: Tag[];
+    cels: ReturnType<typeof ed.celState>[];
+  } | null;
+  playing: boolean;
+  frameThumbs?: string[];
   selected: string[];
   thumbs?: Record<string, string>; // base64 RGBA, THUMB x THUMB
   nav?: { w: number; h: number; b64: string };
@@ -65,7 +78,7 @@ function lite(n: LayerNode): LiteNode {
 
 // ---------- main window ----------
 const open = new Set<string>();
-let thumbCache: { key: string; thumbs: Record<string, string> } = { key: '', thumbs: {} };
+let thumbCache: { key: string; thumbs: Record<string, string>; frameThumbs: string[] } = { key: '', thumbs: {}, frameThumbs: [] };
 
 function snapshot(): Snapshot {
   const has = ed.tabs.length > 0;
@@ -76,7 +89,21 @@ function snapshot(): Snapshot {
     view: { ...ed.view },
     stageSize: { ...ed.stageSize },
     flipView: ed.flipView,
-    doc: has ? { name: ed.doc.name, width: ed.doc.width, height: ed.doc.height, mode: ed.doc.mode, activeLayerId: ed.doc.activeLayerId, root: ed.doc.root.children.map(lite) } : null,
+    doc: has
+      ? {
+          name: ed.doc.name,
+          width: ed.doc.width,
+          height: ed.doc.height,
+          mode: ed.doc.mode,
+          activeLayerId: ed.doc.activeLayerId,
+          root: ed.doc.root.children.map(lite),
+          frames: ed.doc.frames.map((f) => ({ ...f })),
+          activeFrame: ed.doc.activeFrame,
+          tags: ed.doc.tags.map((t) => ({ ...t })),
+          cels: ed.doc.mode === 'animation' ? ed.doc.frames.map((_, i) => ed.celState(i)) : []
+        }
+      : null,
+    playing: ed.playing,
     selected: [...ed.selectedLayers],
     history: has ? ed.history.list() : { labels: [], applied: 0 },
     canUndo: has && ed.history.canUndo,
@@ -96,9 +123,16 @@ function snapshot(): Snapshot {
           }
         });
       visit(ed.doc.root.children);
-      thumbCache = { key, thumbs };
+      const frameThumbs: string[] = [];
+      if (ed.doc.mode === 'animation' && ed.doc.frames.length <= 240)
+        ed.doc.frames.forEach((_, i) => {
+          const im = ed.frameThumb(i, THUMB);
+          frameThumbs.push(im ? b64(im.data) : '');
+        });
+      thumbCache = { key, thumbs, frameThumbs };
     }
     snap.thumbs = thumbCache.thumbs;
+    snap.frameThumbs = thumbCache.frameThumbs;
   }
   if (has && open.has('navigator')) {
     const im = ed.compositeImage();
@@ -232,18 +266,27 @@ export async function startSatellite(): Promise<void> {
     return s ? { data: unb64(s), w: THUMB, h: THUMB } : null;
   };
   raw.compositeImage = () => navImage;
+  raw.frameThumb = (i) => {
+    const s = snap?.frameThumbs?.[i];
+    return s ? { data: unb64(s), w: THUMB, h: THUMB } : null;
+  };
+  raw.celState = (i) => snap?.doc?.cels[i] ?? 'none';
   await on('bb:state', (p) => {
     snap = p as Snapshot;
     for (const k of TOOL_FIELDS) (raw as unknown as Record<string, unknown>)[k] = snap.tools[k];
     raw.view = snap.view;
     raw.stageSize = snap.stageSize;
     raw.flipView = snap.flipView;
+    raw.playing = snap.playing;
     navImage = snap.nav ? { data: unb64(snap.nav.b64), w: snap.nav.w, h: snap.nav.h } : null;
     if (snap.doc) {
       const doc = createDoc(snap.doc.name, snap.doc.width, snap.doc.height, '');
       doc.root = { ...(doc.root as GroupNode), id: newId('group'), children: snap.doc.root.map(toNode) };
       doc.activeLayerId = snap.doc.activeLayerId;
       doc.mode = snap.doc.mode;
+      doc.frames = snap.doc.frames;
+      doc.activeFrame = snap.doc.activeFrame;
+      doc.tags = snap.doc.tags;
       const tab = new DocTab(doc);
       const h = snap.history, cu = snap.canUndo, cr = snap.canRedo;
       tab.history.list = () => h;

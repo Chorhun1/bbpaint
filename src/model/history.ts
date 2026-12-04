@@ -1,10 +1,10 @@
 // Undo/redo (ARCHITECTURE 6). One entry = changed tiles (before/after) and/or a structural change.
 import { TILE, TileGrid, type Rect } from './tiles';
-import { cloneStructure, type Doc, type GroupNode } from './doc';
+import { cloneStructure, type Doc, type DocMode, type Frame, type GroupNode, type Tag } from './doc';
 import type { Selection } from './selection';
 
 type TilePatch = { grid: TileGrid; key: string; before: Uint8ClampedArray | null; after: Uint8ClampedArray | null };
-type Structure = { root: GroupNode; activeLayerId: string; width: number; height: number };
+type Structure = { root: GroupNode; activeLayerId: string; width: number; height: number; frames: Frame[]; activeFrame: number; tags: Tag[]; mode: DocMode };
 type SelPair = { before: Selection | null; after: Selection | null };
 
 export type Entry = {
@@ -87,7 +87,16 @@ export function tileRect(key: string): Rect {
   return { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
 }
 
-const snapshot = (doc: Doc): Structure => ({ root: cloneStructure(doc.root), activeLayerId: doc.activeLayerId, width: doc.width, height: doc.height });
+const snapshot = (doc: Doc): Structure => ({
+  root: cloneStructure(doc.root),
+  activeLayerId: doc.activeLayerId,
+  width: doc.width,
+  height: doc.height,
+  frames: doc.frames.map((f) => ({ ...f })),
+  activeFrame: doc.activeFrame,
+  tags: doc.tags.map((t) => ({ ...t })),
+  mode: doc.mode
+});
 const selBytes = (s: Selection | null) => (s ? s.mask.length : 0);
 
 export class History {
@@ -186,6 +195,10 @@ export class History {
       doc.activeLayerId = s.activeLayerId;
       doc.width = s.width;
       doc.height = s.height;
+      doc.frames = s.frames.map((f) => ({ ...f }));
+      doc.activeFrame = Math.min(s.activeFrame, doc.frames.length - 1);
+      doc.tags = s.tags.map((t) => ({ ...t }));
+      doc.mode = s.mode;
     }
     if (e.sel) doc.selection = e.sel[side];
     for (const p of e.patches) {

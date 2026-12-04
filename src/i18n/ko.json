@@ -252,7 +252,6 @@
     "saveAs": "다른 이름으로 저장",
     "export": "내보내기",
     "exportAs": "다른 이름으로 내보내기",
-    "import": "불러오기 (GIF, 영상)",
     "settings": "설정",
     "undo": "되돌리기",
     "redo": "다시하기",
@@ -351,22 +350,24 @@
     "saveNamed": "저장: {name}",
     "modify": "수정",
     "centerSelection": "가운데로",
-    "wrapStrokes": "가장자리 넘어 그리기"
+    "wrapStrokes": "가장자리 넘어 그리기",
+    "frame": "프레임",
+    "animationMode": "애니메이션 모드",
+    "importAnim": "애니메이션 불러오기"
   },
   "newDoc": {
     "title": "새로 만들기",
     "name": "이름",
     "kind": "종류",
     "image": "그림",
-    "animationLater": "애니메이션 (2단계)",
-    "animationNotReady": "애니메이션은 2단계에서 만들어요",
     "presets": "크기 고르기",
     "size": "직접 입력",
     "background": "배경",
     "bgTransparent": "투명",
     "bgWhite": "흰색",
     "bgRight": "오른쪽 색",
-    "create": "만들기"
+    "create": "만들기",
+    "animation": "애니메이션"
   },
   "palette": {
     "title": "팔레트",
@@ -512,7 +513,15 @@
     "shading": "쉐이딩",
     "gradient": "그라데이션",
     "text": "글자",
-    "recolor": "색 조절"
+    "recolor": "색 조절",
+    "newFrame": "새 프레임",
+    "duplicateFrame": "프레임 복제",
+    "deleteFrame": "프레임 삭제",
+    "moveFrame": "프레임 이동",
+    "frameDuration": "프레임 길이",
+    "linkCels": "프레임 연결",
+    "unlinkCel": "연결 끊기",
+    "tag": "태그"
   },
   "about": {
     "title": "버전 정보",
@@ -553,14 +562,34 @@
     "title": "내보내기",
     "run": "내보내기",
     "format": "형식",
-    "moreLater": "GIF, 스프라이트시트는 2단계",
     "file": "파일",
     "noFile": "아직 고르지 않았어요",
     "browse": "찾아보기",
     "scale": "배율",
     "trim": "투명한 여백 잘라내기",
-    "visibleOnly": "보이는 레이어만",
-    "result": "결과 크기: {w} × {h} px"
+    "result": "결과 크기: {w} × {h} px",
+    "f_png": "PNG (지금 프레임)",
+    "f_gif": "GIF 애니메이션",
+    "f_apng": "APNG 애니메이션 (반투명 유지)",
+    "f_sheet": "스프라이트 시트 PNG + JSON",
+    "f_frames": "프레임별 PNG",
+    "f_video": "영상 MP4 / WebM (FFmpeg)",
+    "frames": "프레임",
+    "frameCount": "{n}장",
+    "r_all": "모든 프레임",
+    "r_current": "지금 프레임",
+    "r_range": "고른 프레임",
+    "r_tag": "태그: {name}",
+    "loop": "계속 반복",
+    "layout": "배치",
+    "l_row": "가로 한 줄",
+    "l_column": "세로 한 줄",
+    "l_grid": "격자",
+    "cols": "가로 칸",
+    "pad": "칸 사이 간격",
+    "json": "JSON 같이 저장",
+    "framesNote": "{name}_001.png, {name}_002.png ... 처럼 저장돼요",
+    "videoFound": "FFmpeg: {path}"
   },
   "files": {
     "projectType": "bbpaint 프로젝트",
@@ -593,7 +622,10 @@
     "dropHere": "놓으면 열어요",
     "autoSaved": "자동 저장했어요: {name}",
     "backupName": "{name} (백업 {time})",
-    "nothingToReopen": "다시 열 프로젝트가 없어요"
+    "nothingToReopen": "다시 열 프로젝트가 없어요",
+    "importTitle": "애니메이션 불러오기",
+    "notSequence": "파일 이름 끝에 번호가 있어야 해요 (예: walk_001.png)",
+    "sequenceOpened": "이미지 {n}장을 애니메이션으로 열었어요"
   },
   "historyPanel": {
     "start": "처음 상태"
@@ -991,5 +1023,68 @@
     "blur": "번짐",
     "centerPoint": "중심",
     "length": "길이"
+  },
+  "timeline": {
+    "play": "재생",
+    "stop": "멈춤",
+    "prev": "이전 프레임",
+    "next": "다음 프레임",
+    "first": "첫 프레임",
+    "last": "마지막 프레임",
+    "loop": "반복 방식",
+    "loop_loop": "반복",
+    "loop_pingpong": "왕복",
+    "loop_once": "한 번만",
+    "position": "{n} / {total}",
+    "duration": "길이",
+    "fps": "{n} FPS",
+    "total": "전체 {s}초",
+    "newFrame": "새 프레임",
+    "duplicateFrame": "프레임 복제",
+    "deleteFrame": "프레임 삭제",
+    "moveLeft": "프레임 왼쪽으로",
+    "moveRight": "프레임 오른쪽으로",
+    "addTag": "태그 만들기",
+    "tagName": "태그 {n}",
+    "tagRename": "태그 이름 바꾸기",
+    "tagToRange": "고른 프레임으로 범위 맞추기",
+    "tagDelete": "태그 삭제",
+    "link": "고른 프레임 그림 연결",
+    "unlink": "연결 끊기",
+    "durationAll": "이 길이를 모든 프레임에",
+    "onion": "어니언 스킨",
+    "onionBefore": "앞",
+    "onionAfter": "뒤",
+    "onionOpacity": "진하기",
+    "frameN": "프레임 {n}",
+    "cel_none": "그룹",
+    "cel_empty": "빈 칸",
+    "cel_filled": "그림 있음",
+    "cel_linked": "다른 프레임과 연결됨"
+  },
+  "frames": {
+    "keepOne": "프레임은 하나 이상 있어야 해요"
+  },
+  "import": {
+    "gif": "GIF",
+    "sequence": "번호 붙은 이미지들 (name_001.png ...)",
+    "sheet": "스프라이트 시트",
+    "video": "영상 (FFmpeg 필요)"
+  },
+  "sheet": {
+    "title": "스프라이트 시트 불러오기",
+    "open": "열기",
+    "grid": "칸 나누기",
+    "cols": "가로 칸",
+    "rows": "세로 칸",
+    "count": "프레임 수",
+    "cell": "한 칸 크기: {w} × {h} px"
+  },
+  "video": {
+    "label": "영상",
+    "missing": "영상을 다루려면 FFmpeg가 필요해요. 설정 > 외부 프로그램에서 ffmpeg.exe 위치를 정해 주세요.",
+    "working": "FFmpeg로 처리하는 중이에요...",
+    "failed": "영상 처리에 실패했어요: {why}",
+    "tooBig": "영상 크기가 너무 커요 (2048 × 2048 까지)"
   }
 }

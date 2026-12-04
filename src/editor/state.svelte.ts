@@ -20,6 +20,7 @@ import {
   type Cel,
   type Doc,
   type DocMode,
+  type Tag,
   type GroupNode,
   type LayerNode,
   type PixelLayer
@@ -37,6 +38,7 @@ import { opaqueBounds } from '../model/pixels';
 
 const opaqueBoundsOf = (g: TileGrid) => opaqueBounds(gridToImage(g));
 import type { Image } from '../io/png';
+import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
 import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
@@ -146,7 +148,20 @@ export function labelColor(i: number): string {
   return i > 0 ? (settings.v.labelColors[i - 1] ?? '') : '';
 }
 
-export type ExportCfg = { path: string; scale: number; trim: boolean };
+export type ExportFormat = 'png' | 'gif' | 'apng' | 'sheet' | 'frames' | 'video';
+export type ExportCfg = {
+  path: string;
+  scale: number;
+  trim: boolean;
+  format?: ExportFormat;
+  /** 'all', 'current', 'range' (frames picked in the timeline) or a tag id */
+  range?: string;
+  sheetLayout?: 'row' | 'column' | 'grid';
+  sheetCols?: number;
+  sheetPad?: number;
+  sheetJson?: boolean;
+  loop?: boolean;
+};
 
 /** One open document: its pixels, undo history, file path and view. */
 export class DocTab {
@@ -179,7 +194,8 @@ export type DialogKind =
   | 'border'
   | 'saveLayout'
   | 'labels'
-  | 'effect';
+  | 'effect'
+  | 'sheetImport';
 
 export class Editor {
   tabs = $state.raw<DocTab[]>([]);
@@ -225,7 +241,7 @@ export class Editor {
 
   selectedLayers = $state.raw<Set<string>>(new Set());
   /** Where the last click was: Delete removes layers when the layer list has focus. */
-  focusArea: 'canvas' | 'layers' = 'canvas';
+  focusArea: 'canvas' | 'layers' | 'timeline' = 'canvas';
   clip: Clip | null = null;
   clipFresh = false;
 
@@ -234,6 +250,8 @@ export class Editor {
   brushAdjust = $state<{ side: Side; x: number; y: number } | null>(null);
   overlayRev = $state(0); // overlay needs redraw (cursor, axes, brush size)
   dialog = $state<DialogKind | null>(null);
+  /** Picture waiting in the sprite sheet import dialog. */
+  sheetImport: { name: string; img: Image } | null = null;
   effectId = $state<EffectId>('outline');
   screen = $state<'home' | 'editor'>('home');
 
@@ -356,6 +374,12 @@ export class Editor {
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) grid.write(x, y, fill);
     }
     this.openTab(doc);
+  }
+
+  /** Opens pictures as a new animation tab. */
+  openFrames(name: string, list: { img: Image; delayMs: number }[], path: string | null = null): void {
+    const doc = docFromFrames(list, name, t('layers.defaultName', { n: 1 }));
+    this.openTab(doc, path);
   }
 
   bump(): void {
@@ -1167,6 +1191,225 @@ export class Editor {
     );
   }
 
+  // ---------- frames (animation mode) ----------
+  playing = $state(false);
+  loopMode = $state<'loop' | 'pingpong' | 'once'>('loop');
+  onion = $state({ on: false, before: 1, after: 1, opacity: 45 });
+  /** Frames picked in the timeline (Shift+click), for tags and deleting several at once. */
+  frameRange = $state<[number, number] | null>(null);
+  private playTimer = 0;
+  private playDir = 1;
+
+  get frameCount(): number {
+    return this.doc.frames.length;
+  }
+
+  setFrame(i: number): void {
+    const d = this.doc;
+    const n = Math.max(0, Math.min(d.frames.length - 1, i));
+    if (n === d.activeFrame) return;
+    d.activeFrame = n;
+    this.invalidateHook?.();
+    this.rev++;
+    this.requestRender();
+  }
+
+  /** Adds an empty frame after the current one (or a copy of it). */
+  addFrame(copy = false): void {
+    const d = this.doc;
+    const f = { id: newId('frame'), durationMs: d.frames[d.activeFrame]?.durationMs ?? 100 };
+    const src = d.frames[d.activeFrame];
+    this.structural(copy ? 'history.duplicateFrame' : 'history.newFrame', () => {
+      for (const l of allPixelLayers(d)) {
+        const c = l.cels.get(src.id);
+        l.cels = new Map(l.cels);
+        l.cels.set(f.id, { id: newId('cel'), grid: copy && c ? c.grid.clone() : new TileGrid(d.width, d.height) });
+      }
+      d.frames.splice(d.activeFrame + 1, 0, f);
+      d.activeFrame++;
+      d.tags = d.tags.map((t) => ({ ...t, to: t.to >= d.activeFrame - 1 && t.from < d.activeFrame ? t.to + 1 : t.to >= d.activeFrame ? t.to + 1 : t.to, from: t.from >= d.activeFrame ? t.from + 1 : t.from }));
+    });
+  }
+
+  deleteFrames(): void {
+    const d = this.doc;
+    const [a, b] = this.frameRange ?? [d.activeFrame, d.activeFrame];
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    if (hi - lo + 1 >= d.frames.length) return this.toast('frames.keepOne');
+    this.structural('history.deleteFrame', () => {
+      const gone = d.frames.splice(lo, hi - lo + 1);
+      for (const l of allPixelLayers(d)) {
+        l.cels = new Map(l.cels);
+        for (const f of gone) l.cels.delete(f.id);
+      }
+      const n = hi - lo + 1;
+      d.tags = d.tags
+        .map((t) => ({ ...t, from: t.from > hi ? t.from - n : Math.min(t.from, lo), to: t.to > hi ? t.to - n : t.to >= lo ? Math.max(lo - 1, t.from > hi ? t.from - n : Math.min(t.from, lo)) : t.to }))
+        .filter((t) => t.to >= t.from && t.from < d.frames.length);
+      d.activeFrame = Math.min(lo, d.frames.length - 1);
+    });
+    this.frameRange = null;
+  }
+
+  moveFrame(from: number, to: number): void {
+    const d = this.doc;
+    if (from === to || to < 0 || to >= d.frames.length) return;
+    this.structural('history.moveFrame', () => {
+      const [f] = d.frames.splice(from, 1);
+      d.frames.splice(to, 0, f);
+      d.activeFrame = to;
+    });
+  }
+
+  setFrameDuration(ms: number, all = false): void {
+    const d = this.doc;
+    const v = Math.max(10, Math.min(60000, Math.round(ms)));
+    const [a, b] = all ? [0, d.frames.length - 1] : (this.frameRange ?? [d.activeFrame, d.activeFrame]);
+    this.structural('history.frameDuration', () => {
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) d.frames[i].durationMs = v;
+    });
+  }
+
+  /** Makes the picked frames share the active layer's picture (linked cels). */
+  linkCels(): void {
+    const d = this.doc;
+    const l = this.activeNode;
+    if (l?.kind !== 'pixel' || !this.frameRange) return;
+    const [a, b] = this.frameRange;
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    const base = l.cels.get(d.frames[lo].id);
+    if (!base) return;
+    this.structural('history.linkCels', () => {
+      l.cels = new Map(l.cels);
+      for (let i = lo + 1; i <= hi; i++) l.cels.set(d.frames[i].id, base);
+    });
+  }
+
+  unlinkCel(): void {
+    const d = this.doc;
+    const l = this.activeNode;
+    if (l?.kind !== 'pixel') return;
+    const f = d.frames[d.activeFrame];
+    const c = l.cels.get(f.id);
+    if (!c) return;
+    this.structural('history.unlinkCel', () => {
+      l.cels = new Map(l.cels);
+      l.cels.set(f.id, { id: newId('cel'), grid: c.grid.clone() });
+    });
+  }
+
+  isLinked(l: PixelLayer, frameIndex: number): boolean {
+    const d = this.doc;
+    const c = l.cels.get(d.frames[frameIndex]?.id);
+    if (!c) return false;
+    return d.frames.some((f, i) => i !== frameIndex && l.cels.get(f.id) === c);
+  }
+
+  addTag(name: string, color: string): void {
+    const d = this.doc;
+    const [a, b] = this.frameRange ?? [d.activeFrame, d.activeFrame];
+    this.structural('history.tag', () => d.tags.push({ id: newId('tag'), name, color, from: Math.min(a, b), to: Math.max(a, b) }));
+  }
+
+  editTag(id: string, patch: Partial<Tag> | null): void {
+    const d = this.doc;
+    this.structural('history.tag', () => {
+      d.tags = patch ? d.tags.map((t) => (t.id === id ? { ...t, ...patch } : t)) : d.tags.filter((t) => t.id !== id);
+    });
+  }
+
+  setMode(mode: DocMode): void {
+    if (mode === this.doc.mode) return;
+    this.stop();
+    this.structural('history.props', () => (this.doc.mode = mode));
+  }
+
+  /** Enter: play or stop. Plays the tag the current frame is in, or every frame. */
+  togglePlay(): void {
+    if (this.playing) this.stop();
+    else this.play();
+  }
+
+  play(): void {
+    if (this.doc.frames.length < 2) return;
+    this.playing = true;
+    this.playDir = 1;
+    const tick = () => {
+      if (!this.playing) return;
+      const d = this.doc;
+      const tag = d.tags.find((t) => d.activeFrame >= t.from && d.activeFrame <= t.to);
+      const lo = tag ? tag.from : 0, hi = tag ? tag.to : d.frames.length - 1;
+      let next = d.activeFrame + this.playDir;
+      if (next > hi || next < lo) {
+        if (this.loopMode === 'once') return this.stop();
+        if (this.loopMode === 'pingpong') {
+          this.playDir = -this.playDir;
+          next = d.activeFrame + this.playDir;
+          if (next > hi || next < lo) next = lo;
+        } else next = lo;
+      }
+      this.setFrame(next);
+      this.playTimer = window.setTimeout(tick, d.frames[d.activeFrame].durationMs);
+    };
+    this.playTimer = window.setTimeout(tick, this.doc.frames[this.doc.activeFrame].durationMs);
+  }
+
+  stop(): void {
+    this.playing = false;
+    clearTimeout(this.playTimer);
+  }
+
+  private frameCache = new Map<string, { rev: string; data: Uint8ClampedArray }>();
+  /** Flattened picture of frame `i` (CPU), cached until the next change. */
+  frameImage(i: number): Uint8ClampedArray | null {
+    const d = this.doc;
+    const f = d.frames[i];
+    if (!f) return null;
+    const key = `${d.id}:${f.id}`;
+    const stamp = `${this.rev}:${this.histRev}`;
+    const hit = this.frameCache.get(key);
+    if (hit && hit.rev === stamp) return hit.data;
+    const keep = d.activeFrame;
+    d.activeFrame = i;
+    let data: Uint8ClampedArray;
+    try {
+      data = flatten(d);
+    } finally {
+      d.activeFrame = keep;
+    }
+    if (this.frameCache.size > 64) this.frameCache.clear();
+    this.frameCache.set(key, { rev: stamp, data });
+    return data;
+  }
+
+  /** What the active layer holds in frame `i`: nothing, a picture, or a picture shared with other frames. */
+  celState(i: number): 'none' | 'empty' | 'filled' | 'linked' {
+    const l = this.activeNode;
+    if (l?.kind !== 'pixel') return 'none';
+    const c = l.cels.get(this.doc.frames[i]?.id);
+    if (!c) return 'empty';
+    if (this.isLinked(l, i)) return 'linked';
+    return c.grid.isBlank() ? 'empty' : 'filled';
+  }
+
+  /** Small preview of one frame for the timeline. */
+  frameThumb(i: number, S: number): { data: Uint8ClampedArray; w: number; h: number } | null {
+    const d = this.doc;
+    const src = this.frameImage(i);
+    if (!src) return null;
+    const k = Math.max(d.width, d.height) / S;
+    const out = new Uint8ClampedArray(S * S * 4);
+    const w = Math.max(1, Math.round(d.width / k)), h = Math.max(1, Math.round(d.height / k));
+    const ox = Math.floor((S - w) / 2), oy = Math.floor((S - h) / 2);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(d.width - 1, Math.floor((x + 0.5) * k)), sy = Math.min(d.height - 1, Math.floor((y + 0.5) * k));
+        const si = (sy * d.width + sx) * 4;
+        out.set(src.subarray(si, si + 4), ((y + oy) * S + x + ox) * 4);
+      }
+    return { data: out, w: S, h: S };
+  }
+
   /** Every pixel of colour `a` becomes `b`, on all unlocked layers of the current frame (palette Alt+drag). */
   replaceColorEverywhere(a: RGBA, b: RGBA): void {
     const tx = new Transaction('history.replaceColor');
@@ -1442,9 +1685,10 @@ const FORWARD = new Set([
   'setTool', 'setOpts', 'setColor', 'swapColors', 'setBrush', 'rememberColor', 'selectLayer', 'setActiveLayer', 'toggleVisible', 'toggleLock',
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
-  'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush'
+  'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
+  'moveFrame', 'setFrameDuration', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
-const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock']);
+const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange']);
 
 export type RemoteMsg = { method?: string; args?: unknown[]; key?: string; value?: unknown };
 let remoteSend: ((m: RemoteMsg) => void) | null = null;
