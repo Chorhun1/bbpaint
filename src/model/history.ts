@@ -4,7 +4,7 @@ import { cloneStructure, type Doc, type DocMode, type Frame, type GroupNode, typ
 import type { Selection } from './selection';
 
 type TilePatch = { grid: TileGrid; key: string; before: Uint8ClampedArray | null; after: Uint8ClampedArray | null };
-type Structure = { root: GroupNode; activeLayerId: string; width: number; height: number; frames: Frame[]; activeFrame: number; tags: Tag[]; mode: DocMode };
+type Structure = { root: GroupNode; activeLayerId: string; width: number; height: number; frames: Frame[]; activeFrame: number; tags: Tag[]; mode: DocMode; colorMode?: 'rgb' | 'indexed'; indexedPalette?: number[] };
 type SelPair = { before: Selection | null; after: Selection | null };
 
 export type Entry = {
@@ -58,6 +58,11 @@ export class Transaction {
     this.touched.clear();
   }
 
+  /** Every tile changed in this transaction. */
+  forEachTile(fn: (grid: TileGrid, key: string) => void): void {
+    for (const [grid, m] of this.touched) for (const key of m.keys()) fn(grid, key);
+  }
+
   isEmpty(): boolean {
     return this.touched.size === 0;
   }
@@ -95,7 +100,9 @@ const snapshot = (doc: Doc): Structure => ({
   frames: doc.frames.map((f) => ({ ...f })),
   activeFrame: doc.activeFrame,
   tags: doc.tags.map((t) => ({ ...t })),
-  mode: doc.mode
+  mode: doc.mode,
+  colorMode: doc.colorMode,
+  indexedPalette: doc.indexedPalette ? [...doc.indexedPalette] : undefined
 });
 const selBytes = (s: Selection | null) => (s ? s.mask.length : 0);
 
@@ -199,6 +206,8 @@ export class History {
       doc.activeFrame = Math.min(s.activeFrame, doc.frames.length - 1);
       doc.tags = s.tags.map((t) => ({ ...t }));
       doc.mode = s.mode;
+      doc.colorMode = s.colorMode;
+      doc.indexedPalette = s.indexedPalette ? [...s.indexedPalette] : undefined;
     }
     if (e.sel) doc.selection = e.sel[side];
     for (const p of e.patches) {

@@ -26,6 +26,7 @@ import {
 } from '../lib/ipc';
 import { BbpError, docFromImage, readBbp, thumbnail, writeBbp } from '../io/bbp';
 import { decodeGif, isGif } from '../io/gif';
+import { ImportError, readAseprite, readPxo } from '../io/importers';
 import { decodeImage, encodePng, pngDataUrl, type Image } from '../io/png';
 import { cropImage, opaqueBounds } from '../model/pixels';
 import { scaleInt } from '../model/resample';
@@ -39,20 +40,22 @@ import { ui } from './ui.svelte';
 const PROJECT_FILTER = { name: t('files.projectType'), extensions: ['bbp'] };
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
 const PALETTE_EXT = ['gpl', 'pal', 'hex'];
+const OTHER_PROJECT_EXT = ['aseprite', 'ase', 'pxo'];
 export const VIDEO_EXT = ['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v'];
 
 const ext = (name: string) => name.toLowerCase().split('.').pop() ?? '';
 
 function failed(e: unknown, key = 'files.readFailed') {
   console.error(e);
-  ed.toast(e instanceof BbpError ? e.message : key);
+  ed.toast(e instanceof BbpError || e instanceof ImportError ? e.message : key);
 }
 
 // ---------- open ----------
 export async function openDialog(): Promise<void> {
   const f = await pickFile(t('files.openTitle'), [
-    { name: t('files.openableType'), extensions: ['bbp', ...IMAGE_EXT] },
+    { name: t('files.openableType'), extensions: ['bbp', ...OTHER_PROJECT_EXT, ...IMAGE_EXT] },
     PROJECT_FILTER,
+    { name: t('files.otherProjectType'), extensions: OTHER_PROJECT_EXT },
     { name: t('files.imageType'), extensions: IMAGE_EXT }
   ]);
   if (f) await openPicked(f);
@@ -78,6 +81,10 @@ export async function openPicked(f: PickedFile): Promise<void> {
       await palettes.create(p.name, p.colors.map(rgbaToU32));
       ed.toast('palette.imported', { name: p.name, n: p.colors.length });
       return;
+    } else if (OTHER_PROJECT_EXT.includes(e)) {
+      const doc = e === 'pxo' ? readPxo(f.bytes, stripExt(f.name)) : readAseprite(f.bytes, stripExt(f.name));
+      ed.openTab(doc, null);
+      ed.toast('files.importedProject', { name: f.name });
     } else if (e === 'gif' && isGif(f.bytes)) {
       const frames = decodeGif(f.bytes);
       if (!frames.length) throw new Error('empty gif');
@@ -510,7 +517,8 @@ export function onWindowBlur(): void {
 export async function openDropped(files: PickedFile[]): Promise<void> {
   for (const f of files) {
     const e = ext(f.name);
-    if (e === 'bbp' || IMAGE_EXT.includes(e) || PALETTE_EXT.includes(e)) await openPicked(f);
+    if (e === 'bbp' || IMAGE_EXT.includes(e) || PALETTE_EXT.includes(e) || OTHER_PROJECT_EXT.includes(e)) await openPicked(f);
+    else if (VIDEO_EXT.includes(e) && !f.path.startsWith('browser:')) await openPath(f.path);
     else ed.toast('files.unknownType', { name: f.name });
   }
 }

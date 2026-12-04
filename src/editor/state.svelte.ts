@@ -26,8 +26,12 @@ import {
   type LayerNode,
   type PixelLayer
 } from '../model/doc';
-import { TileGrid, type Rect } from '../model/tiles';
-import { toHex, type RGBA } from '../model/color';
+import { TileGrid, TILE, type Rect } from '../model/tiles';
+const tileRectOf = (key: string): Rect => {
+  const [tx, ty] = key.split(',').map(Number);
+  return { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
+};
+import { makeSnapper, toHex, type RGBA } from '../model/color';
 import { stamps, type Brush } from '../tools/painter';
 import { mirrorDefaults, type MirrorState } from '../tools/mirror';
 import type { Background } from '../render/renderer';
@@ -481,6 +485,12 @@ export class Editor {
   }
 
   setColor(side: Side, c: RGBA): void {
+    const d = this.tabs.length ? this.doc : null;
+    if (d?.colorMode === 'indexed' && d.indexedPalette?.length && c[3] > 0) {
+      const out = [0, 0, 0, 0];
+      makeSnapper(d.indexedPalette)(c[0], c[1], c[2], 255, out);
+      c = out as RGBA;
+    }
     if (side === 'left') this.leftColor = [...c] as RGBA;
     else this.rightColor = [...c] as RGBA;
     this.overlayRev++;
@@ -557,10 +567,82 @@ export class Editor {
   }
 
   commit(tx: Transaction, sel?: { before: Selection | null; after: Selection | null }): void {
+    this.snapToPalette(tx);
     if (this.history.commitPixels(tx, sel)) {
       this.histRev++;
       if (sel) this.selRev++;
     }
+  }
+
+  /** Indexed colour mode: pixels changed by an edit take the nearest palette colour. */
+  private snapToPalette(tx: Transaction): void {
+    const d = this.doc;
+    if (d.colorMode !== 'indexed' || !d.indexedPalette?.length) return;
+    const snap = makeSnapper(d.indexedPalette);
+    const out = [0, 0, 0, 0];
+    tx.forEachTile((grid, key) => {
+      const tile = grid.tiles.get(key);
+      if (!tile) return;
+      for (let i = 0; i < tile.length; i += 4) {
+        if (!tile[i + 3]) continue;
+        snap(tile[i], tile[i + 1], tile[i + 2], tile[i + 3], out);
+        tile[i] = out[0];
+        tile[i + 1] = out[1];
+        tile[i + 2] = out[2];
+        tile[i + 3] = out[3];
+      }
+      this.markDirty(grid, tileRectOf(key));
+    });
+  }
+
+  /** Layer > Colour mode. Going to indexed snaps every pixel of every frame to `palette`. */
+  setColorMode(mode: 'rgb' | 'indexed', palette: RGBA[] = []): void {
+    const d = this.doc;
+    if (mode === 'rgb') {
+      if (d.colorMode !== 'indexed') return;
+      this.structural('history.colorMode', () => {
+        d.colorMode = 'rgb';
+        d.indexedPalette = undefined;
+      });
+      return;
+    }
+    const pal = palette.filter((c) => c[3] > 0).slice(0, 256).map((c) => (((c[0] << 24) | (c[1] << 16) | (c[2] << 8) | 255) >>> 0));
+    if (!pal.length) return this.toast('colorMode.emptyPalette');
+    const snap = makeSnapper(pal);
+    const out = [0, 0, 0, 0];
+    const conv = new Map<Cel, Cel>();
+    const replacements = new Map<PixelLayer, Map<string, Cel>>();
+    for (const l of allPixelLayers(d)) {
+      const cels = new Map<string, Cel>();
+      for (const [fid, cel] of l.cels) {
+        let c = conv.get(cel);
+        if (!c) {
+          const g = cel.grid.clone();
+          for (const tile of g.tiles.values())
+            for (let i = 0; i < tile.length; i += 4) {
+              if (!tile[i + 3]) continue;
+              snap(tile[i], tile[i + 1], tile[i + 2], tile[i + 3], out);
+              tile.set(out, i);
+            }
+          c = { id: newId('cel'), grid: g };
+          conv.set(cel, c);
+        }
+        cels.set(fid, c);
+      }
+      replacements.set(l, cels);
+    }
+    this.structural(
+      'history.colorMode',
+      () => {
+        for (const [l, cels] of replacements) l.cels = cels;
+        d.colorMode = 'indexed';
+        d.indexedPalette = pal;
+      },
+      d.width * d.height * 4 * replacements.size
+    );
+    this.setColor('left', this.leftColor);
+    this.setColor('right', this.rightColor);
+    this.toast('colorMode.done', { n: pal.length });
   }
 
   undo(): void {
@@ -1741,7 +1823,7 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
 const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange']);
 

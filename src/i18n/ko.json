@@ -530,7 +530,8 @@
     "tag": "태그",
     "newAdjust": "새 조정 레이어",
     "adjust": "조정 레이어 설정",
-    "clip": "클리핑 마스크"
+    "clip": "클리핑 마스크",
+    "colorMode": "색 모드"
   },
   "about": {
     "title": "버전 정보",
@@ -634,7 +635,11 @@
     "nothingToReopen": "다시 열 프로젝트가 없어요",
     "importTitle": "애니메이션 불러오기",
     "notSequence": "파일 이름 끝에 번호가 있어야 해요 (예: walk_001.png)",
-    "sequenceOpened": "이미지 {n}장을 애니메이션으로 열었어요"
+    "sequenceOpened": "이미지 {n}장을 애니메이션으로 열었어요",
+    "otherProjectType": "Aseprite, Pixelorama 프로젝트",
+    "notAseprite": "Aseprite 파일을 읽지 못했어요",
+    "oldPxo": "예전 Pixelorama 파일이에요. Pixelorama 1.0 이상에서 다시 저장한 뒤 열어 주세요",
+    "importedProject": "{name}을 가져왔어요. 저장하면 bbpaint 프로젝트(.bbp)로 저장돼요"
   },
   "historyPanel": {
     "start": "처음 상태"
@@ -1115,5 +1120,12 @@
     "color": "색",
     "strength": "세기",
     "note": "아래 레이어들의 색만 바꾸고 원래 그림은 그대로 둬요. 클리핑 마스크로 바로 아래 레이어에만 적용할 수 있어요."
+  },
+  "colorMode": {
+    "rgb": "RGB (자유로운 색)",
+    "indexed": "인덱스 (팔레트 \"{name}\"의 색만)",
+    "reapply": "지금 팔레트로 다시 맞추기",
+    "emptyPalette": "팔레트에 색이 없어요",
+    "done": "모든 픽셀을 팔레트 {n}색에 맞췄어요"
   }
 }

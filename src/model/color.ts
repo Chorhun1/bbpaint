@@ -94,3 +94,36 @@ export function oklchToRgb(c: LCh): [number, number, number] {
   }
   return oklchToRgbRaw({ ...c, C: lo }) ?? [0, 0, 0];
 }
+
+/** Nearest palette colour (weighted RGB distance); fully transparent stays transparent. */
+export function makeSnapper(palette: number[]): (r: number, g: number, b: number, a: number, out: number[]) => void {
+  const cols = palette.map((v) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255]).filter((_, i) => (palette[i] & 255) > 0);
+  const cache = new Map<number, number>();
+  return (r, g, b, a, out) => {
+    if (a < 128 || !cols.length) {
+      out[0] = out[1] = out[2] = out[3] = 0;
+      return;
+    }
+    const key = (r << 16) | (g << 8) | b;
+    let best = cache.get(key);
+    if (best === undefined) {
+      let bd = Infinity;
+      best = 0;
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        const dr = c[0] - r, dg = c[1] - g, db = c[2] - b;
+        const d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+        if (d < bd) {
+          bd = d;
+          best = i;
+        }
+      }
+      cache.set(key, best);
+    }
+    const c = cols[best];
+    out[0] = c[0];
+    out[1] = c[1];
+    out[2] = c[2];
+    out[3] = 255;
+  };
+}

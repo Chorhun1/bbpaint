@@ -42,6 +42,8 @@ type Manifest = {
   activeLayerId: string;
   guides: Doc['guides'];
   tags?: Doc['tags'];
+  colorMode?: 'rgb' | 'indexed';
+  indexedPalette?: number[];
   root: NodeJson[];
   extra?: Record<string, unknown>;
 };
@@ -110,6 +112,7 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
     activeLayerId: doc.activeLayerId,
     guides: doc.guides.map((g) => ({ ...g })),
     tags: doc.tags.map((t) => ({ ...t })),
+    ...(doc.colorMode === 'indexed' && doc.indexedPalette ? { colorMode: 'indexed' as const, indexedPalette: [...doc.indexedPalette] } : {}),
     root: doc.root.children.map(nodeJson),
     extra
   };
@@ -209,6 +212,9 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
     root,
     activeLayerId: ids.has(m.activeLayerId) ? m.activeLayerId : (firstPixel(children) ?? children[0]?.id ?? ''),
     selection: null,
+    ...(m.colorMode === 'indexed' && Array.isArray(m.indexedPalette) && m.indexedPalette.length
+      ? { colorMode: 'indexed' as const, indexedPalette: m.indexedPalette.filter((v) => Number.isFinite(v)).map((v) => v >>> 0).slice(0, 256) }
+      : {}),
     tags: Array.isArray(m.tags) ? m.tags.filter((t) => t && Number.isFinite(t.from) && Number.isFinite(t.to)).map((t) => ({ id: newId('tag'), name: String(t.name ?? ''), color: String(t.color ?? '#4a9cf0'), from: Math.max(0, t.from | 0), to: Math.min(frames.length - 1, t.to | 0) })) : [],
     guides: Array.isArray(m.guides) ? m.guides.filter((g) => g && (g.axis === 'x' || g.axis === 'y')).map((g) => ({ id: newId('guide'), axis: g.axis, pos: Number(g.pos) || 0 })) : []
   };

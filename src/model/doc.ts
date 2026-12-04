@@ -47,6 +47,9 @@ export type Doc = {
   guides: Guide[];
   /** Named frame ranges (animation), inclusive indexes. */
   tags: Tag[];
+  /** 'indexed': every pixel uses a colour from indexedPalette (RGBA as 0xRRGGBBAA). */
+  colorMode?: 'rgb' | 'indexed';
+  indexedPalette?: number[];
 };
 
 export type Tag = { id: string; name: string; color: string; from: number; to: number };

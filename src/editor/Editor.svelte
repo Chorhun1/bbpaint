@@ -249,7 +249,16 @@
           disabled: !ed.tabs.length,
           items: () => [cmd('layer.rotateCw'), cmd('layer.rotateCcw'), cmd('layer.rotate180'), sep, cmd('layer.flipCanvasH'), cmd('layer.flipCanvasV')]
         },
-        { kind: 'item', label: t('menu.colorMode'), note: 'RGB', disabled: true }
+        {
+          kind: 'sub',
+          label: t('menu.colorMode'),
+          disabled: !ed.tabs.length,
+          items: () => [
+            { kind: 'item', label: t('colorMode.rgb'), checked: ed.doc.colorMode !== 'indexed', action: () => ed.setColorMode('rgb') },
+            { kind: 'item', label: t('colorMode.indexed', { name: palettes.current?.name ?? '' }), checked: ed.doc.colorMode === 'indexed', action: () => ed.setColorMode('indexed', palettes.colors()) },
+            { kind: 'item', label: t('colorMode.reapply'), disabled: ed.doc.colorMode !== 'indexed', action: () => ed.setColorMode('indexed', palettes.colors()) }
+          ]
+        }
       ]
     },
     {
