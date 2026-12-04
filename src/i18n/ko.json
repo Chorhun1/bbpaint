@@ -1,0 +1,93 @@
+{
+  "app": {
+    "name": "bbpaint",
+    "nameTentative": "bbpaint",
+    "devScreen": "개발 점검 화면 (M0)",
+    "devScreenHint": "기본 부품이 제대로 동작하는지 확인하는 임시 화면이에요. 편집 화면은 M2부터 만들어요."
+  },
+  "info": {
+    "title": "프로그램 정보",
+    "version": "버전",
+    "runtime": "실행 환경",
+    "runtimeTauri": "데스크톱 앱",
+    "runtimeBrowser": "브라우저 미리보기 (데스크톱 기능은 흉내만 냄)",
+    "dataDir": "데이터 폴더",
+    "dbPath": "라이브러리 DB",
+    "dbVersion": "DB 버전",
+    "tables": "DB 테이블",
+    "settingsPath": "설정 파일",
+    "iconsDir": "내 아이콘 폴더",
+    "userIcons": "내 아이콘",
+    "userIconsCount": "{count}개 적용됨",
+    "loading": "불러오는 중",
+    "loadFailed": "정보를 불러오지 못했어요: {message}"
+  },
+  "theme": {
+    "title": "화면 색",
+    "dark": "어둡게",
+    "light": "밝게",
+    "saved": "다음에 켤 때도 이 테마로 열려요",
+    "tokens": {
+      "bg": "바탕",
+      "panel": "패널",
+      "panelHead": "패널 제목줄",
+      "border": "테두리",
+      "text": "글자",
+      "textDim": "흐린 글자",
+      "accent": "강조",
+      "selection": "선택 표시",
+      "inputBg": "입력칸 바탕",
+      "danger": "경고",
+      "toolLeft": "왼쪽 도구 표시",
+      "toolRight": "오른쪽 도구 표시"
+    }
+  },
+  "icons": {
+    "title": "아이콘",
+    "hint": "데이터 폴더의 icons 폴더에 같은 이름의 SVG나 PNG를 넣으면 그 아이콘으로 바뀌어요.",
+    "builtin": "기본",
+    "user": "내 아이콘"
+  },
+  "fields": {
+    "title": "입력칸",
+    "width": "너비",
+    "height": "높이",
+    "opacity": "불투명도",
+    "angle": "각도",
+    "duration": "지속시간",
+    "layerName": "레이어 이름",
+    "layerNamePlaceholder": "이름을 입력하고 Enter",
+    "committed": "확정된 값",
+    "nothingYet": "아직 없음",
+    "imeHint": "한글을 입력하고 바로 Enter, Tab, 바깥 클릭을 해 보세요. 마지막 글자까지 남아야 정상이에요.",
+    "invalidNumber": "숫자를 입력하세요",
+    "outOfRange": "{min}에서 {max} 사이로 입력하세요"
+  },
+  "units": {
+    "px": "px",
+    "percent": "%",
+    "degree": "°",
+    "ms": "ms"
+  },
+  "tools": {
+    "barTitle": "도구 막대 미리보기",
+    "barHint": "클릭하면 왼쪽 버튼, 우클릭하면 오른쪽 버튼에 배정돼요. 왼쪽 버튼 도구는 왼쪽 가장자리, 오른쪽 버튼 도구는 오른쪽 가장자리에 색 표시가 붙어요.",
+    "brush": "브러시",
+    "eraser": "지우개",
+    "bucket": "페인트통",
+    "shape": "도형 브러시",
+    "shading": "쉐이딩",
+    "gradient": "그라데이션",
+    "eyedropper": "스포이드",
+    "wand": "마술봉",
+    "select": "선택",
+    "lasso": "올가미",
+    "move": "이동",
+    "hand": "손",
+    "text": "글자",
+    "tooltip": "{name} ({key}), 오른쪽 버튼에 배정: Alt+{key}",
+    "tooltipNoKey": "{name} (단축키 없음)",
+    "left": "왼쪽",
+    "right": "오른쪽"
+  }
+}

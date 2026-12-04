@@ -1,0 +1,109 @@
+<script lang="ts">
+  // The one text input used everywhere (ARCHITECTURE 10). Korean IME rules:
+  // - never read the value while a syllable is being composed
+  // - Enter / Tab / Escape are ignored while composing
+  // - on Enter, blur or close, the composed syllable is committed first, then the value is read
+  let {
+    value = $bindable(''),
+    placeholder = '',
+    width = 160,
+    label = '',
+    oncommit,
+    oncancel
+  }: {
+    value?: string;
+    placeholder?: string;
+    width?: number;
+    label?: string;
+    oncommit?: (v: string) => void;
+    oncancel?: () => void;
+  } = $props();
+
+  let input: HTMLInputElement;
+  let composing = false;
+  let pendingCommit = false;
+  let committedValue = value;
+
+  function readAndCommit() {
+    // Called only when no composition is active, so input.value holds the whole text.
+    const v = input.value;
+    if (v !== committedValue) {
+      committedValue = v;
+      value = v;
+      oncommit?.(v);
+    }
+  }
+
+  function requestCommit() {
+    if (composing) {
+      pendingCommit = true; // finish after compositionend
+      return;
+    }
+    readAndCommit();
+  }
+
+  function onCompositionEnd() {
+    composing = false;
+    if (pendingCommit) {
+      pendingCommit = false;
+      // The browser fills in the final syllable after this event; read on the next frame.
+      requestAnimationFrame(readAndCommit);
+    }
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (e.isComposing || composing) {
+      if (e.key === 'Enter') pendingCommit = true;
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      readAndCommit();
+      input.blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      input.value = committedValue;
+      oncancel?.();
+      input.blur();
+    }
+  }
+
+  export function flush(): void {
+    // For dialogs: call before closing so a half-typed syllable is not lost.
+    requestCommit();
+  }
+</script>
+
+<input
+  bind:this={input}
+  class="tf"
+  type="text"
+  style:width="{width}px"
+  {placeholder}
+  aria-label={label || placeholder}
+  spellcheck="false"
+  autocomplete="off"
+  value={value}
+  oncompositionstart={() => (composing = true)}
+  oncompositionend={onCompositionEnd}
+  onkeydown={onKeydown}
+  onblur={requestCommit} />
+
+<style>
+  .tf {
+    height: var(--ui-control-h);
+    padding: 0 8px;
+    background: var(--ui-input-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    outline: 0;
+    line-height: 1;
+    user-select: text;
+  }
+  .tf:focus {
+    border-color: var(--ui-accent);
+  }
+  .tf::placeholder {
+    color: var(--ui-text-dim);
+  }
+</style>
