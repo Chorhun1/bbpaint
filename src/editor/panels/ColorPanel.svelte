@@ -5,7 +5,9 @@
   import { t } from '../../i18n';
   import { editor as ed } from '../state.svelte';
   import { settings } from '../settings.svelte';
-  import { hsvToRgb, rgbToHsv, toHex, parseHex, type RGBA } from '../../model/color';
+  import { hsvToRgb, rgbToHsv, toHex, parseHex, rgbToOklch, oklchToRgb, oklchToRgbRaw, type RGBA, type LCh } from '../../model/color';
+  import Select from '../../ui/Select.svelte';
+  import Check from '../../ui/Check.svelte';
   import TextField from '../../ui/TextField.svelte';
   import Icon from '../../ui/Icon.svelte';
   import ColorSlider from './ColorSlider.svelte';
@@ -13,6 +15,9 @@
   let area: HTMLCanvasElement;
   let width = $state(240);
   let hsv = $state({ h: 0, s: 0, v: 0 });
+  let lch = $state<LCh>({ L: 0.5, C: 0.1, h: 0 });
+  let live = $state(false);
+  const C_MAX = 0.33;
   let lastSynced = '';
 
   const target = $derived(ed.pickerTarget === 'left' ? ed.leftColor : ed.rightColor);
@@ -20,7 +25,8 @@
   const shape = $derived(settings.v.colorPickerShape);
   const tab = $derived(settings.v.colorSliderTab);
   const size = $derived(Math.max(120, Math.min(width - 16, 340)));
-  const areaH = $derived(shape === 'wheel' ? Math.min(size, 200) : Math.round(size * 0.42));
+  const round = $derived(shape === 'wheel' || shape === 'vhs' || shape === 'okwheel');
+  const areaH = $derived(round ? Math.min(size, 200) : Math.round(size * 0.42));
 
   // Follow outside changes (eyedropper, palette, swap) without losing the hue of greys.
   $effect(() => {
@@ -29,14 +35,20 @@
     if (key === lastSynced) return;
     lastSynced = key;
     hsv = rgbToHsv(c[0], c[1], c[2], hsv.h);
+    lch = rgbToOklch(c[0], c[1], c[2], lch.h);
   });
 
   $effect(() => {
     const { h, s, v } = hsv;
     const ctx = area?.getContext('2d');
     if (!ctx) return;
-    const w = (area.width = shape === 'wheel' ? areaH : size), hh = (area.height = areaH);
+    void lch;
+    const w = (area.width = round ? areaH : size), hh = (area.height = areaH);
     ctx.clearRect(0, 0, w, hh);
+    if (shape !== 'square' && shape !== 'wheel') {
+      drawOther(ctx, w, hh);
+      return;
+    }
     if (shape === 'square') {
       ctx.fillStyle = `hsl(${h}, 100%, 50%)`;
       ctx.fillRect(0, 0, w, hh);
@@ -74,6 +86,52 @@
     }
   });
 
+  /** VHS circle and the OK shapes are drawn pixel by pixel. */
+  function drawOther(ctx: CanvasRenderingContext2D, w: number, hh: number) {
+    const img = ctx.createImageData(w, hh);
+    const r = w / 2;
+    for (let y = 0; y < hh; y++)
+      for (let x = 0; x < w; x++) {
+        let c: [number, number, number] | null = null;
+        let a = 255;
+        if (round) {
+          const dx = x + 0.5 - r, dy = y + 0.5 - r;
+          const d = Math.hypot(dx, dy) / r;
+          if (d > 1) continue;
+          if (d > 0.985) a = Math.round((1 - d) * 255 * 66);
+          const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+          c = shape === 'vhs' ? hsvToRgb({ h: hue, s: hsv.s, v: d }) : oklchToRgbRaw({ L: lch.L, C: d * C_MAX, h: hue });
+        } else {
+          const hue = (x / w) * 360, f = 1 - y / hh;
+          c = shape === 'okhs' ? oklchToRgbRaw({ L: lch.L, C: f * C_MAX, h: hue }) : oklchToRgbRaw({ L: f, C: lch.C, h: hue });
+        }
+        const i = (y * w + x) * 4;
+        if (!c) {
+          // outside what a screen can show: grey hatch
+          const v = (x + y) % 6 < 3 ? 70 : 90;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        } else {
+          img.data[i] = c[0];
+          img.data[i + 1] = c[1];
+          img.data[i + 2] = c[2];
+        }
+        img.data[i + 3] = a;
+      }
+    ctx.putImageData(img, 0, 0);
+    const rr = w / 2;
+    if (shape === 'vhs') marker(ctx, rr + Math.cos((hsv.h * Math.PI) / 180) * hsv.v * rr, rr + Math.sin((hsv.h * Math.PI) / 180) * hsv.v * rr);
+    else if (shape === 'okwheel') marker(ctx, rr + Math.cos((lch.h * Math.PI) / 180) * (lch.C / C_MAX) * rr, rr + Math.sin((lch.h * Math.PI) / 180) * (lch.C / C_MAX) * rr);
+    else if (shape === 'okhs') marker(ctx, (lch.h / 360) * w, (1 - lch.C / C_MAX) * hh);
+    else marker(ctx, (lch.h / 360) * w, (1 - lch.L) * hh);
+  }
+
+  function applyLch(next: LCh, alpha = target[3]) {
+    lch = next;
+    const [r, g, b] = oklchToRgb(next);
+    hsv = rgbToHsv(r, g, b, hsv.h);
+    setRgba([r, g, b, alpha]);
+  }
+
   function marker(ctx: CanvasRenderingContext2D, x: number, y: number) {
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#000';
@@ -89,6 +147,7 @@
   function setRgba(c: RGBA) {
     lastSynced = c.join(',');
     ed.setColor(ed.pickerTarget, c);
+    if (live) ed.liveRecolor(c);
   }
   function applyHsv(next: { h: number; s: number; v: number }, alpha = target[3]) {
     hsv = next;
@@ -105,11 +164,26 @@
       };
       move(e);
       el.onpointermove = move;
-      el.onpointerup = el.onpointercancel = () => (el.onpointermove = null);
+      el.onpointerup = el.onpointercancel = () => {
+        el.onpointermove = null;
+        if (live) ed.finishRecolor();
+      };
     };
   }
   function onArea(x: number, y: number) {
+    const polar = () => {
+      const dx = x - 0.5, dy = y - 0.5;
+      return { d: Math.min(1, Math.hypot(dx, dy) * 2), h: ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360 };
+    };
     if (shape === 'square') applyHsv({ ...hsv, s: x, v: 1 - y });
+    else if (shape === 'vhs') {
+      const q = polar();
+      applyHsv({ ...hsv, h: q.h, v: q.d });
+    } else if (shape === 'okwheel') {
+      const q = polar();
+      applyLch({ ...lch, h: q.h, C: q.d * C_MAX });
+    } else if (shape === 'okhs') applyLch({ ...lch, h: x * 359.9, C: (1 - y) * C_MAX });
+    else if (shape === 'okhl') applyLch({ ...lch, h: x * 359.9, L: 1 - y });
     else {
       const dx = x - 0.5, dy = y - 0.5;
       const d = Math.min(1, Math.hypot(dx, dy) * 2);
@@ -162,20 +236,33 @@
       <span class="tab r"></span>
     </button>
     <span class="editing">{t(ed.pickerTarget === 'left' ? 'color.editingLeft' : 'color.editingRight')}</span>
-    <span class="shapes" role="radiogroup" aria-label={t('color.shape')}>
-      <button role="radio" aria-checked={shape === 'square'} class:on={shape === 'square'} title={t('color.shapeSquare')} aria-label={t('color.shapeSquare')} onclick={() => settings.set({ colorPickerShape: 'square' })}>
-        <svg viewBox="0 0 14 14" width="12" height="12"><rect x="1.5" y="1.5" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
-      </button>
-      <button role="radio" aria-checked={shape === 'wheel'} class:on={shape === 'wheel'} title={t('color.shapeWheel')} aria-label={t('color.shapeWheel')} onclick={() => settings.set({ colorPickerShape: 'wheel' })}>
-        <svg viewBox="0 0 14 14" width="12" height="12"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
-      </button>
+    <span class="shapes">
+      <Select
+        label={t('color.shape')}
+        options={(['square', 'wheel', 'vhs', 'okhs', 'okhl', 'okwheel'] as const).map((v) => ({ value: v, label: t(`color.shape_${v}`) }))}
+        value={shape}
+        onchange={(v) => settings.set({ colorPickerShape: v })} />
     </span>
   </div>
 
   <div class="shape" class:wheel={shape === 'wheel'}>
-    <canvas class="area" class:round={shape === 'wheel'} style:width="{shape === 'wheel' ? areaH : size}px" style:height="{areaH}px" bind:this={area} onpointerdown={(e) => drag(area, onArea)(e)}></canvas>
+    <canvas class="area" class:round style:width="{round ? areaH : size}px" style:height="{areaH}px" bind:this={area} onpointerdown={(e) => drag(area, onArea)(e)}></canvas>
   </div>
-  {#if shape === 'square'}
+  {#if shape === 'vhs'}
+    {@const s1 = hsvToRgb({ h: hsv.h, s: 1, v: hsv.v })}
+    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.saturation')} aria-valuenow={Math.round(hsv.s * 100)} style:background="linear-gradient(90deg, {rgbCss(hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[0], hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[1], hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[2])}, {rgbCss(s1[0], s1[1], s1[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, s: x }))(e)}>
+      <i style:left="{hsv.s * 100}%"></i>
+    </div>
+  {:else if shape === 'okhs' || shape === 'okwheel'}
+    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.lightness')} aria-valuenow={Math.round(lch.L * 100)} style:background="linear-gradient(90deg, #000, #fff)" onpointerdown={(e) => drag(sideBar!, (x) => applyLch({ ...lch, L: x }))(e)}>
+      <i style:left="{lch.L * 100}%"></i>
+    </div>
+  {:else if shape === 'okhl'}
+    {@const c1 = oklchToRgb({ ...lch, C: C_MAX })}
+    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.chroma')} aria-valuenow={Math.round((lch.C / C_MAX) * 100)} style:background="linear-gradient(90deg, #888, {rgbCss(c1[0], c1[1], c1[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyLch({ ...lch, C: x * C_MAX }))(e)}>
+      <i style:left="{(lch.C / C_MAX) * 100}%"></i>
+    </div>
+  {:else if shape === 'square'}
     <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.hue')} aria-valuenow={Math.round(hsv.h)} style:background={hueGrad} onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, h: x * 359.9 }))(e)}>
       <i style:left="{(hsv.h / 360) * 100}%"></i>
     </div>
@@ -225,6 +312,10 @@
         }} />
     {/key}
   </div>
+
+  {#if ed.tabs.length && ed.doc.selection}
+    <Check label={t('color.liveRecolor')} checked={live} onchange={(v) => { live = v; if (!v) ed.finishRecolor(); }} />
+  {/if}
 
   {#if settings.v.recentColors.length}
     <div class="recent" aria-label={t('color.recent')}>
@@ -310,25 +401,12 @@
   .shapes {
     margin-left: auto;
     display: flex;
-    gap: 1px;
     flex: none;
+    max-width: 46%;
   }
-  .shapes button {
-    width: 22px;
+  .shapes :global(select) {
+    width: 100%;
     height: 22px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 3px;
-    background: none;
-    color: var(--ui-text-dim);
-    cursor: pointer;
-  }
-  .shapes button.on {
-    background: var(--ui-selection);
-    color: var(--ui-text);
-    border-color: var(--ui-border);
   }
   .shape {
     display: flex;

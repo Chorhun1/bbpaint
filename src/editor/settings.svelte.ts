@@ -34,7 +34,7 @@ export type AppSettings = {
   lastExportFolder: string;
   lastPaletteId: string;
   recentColors: string[];
-  colorPickerShape: 'square' | 'wheel';
+  colorPickerShape: 'square' | 'wheel' | 'vhs' | 'okhs' | 'okhl' | 'okwheel';
   colorSliderTab: 'rgb' | 'hsv' | 'linear';
   brushCursorColor: string; // brush outline and Alt+right drag size circle
   brushCursorInvert: boolean; // show the opposite of what is behind instead

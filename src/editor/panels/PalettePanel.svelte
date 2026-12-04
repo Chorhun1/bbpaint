@@ -43,7 +43,9 @@
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       if (moved) {
-        if (dragOver !== null && dragFrom !== null) void palettes.move(dragFrom, dragOver);
+        // Alt+drag: the colour of the first swatch becomes the colour of the second one in the picture
+        if (ev.altKey && dragOver !== null && dragFrom !== null && dragOver !== dragFrom) ed.replaceColorEverywhere(colors[dragFrom], colors[dragOver]);
+        else if (dragOver !== null && dragFrom !== null) void palettes.move(dragFrom, dragOver);
       } else click(ev, i);
       dragFrom = dragOver = null;
     };

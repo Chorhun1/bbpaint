@@ -37,6 +37,7 @@ import { opaqueBounds } from '../model/pixels';
 
 const opaqueBoundsOf = (g: TileGrid) => opaqueBounds(gridToImage(g));
 import type { Image } from '../io/png';
+import type { EffectId } from '../model/effects';
 import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
 
@@ -177,7 +178,8 @@ export type DialogKind =
   | 'shrink'
   | 'border'
   | 'saveLayout'
-  | 'labels';
+  | 'labels'
+  | 'effect';
 
 export class Editor {
   tabs = $state.raw<DocTab[]>([]);
@@ -232,6 +234,7 @@ export class Editor {
   brushAdjust = $state<{ side: Side; x: number; y: number } | null>(null);
   overlayRev = $state(0); // overlay needs redraw (cursor, axes, brush size)
   dialog = $state<DialogKind | null>(null);
+  effectId = $state<EffectId>('outline');
   screen = $state<'home' | 'editor'>('home');
 
   /** Set by the canvas: the composite as the GPU has it (navigator). */
@@ -1162,6 +1165,61 @@ export class Editor {
       },
       sel ? { before: sel, after: after && !after.isEmpty() ? after : null } : undefined
     );
+  }
+
+  /** Every pixel of colour `a` becomes `b`, on all unlocked layers of the current frame (palette Alt+drag). */
+  replaceColorEverywhere(a: RGBA, b: RGBA): void {
+    const tx = new Transaction('history.replaceColor');
+    const ka = a.join(',');
+    for (const l of allPixelLayers(this.doc)) {
+      if (isEffectivelyLocked(this.doc, l)) continue;
+      const g = celOf(this.doc, l).grid;
+      const px = [0, 0, 0, 0];
+      let any = false;
+      for (let y = 0; y < g.height; y++)
+        for (let x = 0; x < g.width; x++) {
+          g.read(x, y, px);
+          if (!px[3] || px.join(',') !== ka) continue;
+          tx.touchPixel(g, x, y);
+          g.write(x, y, b);
+          any = true;
+        }
+      if (any) this.markDirty(g, { x: 0, y: 0, w: g.width, h: g.height });
+    }
+    this.commit(tx);
+    this.toast('palette.replaced');
+  }
+
+  /** Live recolour: the selected pixels follow the picker while it moves (one undo step when done). */
+  private recolor: { tx: Transaction; timer: number } | null = null;
+  liveRecolor(c: RGBA): void {
+    const sel = this.doc.selection;
+    const n = this.activeNode;
+    if (!sel?.bounds || n?.kind !== 'pixel' || isEffectivelyLocked(this.doc, n)) return;
+    const g = celOf(this.doc, n).grid;
+    if (!this.recolor) this.recolor = { tx: new Transaction('history.recolor'), timer: 0 };
+    const r = this.recolor;
+    clearTimeout(r.timer);
+    r.tx.revert(this.markDirty);
+    const b = sel.bounds;
+    const px = [0, 0, 0, 0];
+    for (let y = b.y; y < b.y + b.h; y++)
+      for (let x = b.x; x < b.x + b.w; x++) {
+        if (!sel.mask[y * g.width + x]) continue;
+        g.read(x, y, px);
+        if (!px[3]) continue;
+        r.tx.touchPixel(g, x, y);
+        g.write(x, y, [c[0], c[1], c[2], px[3]]);
+      }
+    this.markDirty(g, b);
+    r.timer = window.setTimeout(() => this.finishRecolor(), 500);
+  }
+  finishRecolor(): void {
+    const r = this.recolor;
+    if (!r) return;
+    clearTimeout(r.timer);
+    this.recolor = null;
+    this.commit(r.tx);
   }
 
   /** Ctrl+B: the selected pixels (or the layer's drawing) become a brush (at most 64 x 64). */

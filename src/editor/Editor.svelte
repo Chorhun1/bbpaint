@@ -30,6 +30,8 @@
   import PropsDialog from './dialogs/PropsDialog.svelte';
   import ExportDialog from './dialogs/ExportDialog.svelte';
   import SettingsDialog from './dialogs/SettingsDialog.svelte';
+  import EffectDialog from './dialogs/EffectDialog.svelte';
+  import { EFFECT_GROUPS } from '../model/effects';
   import SmallDialogs from './dialogs/SmallDialogs.svelte';
   import { recentList, type RecentRow, type BackupRow } from '../lib/ipc';
   import { loadFonts } from '../tools/fonts';
@@ -223,7 +225,21 @@
     },
     {
       key: 'menu.effects',
-      items: () => [later('menu.effectsTransform'), later('menu.effectsColor'), later('menu.effectsOutline'), later('menu.effectsShadow')]
+      items: () =>
+        EFFECT_GROUPS.map((g) => ({
+          kind: 'sub' as const,
+          label: t(`effects.group_${g.group}`),
+          disabled: !ed.tabs.length,
+          items: () =>
+            g.ids.map((id) => ({
+              kind: 'item' as const,
+              label: t(`effects.${id}`),
+              action: () => {
+                ed.effectId = id;
+                ed.dialog = 'effect';
+              }
+            }))
+        }))
     },
     {
       key: 'menu.view',
@@ -459,6 +475,8 @@
   <PropsDialog onclose={closeDialog} />
 {:else if ed.dialog === 'export' && ed.tabs.length}
   <ExportDialog onclose={closeDialog} />
+{:else if ed.dialog === 'effect' && ed.tabs.length}
+  {#key ed.effectId}<EffectDialog id={ed.effectId} onclose={closeDialog} />{/key}
 {:else if ed.dialog === 'settings'}
   <SettingsDialog onclose={closeDialog} />
 {:else if ed.dialog === 'grow' || ed.dialog === 'shrink' || ed.dialog === 'border' || ed.dialog === 'about' || ed.dialog === 'shortcuts' || ed.dialog === 'saveLayout' || ed.dialog === 'labels'}
