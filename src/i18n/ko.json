@@ -726,8 +726,8 @@
     "cubicTip": "이웃 16픽셀로 부드럽고 선명하게 만들어요.",
     "lanczosTip": "Lanczos: 사진을 줄일 때 가장 선명한 방식이에요.",
     "scale3xTip": "Scale2x/3x 계열: 도트의 계단을 매끈하게 다듬으며 키워요. 줄일 때는 근접과 같아요.",
-    "cleanEdgeTip": "다음 단계에서 만들어요.",
-    "omniScaleTip": "다음 단계에서 만들어요."
+    "cleanEdgeTip": "도트의 대각선 모서리를 45도로 깎아 매끈하게 키우고 줄여요. 새 색을 만들지 않아 팔레트가 그대로예요.",
+    "omniScaleTip": "cleanEdge처럼 모서리를 다듬고, 완만한 2:1 계단도 이어서 매끈하게 만들어요. 새 색을 만들지 않아요."
   },
   "blend": {
     "normal": "표준",
@@ -850,7 +850,7 @@
     "ffmpegNone": "지정 안 함",
     "ffmpegPick": "ffmpeg.exe 고르기",
     "clear": "비우기",
-    "ffmpegNote": "영상 불러오기와 내보내기(2단계)에 써요. 설치 파일에는 들어 있지 않아요.",
+    "ffmpegNote": "영상 불러오기와 내보내기에 써요. 설치 파일에는 들어 있지 않으니 ffmpeg.exe를 따로 받아 위치를 정해 주세요.",
     "exportSettings": "설정 내보내기",
     "importSettings": "설정 가져오기",
     "imported": "설정을 가져왔어요",

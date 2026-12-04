@@ -5,7 +5,7 @@ import type { Image } from '../io/png';
 export const RESAMPLE_METHODS = ['nearest', 'bilinear', 'cubic', 'lanczos', 'scale3x', 'cleanEdge', 'omniScale'] as const;
 export type ResampleMethod = (typeof RESAMPLE_METHODS)[number];
 /** Methods that are not built yet (shown disabled with a note). */
-export const RESAMPLE_LATER = new Set<ResampleMethod>(['cleanEdge', 'omniScale']);
+export const RESAMPLE_LATER = new Set<ResampleMethod>();
 
 export function nearest(img: Image, W: number, H: number): Image {
   const out = new Uint8ClampedArray(W * H * 4);
@@ -182,6 +182,57 @@ function scalePixelArt(img: Image, W: number, H: number): Image {
   return cur.width === W && cur.height === H ? cur : nearest(cur, W, H);
 }
 
+/**
+ * Edge-aware pixel-art scaling for any factor (bbpaint's own take on the cleanEdge / OmniScale
+ * idea). Each target pixel looks at the source pixel it lands in and the corner it is closest to:
+ * when the two neighbours on that corner match each other and not the pixel itself, the corner is
+ * cut along a 45 degree line. `slopes` also follows 2:1 and 1:2 steps, so gentle diagonals stay
+ * smooth. No colours are mixed: the result only uses colours from the source.
+ */
+export function edgeScale(img: Image, W: number, H: number, slopes: boolean): Image {
+  const w = img.width, h = img.height, d = img.data;
+  const out = new Uint8ClampedArray(W * H * 4);
+  const key = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return -1;
+    const i = (y * w + x) * 4;
+    return d[i + 3] === 0 ? 0 : ((d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3]) >>> 0;
+  };
+  for (let ty = 0; ty < H; ty++) {
+    const sy = ((ty + 0.5) * h) / H;
+    const iy = Math.min(h - 1, Math.floor(sy));
+    const fy = sy - iy;
+    for (let tx = 0; tx < W; tx++) {
+      const sx = ((tx + 0.5) * w) / W;
+      const ix = Math.min(w - 1, Math.floor(sx));
+      const fx = sx - ix;
+      let px = ix, py = iy;
+      const c = key(ix, iy);
+      const qx = fx < 0.5 ? -1 : 1, qy = fy < 0.5 ? -1 : 1;
+      // distance from the corner along each axis (0 at the pixel edge, 0.5 at the centre)
+      const u = qx < 0 ? fx : 1 - fx, v = qy < 0 ? fy : 1 - fy;
+      const a = key(ix + qx, iy), b = key(ix, iy + qy);
+      const oa = key(ix - qx, iy), ob = key(ix, iy - qy);
+      if (a === b && a !== c && a !== -1 && a !== oa && b !== ob) {
+        // 45 degree corner cut
+        if (u + v < 0.5) {
+          px = ix + qx;
+        } else if (slopes) {
+          // 2:1 steps: the same colour continues one more pixel along x or y
+          const ax2 = key(ix + qx, iy - qy), by2 = key(ix - qx, iy + qy);
+          if (ax2 === a && key(ix, iy - qy) === c && u * 0.5 + v < 0.5) px = ix + qx;
+          else if (by2 === b && key(ix - qx, iy) === c && u + v * 0.5 < 0.5) py = iy + qy;
+        }
+      }
+      const s = (py * w + px) * 4, o = (ty * W + tx) * 4;
+      out[o] = d[s];
+      out[o + 1] = d[s + 1];
+      out[o + 2] = d[s + 2];
+      out[o + 3] = d[s + 3];
+    }
+  }
+  return { width: W, height: H, data: out };
+}
+
 export function resample(img: Image, W: number, H: number, method: ResampleMethod): Image {
   if (W === img.width && H === img.height) return img;
   switch (method) {
@@ -191,6 +242,10 @@ export function resample(img: Image, W: number, H: number, method: ResampleMetho
       return convolve(img, W, H, KERNELS[method]);
     case 'scale3x':
       return W > img.width || H > img.height ? scalePixelArt(img, W, H) : nearest(img, W, H);
+    case 'cleanEdge':
+      return edgeScale(img, W, H, false);
+    case 'omniScale':
+      return edgeScale(img, W, H, true);
     default:
       return nearest(img, W, H);
   }

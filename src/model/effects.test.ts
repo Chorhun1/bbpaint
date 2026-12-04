@@ -70,3 +70,23 @@ describe('colour', () => {
     expect(out[0]).toBe(255);
   });
 });
+
+import { edgeScale } from './resample';
+describe('edge-aware scaling', () => {
+  it('cuts a staircase corner and only uses source colours', () => {
+    // 2x2: red on the diagonal, transparent elsewhere
+    const data = new Uint8ClampedArray(16);
+    data.set([255, 0, 0, 255], 0);
+    data.set([255, 0, 0, 255], 12);
+    data.set([0, 0, 255, 255], 4);
+    data.set([0, 0, 255, 255], 8);
+    const out = edgeScale({ width: 2, height: 2, data }, 8, 8, true);
+    const colours = new Set<string>();
+    for (let i = 0; i < out.data.length; i += 4) colours.add(out.data.slice(i, i + 4).join());
+    expect([...colours].sort()).toEqual(['0,0,255,255', '255,0,0,255']);
+    // nearest would keep the top-right quarter fully blue; edge scaling moves some pixels
+    let diff = 0;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (out.data[(y * 8 + x) * 4] !== ((x < 4) === (y < 4) ? 255 : 0)) diff++;
+    expect(diff).toBeGreaterThan(0);
+  });
+});
