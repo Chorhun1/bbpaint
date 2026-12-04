@@ -314,6 +314,15 @@ export class Renderer {
     return out;
   }
 
+  /** Only the stage colour (no layers yet). */
+  clearStage(stage: [number, number, number]): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.clearColor(stage[0] / 255, stage[1] / 255, stage[2] / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
   render(doc: Doc, view: View, dpr: number, bg: Background, stage: [number, number, number], fx: ViewFx = { tile: 'off', gray: false, flipX: false }): void {
     const gl = this.gl;
     const comp = this.composite(doc);

@@ -59,7 +59,8 @@
     if (renderer && ed.tabs.length) {
       const stage = cssVarRgb('--ui-bg', [22, 21, 26]);
       const darker: [number, number, number] = [Math.round(stage[0] * 0.8), Math.round(stage[1] * 0.8), Math.round(stage[2] * 0.8)];
-      renderer.render(ed.doc, ed.view, dpr, ed.background, darker, { tile: ed.tileMode, gray: ed.grayView, flipX: ed.flipView });
+      if (ed.hasLayers) renderer.render(ed.doc, ed.view, dpr, ed.background, darker, { tile: ed.tileMode, gray: ed.grayView, flipX: ed.flipView });
+      else renderer.clearStage(darker);
     }
     drawOverlay();
     drawRulers();
@@ -89,8 +90,13 @@
         c.height = Math.max(1, Math.round(h * dpr));
       }
       const first = ed.stageSize.w === 800 && ed.stageSize.h === 600;
+      const old = ed.stageSize;
       ed.stageSize = { w, h };
       if (first && ed.tabs.length) ed.fit();
+      else if (ed.tabs.length && (old.w !== w || old.h !== h)) {
+        // keep the picture where it was relative to the middle (maximising the window keeps it centred)
+        ed.view = { ...ed.view, panX: Math.round(ed.view.panX + (w - old.w) / 2), panY: Math.round(ed.view.panY + (h - old.h) / 2) };
+      }
       schedule();
     });
     ro.observe(host);
@@ -159,7 +165,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const vw = overlay.width / dpr, vh = overlay.height / dpr;
     ctx.clearRect(0, 0, vw, vh);
-    if (!ed.tabs.length) return;
+    if (!ed.tabs.length || !ed.hasLayers) return;
     const { zoom: z, panX, panY } = ed.view;
     const W = ed.doc.width, H = ed.doc.height;
     const s = settings.v;
@@ -497,6 +503,7 @@
   }
 
   function onDown(e: PointerEvent) {
+    ed.focusArea = 'canvas';
     if (session || e.button > 2 || !ed.tabs.length) return;
     host.focus();
     const s = local(e);
@@ -656,9 +663,14 @@
     }
   }
 
+  const empty = $derived.by(() => {
+    void ed.rev;
+    return ed.tabs.length > 0 && !ed.hasLayers;
+  });
+
   const cursor = $derived.by(() => {
     void ed.overlayRev;
-    if (!ed.tabs.length) return 'default';
+    if (!ed.tabs.length || empty) return 'default';
     if (sessionKind === 'pan') return 'grabbing';
     if (sessionKind === 'guide' || nearGuide) {
       const g = ed.doc.guides.find((x) => x.id === (draggingGuide ?? nearGuide));
@@ -720,6 +732,12 @@
     oncontextmenu={(e) => e.preventDefault()}>
     <canvas bind:this={glCanvas}></canvas>
     <canvas bind:this={overlay} class="overlay"></canvas>
+    {#if empty}
+      <div class="empty">
+        <p>{t('layers.emptyCanvas')}</p>
+        <button onpointerdown={(e) => e.stopPropagation()} onclick={() => ed.addLayer()}>{t('layers.createFirst')}</button>
+      </div>
+    {/if}
     {#if glError}
       <div class="glerr">{t('canvas.webglError', { message: glError })}</div>
     {/if}
@@ -784,6 +802,26 @@
   }
   .overlay {
     pointer-events: none;
+  }
+  .empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--ui-text-dim);
+  }
+  .empty button {
+    height: 32px;
+    padding: 0 18px;
+    border: 1px solid var(--ui-accent);
+    border-radius: var(--ui-radius);
+    background: var(--ui-accent);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
   }
   .glerr {
     position: absolute;

@@ -384,7 +384,7 @@
   <ExportDialog onclose={closeDialog} />
 {:else if ed.dialog === 'settings'}
   <SettingsDialog onclose={closeDialog} />
-{:else if ed.dialog === 'grow' || ed.dialog === 'shrink' || ed.dialog === 'border' || ed.dialog === 'about' || ed.dialog === 'shortcuts' || ed.dialog === 'saveLayout'}
+{:else if ed.dialog === 'grow' || ed.dialog === 'shrink' || ed.dialog === 'border' || ed.dialog === 'about' || ed.dialog === 'shortcuts' || ed.dialog === 'saveLayout' || ed.dialog === 'labels'}
   <SmallDialogs kind={ed.dialog} onclose={closeDialog} />
 {/if}
 {#if ui.ask}

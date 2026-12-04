@@ -3,13 +3,21 @@
   // (eye, lock, colour label, thumbnail, name, opacity). Groups nest and fold. Rows can be
   // multi-selected (Ctrl / Shift) and dragged above, below or into groups.
   import { t } from '../../i18n';
-  import { editor as ed, LABEL_COLORS } from '../state.svelte';
+  import { editor as ed, labelColor } from '../state.svelte';
+  import { layout, type DockId } from '../layout.svelte';
+  import { settings } from '../settings.svelte';
   import { celOf, type LayerNode } from '../../model/doc';
   import { BLEND_MODES, type Blend } from '../../model/blend';
   import Icon from '../../ui/Icon.svelte';
   import TextField from '../../ui/TextField.svelte';
   import NumberField from '../../ui/NumberField.svelte';
   import Select from '../../ui/Select.svelte';
+
+  let { dock = 'bottom' }: { dock?: DockId } = $props();
+  const vertical = $derived(dock !== 'bottom');
+  function flipOrientation() {
+    layout.drop('layers', { kind: 'dock', dock: vertical ? 'bottom' : 'right', after: true });
+  }
 
   type Row = { node: LayerNode; depth: number; hidden: boolean; locked: boolean };
   const rows = $derived.by(() => {
@@ -116,6 +124,13 @@
 
   const blendOptions = BLEND_MODES.map((m) => ({ value: m, label: t(`blend.${m}`) }));
 
+  /** Keeps a pop-up menu inside the window. */
+  function fit(el: HTMLElement) {
+    const r = el.getBoundingClientRect();
+    if (r.right > window.innerWidth - 4) el.style.left = `${Math.max(4, window.innerWidth - r.width - 4)}px`;
+    if (r.bottom > window.innerHeight - 4) el.style.top = `${Math.max(4, window.innerHeight - r.height - 4)}px`;
+  }
+
   function menuAction(fn: () => void) {
     ctx = null;
     fn();
@@ -124,7 +139,7 @@
 
 <svelte:window onpointerdown={(e) => { if (ctx && !(e.target as HTMLElement).closest?.('.lctx')) ctx = null; }} />
 
-<div class="lp">
+<div class="lp" class:vertical role="presentation" onpointerdown={() => (ed.focusArea = 'layers')}>
   <div class="bar">
     <button class="ib" title={t('layers.new')} aria-label={t('layers.new')} onclick={() => ed.addLayer()}><Icon id="layer-new" size={15} /></button>
     <button class="ib" title={t('layers.newGroup')} aria-label={t('layers.newGroup')} onclick={() => ed.addGroup()}><Icon id="layer-new-group" size={15} /></button>
@@ -143,6 +158,10 @@
       {/key}
     {/if}
     {#if ed.selectedLayers.size > 1}<span class="count">{t('layers.selectedCount', { n: ed.selectedLayers.size })}</span>{/if}
+    <span class="sp"></span>
+    {#if !layout.l.locked}
+      <button class="ib txt" title={t(vertical ? 'layers.toHorizontalTip' : 'layers.toVerticalTip')} onclick={flipOrientation}>{t(vertical ? 'layers.toHorizontal' : 'layers.toVertical')}</button>
+    {/if}
   </div>
 
   <div class="list" role="tree" aria-label={t('layers.title')} aria-multiselectable="true">
@@ -162,7 +181,8 @@
         tabindex="-1"
         aria-selected={sel}
         aria-expanded={node.kind === 'group' ? !node.collapsed : undefined}
-        style:--lc={LABEL_COLORS[node.colorLabel] || 'transparent'}
+        class:labelled={node.colorLabel > 0}
+        style:--lc={labelColor(node.colorLabel) || 'transparent'}
         onpointerdown={(e) => rowDown(e, node)}
         ondblclick={() => (renaming = node.id)}
         oncontextmenu={(e) => {
@@ -233,8 +253,8 @@
 
 {#if ctx}
   {@const n = rows.find((r) => r.node.id === ctx?.id)?.node}
-  <div class="lctx" role="menu" style:left="{ctx.x}px" style:top="{ctx.y}px">
-    <button role="menuitem" onclick={() => menuAction(() => (renaming = ctx!.id))}>{t('layers.rename')}</button>
+  <div class="lctx" role="menu" use:fit style:left="{ctx.x}px" style:top="{ctx.y}px">
+    <button role="menuitem" onclick={() => menuAction(() => (renaming = ctx!.id))}>{t('layers.renameMenu')}</button>
     <button role="menuitem" onclick={() => menuAction(() => ed.duplicateLayer())}>{t('layers.duplicate')}</button>
     <button role="menuitem" onclick={() => menuAction(() => ed.groupSelected())}>{t('layers.groupSelected')}</button>
     {#if n?.kind === 'group'}<button role="menuitem" onclick={() => menuAction(() => ed.ungroup())}>{t('layers.ungroup')}</button>{/if}
@@ -242,9 +262,13 @@
     <button role="menuitem" onclick={() => { const id = ctx!.id; menuAction(() => ed.selectLayerPixels(id)); }}>{t('layers.selectPixels')}</button>
     <div class="labels">
       <span>{t('layers.colorLabel')}</span>
-      {#each LABEL_COLORS as c, i (i)}
-        <button class="lc" class:none={!c} style:--c={c || 'transparent'} title={t(`labels.c${i}`)} aria-label={t(`labels.c${i}`)} onclick={() => { const id = ctx!.id; menuAction(() => ed.setColorLabel(id, i)); }}></button>
-      {/each}
+      <div class="lgrid">
+        <button class="lc none" title={t('labels.none')} aria-label={t('labels.none')} onclick={() => { const id = ctx!.id; menuAction(() => ed.setColorLabel(id, 0)); }}></button>
+        {#each settings.v.labelColors as c, i (i)}
+          <button class="lc" style:--c={c} title={t('labels.n', { n: i + 1 })} aria-label={t('labels.n', { n: i + 1 })} onclick={() => { const id = ctx!.id; menuAction(() => ed.setColorLabel(id, i + 1)); }}></button>
+        {/each}
+      </div>
+      <button class="editlabels" onclick={() => menuAction(() => (ed.dialog = 'labels'))}>{t('labels.edit')}</button>
     </div>
     <hr />
     <button role="menuitem" class="danger" onclick={() => menuAction(() => ed.deleteLayer())}>{t('layers.delete')}</button>
@@ -298,17 +322,26 @@
     height: calc(var(--ui-row-h) + 4px);
     padding: 0 8px 0 6px;
     cursor: pointer;
-    background: color-mix(in srgb, var(--lc) 16%, transparent);
+  }
+  .row.labelled {
+    background: color-mix(in srgb, var(--lc) 24%, transparent);
   }
   .row:hover {
-    background: color-mix(in srgb, var(--lc) 16%, var(--ui-panel-head));
+    background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  }
+  .row.labelled:hover {
+    background: color-mix(in srgb, var(--lc) 32%, transparent);
   }
   .row.sel {
-    background: color-mix(in srgb, var(--ui-accent) 12%, color-mix(in srgb, var(--lc) 16%, transparent));
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ui-accent) 55%, transparent);
   }
   .row.on {
-    background: var(--ui-selection);
-    box-shadow: inset 2px 0 0 var(--ui-accent);
+    box-shadow: inset 3px 0 0 var(--ui-accent);
+    outline: 1px solid color-mix(in srgb, var(--ui-text) 22%, transparent);
+    outline-offset: -1px;
+  }
+  .row.on:not(.labelled) {
+    background: color-mix(in srgb, var(--ui-text) 9%, transparent);
   }
   .row.dim .name,
   .row.dim .thumb {
@@ -435,19 +468,33 @@
     color: var(--ui-danger);
   }
   .labels {
-    display: flex;
-    align-items: center;
-    gap: 3px;
     padding: 4px 8px;
-    flex-wrap: wrap;
   }
   .labels span {
     color: var(--ui-text-dim);
-    margin-right: 4px;
+    display: block;
+    margin-bottom: 4px;
+  }
+  .lgrid {
+    display: grid;
+    grid-template-columns: repeat(9, 18px);
+    gap: 3px;
+  }
+  .editlabels {
+    margin-top: 6px;
+    height: 24px;
+    width: 100%;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    background: var(--ui-input-bg);
+    cursor: pointer;
+  }
+  .sp {
+    flex: 1;
   }
   .lc {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     padding: 0;
     border: 1px solid var(--ui-border);
     border-radius: 3px;

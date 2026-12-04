@@ -184,8 +184,6 @@
     top: 27px;
     z-index: 50;
     min-width: 270px;
-    max-height: calc(100vh - 60px);
-    overflow-y: auto;
     padding: 4px;
     background: var(--ui-panel);
     border: 1px solid var(--ui-border);
@@ -198,7 +196,6 @@
   .subdd {
     left: calc(100% + 2px);
     top: -5px;
-    overflow: visible;
   }
   .dd button {
     display: flex;

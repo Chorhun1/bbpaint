@@ -55,7 +55,7 @@ export const COMMANDS: Command[] = [
   { id: 'edit.copy', label: 'menu.copy', group: 'menu.edit', keys: ['Ctrl+C'], run: () => void files.copyToSystem(false), enabled: hasDoc },
   { id: 'edit.paste', label: 'menu.paste', group: 'menu.edit', keys: ['Ctrl+V'], run: () => void files.pasteFromSystem(false) },
   { id: 'edit.pasteNewLayer', label: 'menu.pasteNewLayer', group: 'menu.edit', keys: ['Ctrl+Shift+V'], run: () => void files.pasteFromSystem(true), enabled: hasDoc },
-  { id: 'edit.clear', label: 'menu.clear', group: 'menu.edit', keys: ['Delete', 'Backspace'], run: () => ed.clearSelectionPixels(), enabled: hasDoc },
+  { id: 'edit.clear', label: 'menu.clear', group: 'menu.edit', keys: ['Delete', 'Backspace'], run: () => (ed.focusArea === 'layers' && !ed.doc.selection ? ed.deleteLayer() : ed.clearSelectionPixels()), enabled: hasDoc },
   { id: 'edit.fill', label: 'menu.fill', group: 'menu.edit', keys: [], run: () => ed.fillSelection('left'), enabled: hasDoc },
   { id: 'edit.stroke', label: 'menu.strokeSelection', group: 'menu.edit', keys: [], run: () => ed.strokeSelection('left'), enabled: hasSel },
   { id: 'edit.flipH', label: 'menu.flipH', group: 'menu.edit', keys: ['Shift+H'], run: () => ed.flip('h'), enabled: hasDoc },

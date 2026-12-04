@@ -18,7 +18,16 @@
   const o = $derived(ed.opts(side));
   const brush = $derived(ed.brushFor(side));
   const set = (p: Parameters<typeof ed.setOpts>[1]) => ed.setOpts(side, p);
-  const LW = 58;
+  const LW = 46;
+  /** The tool's usage notes, shown only as a tooltip on the header. */
+  const tip = $derived.by(() => {
+    if (!def.ready) return t('tools.notReadyHint');
+    if (tool === 'brush' || tool === 'eraser') return t(side === 'left' ? 'brush.hintLeft' : 'brush.hintRight');
+    if (tool === 'select' || tool === 'wand') return t('select.hint');
+    if (tool === 'lasso') return t(o.lassoMode === 'polygon' ? 'select.hintPolygon' : 'select.hint');
+    const keys: Partial<Record<string, string>> = { bucket: 'bucket.hint', shape: 'shape.hint', eyedropper: 'eyedropper.hint', move: 'move.hint', hand: 'hand.hint' };
+    return keys[tool] ? t(keys[tool]!) : '';
+  });
 
   const shapeKinds: { value: ShapeKind; label: string; icon: string }[] = [
     { value: 'line', label: t('shape.line'), icon: 'tool-shape-line' },
@@ -49,25 +58,24 @@
   ];
 </script>
 
-<div class="top">
-  <span class="ic {side}"><Icon id={toolIcon(tool, side)} size={18} /></span>
+<div class="top {side}" title={tip}>
+  <span class="side">{t(side === 'left' ? 'panels.toolLeft' : 'panels.toolRight')}</span>
+  <span class="ic"><Icon id={toolIcon(tool, side)} size={16} /></span>
   <b>{t(`tools.${tool}`)}</b>
   {#if def.key}<span class="key">{side === 'right' ? t('tools.keyRight', { key: def.key }) : def.key}</span>{/if}
 </div>
 
 <div class="form">
   {#if !def.ready}
-    <p class="hint">{t('tools.notReadyHint')}</p>
+    <span class="dim">{t('tools.notReadySuffix')}</span>
   {:else if tool === 'brush' || tool === 'eraser'}
     <div class="row"><span class="lbl" style:width="{LW}px">{t('brush.shape')}</span><Seg label={t('brush.preset')} options={brushShapes} value={brush.shape} onchange={(v) => ed.setBrush(side, { shape: v })} /></div>
     <div class="row"><NumberField label={t('brush.size')} labelWidth={LW} unit={t('units.px')} min={1} max={64} width={0} value={brush.size} onchange={(v) => ed.setBrush(side, { size: v })} /></div>
     <div class="row"><NumberField label={t('brush.hardness')} labelWidth={LW} unit={t('units.percent')} min={0} max={100} width={0} value={Math.round(brush.hardness * 100)} onchange={(v) => ed.setBrush(side, { hardness: v / 100 })} /></div>
-    <p class="hint">{t(side === 'left' ? 'brush.hintLeft' : 'brush.hintRight')}</p>
   {:else if tool === 'bucket'}
     <div class="row"><NumberField label={t('bucket.tolerance')} labelWidth={LW} min={0} max={255} width={0} value={o.fillTolerance} onchange={(v) => set({ fillTolerance: v })} /></div>
     <div class="row"><span class="lbl" style:width="{LW}px"></span><Check label={t('bucket.contiguous')} checked={o.fillContiguous} onchange={(v) => set({ fillContiguous: v })} /></div>
     <div class="row"><span class="lbl" style:width="{LW}px">{t('bucket.scope')}</span><Seg label={t('bucket.scope')} options={scopes} value={o.replaceScope} onchange={(v) => set({ replaceScope: v })} /></div>
-    <p class="hint">{t('bucket.hint')}</p>
   {:else if tool === 'shape'}
     <div class="row"><span class="lbl" style:width="{LW}px">{t('shape.kind')}</span><Seg label={t('shape.kind')} options={shapeKinds} value={o.shapeKind} onchange={(v) => set({ shapeKind: v })} /></div>
     {#if o.shapeKind !== 'line'}
@@ -80,7 +88,6 @@
       <div class="row"><NumberField label={t('shape.inner')} labelWidth={LW} unit={t('units.percent')} min={10} max={90} width={0} value={o.starInner} onchange={(v) => set({ starInner: v })} /></div>
     {/if}
     <div class="row"><NumberField label={t('shape.thickness')} labelWidth={LW} unit={t('units.px')} min={1} max={64} width={0} value={brush.size} onchange={(v) => ed.setBrush(side, { size: v })} /></div>
-    <p class="hint">{t('shape.hint')}</p>
   {:else if tool === 'eyedropper'}
     <div class="row">
       <span class="lbl" style:width="{LW}px">{t('eyedropper.source')}</span>
@@ -93,7 +100,6 @@
         value={o.eyedropperSource}
         onchange={(v) => set({ eyedropperSource: v as 'composite' | 'layer' })} />
     </div>
-    <p class="hint">{t('eyedropper.hint')}</p>
   {:else if tool === 'select' || tool === 'lasso' || tool === 'wand'}
     {#if tool === 'select'}
       <div class="row">
@@ -146,11 +152,6 @@
     {/if}
     <div class="row"><span class="lbl">{t('select.mode')}</span></div>
     <div class="full"><Seg label={t('select.mode')} options={selModes} value={o.selMode} onchange={(v) => set({ selMode: v })} /></div>
-    <p class="hint">{t(tool === 'lasso' && o.lassoMode === 'polygon' ? 'select.hintPolygon' : 'select.hint')}</p>
-  {:else if tool === 'move'}
-    <p class="hint">{t('move.hint')}</p>
-  {:else if tool === 'hand'}
-    <p class="hint">{t('hand.hint')}</p>
   {/if}
 </div>
 
@@ -158,22 +159,33 @@
   .top {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 6px var(--ui-gap) 4px;
+    gap: 6px;
+    height: 30px;
+    padding: 0 var(--ui-gap);
+    border-bottom: 1px solid var(--ui-border);
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: help;
+  }
+  .top.left {
+    background: color-mix(in srgb, var(--ui-tool-left) 22%, var(--ui-panel-head));
+    box-shadow: inset 0 2px 0 var(--ui-tool-left);
+  }
+  .top.right {
+    background: color-mix(in srgb, var(--ui-tool-right) 22%, var(--ui-panel-head));
+    box-shadow: inset 0 2px 0 var(--ui-tool-right);
+  }
+  .side {
+    color: var(--ui-text-dim);
+    font-size: 0.92em;
   }
   .ic {
     display: grid;
     place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 4px;
-    background: var(--ui-input-bg);
   }
-  .ic.left {
-    box-shadow: inset 3px 0 0 var(--ui-tool-left);
-  }
-  .ic.right {
-    box-shadow: inset -3px 0 0 var(--ui-tool-right);
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .key {
     margin-left: auto;
@@ -187,7 +199,7 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    padding: 2px var(--ui-gap) var(--ui-gap);
+    padding: 6px var(--ui-gap) var(--ui-gap);
   }
   .row {
     display: flex;
@@ -207,17 +219,14 @@
     flex: 1;
     min-width: 0;
   }
+  .dim {
+    color: var(--ui-text-dim);
+  }
   .lbl {
     flex: none;
     color: var(--ui-text-dim);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .hint {
-    margin: 4px 0 0;
-    color: var(--ui-text-dim);
-    line-height: 1.45;
-    white-space: pre-line;
   }
 </style>

@@ -71,10 +71,24 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   if (lineMode) stroke.lineTo(anchor, p);
   else stroke.start(p);
   flush();
+  // stabiliser: the brush follows the pointer on a string of this length (screen pixels)
+  const rope = ed.smoothing * 5;
+  let bx = p.x + 0.5, by = p.y + 0.5;
 
   return {
     allPoints: !lineMode,
-    move(q) {
+    move(q, _m, sc) {
+      if (!lineMode && rope > 0) {
+        const f = ed.toDoc(sc.x, sc.y);
+        const dx = f.fx - bx, dy = f.fy - by;
+        const d = Math.hypot(dx, dy) * ed.view.zoom;
+        if (d <= rope) return;
+        const k = (d - rope) / d;
+        bx += dx * k;
+        by += dy * k;
+        q = { x: Math.floor(bx), y: Math.floor(by) };
+        if (q.x === end.x && q.y === end.y) return;
+      }
       end = q;
       if (lineMode) {
         tx.revert(ed.markDirty);

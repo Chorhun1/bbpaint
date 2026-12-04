@@ -197,7 +197,7 @@
     "blend": "혼합",
     "collapse": "그룹 접기",
     "expand": "그룹 펼치기",
-    "colorLabel": "색 라벨",
+    "colorLabel": "레이어 마커",
     "groupName": "그룹 {n}",
     "groupSelected": "그룹 만들기 (Ctrl+G)",
     "lockedByGroup": "그룹이 잠겨 있어요",
@@ -214,7 +214,15 @@
     "selectedCount": "{n}개 선택됨",
     "soloTip": "(Alt+클릭: 이것만 보이기)",
     "thumbTip": "Ctrl+클릭: 이 레이어의 그림 영역 선택",
-    "ungroup": "그룹 해제 (Ctrl+Shift+G)"
+    "ungroup": "그룹 해제 (Ctrl+Shift+G)",
+    "noLayers": "레이어가 없어요. 새 레이어를 먼저 만드세요",
+    "emptyCanvas": "레이어가 없어요. 레이어를 만들면 그림판이 나와요",
+    "createFirst": "새 레이어 만들기 (Ctrl+Shift+N)",
+    "toVertical": "세로로",
+    "toHorizontal": "가로로",
+    "toVerticalTip": "레이어 패널을 오른쪽 세로형으로 옮겨요",
+    "toHorizontalTip": "레이어 패널을 아래쪽 가로형으로 옮겨요",
+    "renameMenu": "이름 바꾸기"
   },
   "menu": {
     "label": "메뉴",
@@ -409,7 +417,10 @@
     "mirrorOffHint": "위의 미러 버튼을 하나 이상 켜면 축이 나타나요",
     "pixelPerfect": "선 다듬기 (픽셀퍼펙트): 1px 선의 L자 군더더기를 지워요",
     "alphaLock": "알파 잠금: 이미 칠한 곳에만 칠해요",
-    "barHint": "도구 옵션은 왼쪽 도구, 오른쪽 도구 패널에 있어요"
+    "barHint": "도구 옵션은 왼쪽 도구, 오른쪽 도구 패널에 있어요",
+    "smoothing": "손떨림 보정",
+    "smoothOff": "끔",
+    "smoothingNote": "숫자가 클수록 브러시가 마우스를 늦게 따라오면서 선이 매끈해져요. 선 다듬기(픽셀퍼펙트)와 같이 쓰면 1px 선이 가장 깔끔해요."
   },
   "status": {
     "position": "위치",
@@ -604,8 +615,8 @@
     "hint": "끌기: 선택한 픽셀을 옮겨요. 선택이 없으면 레이어 전체를 옮겨요\nShift+끌기: 가로나 세로로만\n방향키: 1px, Shift+방향키: 10px\n레이어를 여러 개 고르면 함께 옮겨요\n안내선을 끌어서 옮길 수 있어요"
   },
   "panels": {
-    "toolLeft": "왼쪽 도구",
-    "toolRight": "오른쪽 도구",
+    "toolLeft": "왼쪽",
+    "toolRight": "오른쪽",
     "color": "색",
     "palette": "팔레트",
     "layers": "레이어",
@@ -617,7 +628,8 @@
     "dragTip": "{name}: 끌어서 다른 곳에 붙이거나 탭으로 합쳐요",
     "dropHere": "여기에 놓기",
     "resize": "크기 조절",
-    "resizeDock": "패널 영역 크기 조절"
+    "resizeDock": "패널 영역 크기 조절",
+    "tools": "도구 옵션"
   },
   "props": {
     "title": "프로젝트 속성",
@@ -653,15 +665,17 @@
     "darken": "어둡게"
   },
   "labels": {
-    "c0": "없음",
-    "c1": "빨강",
-    "c2": "주황",
-    "c3": "노랑",
-    "c4": "초록",
-    "c5": "청록",
-    "c6": "파랑",
-    "c7": "보라",
-    "c8": "회색"
+    "none": "마커 없음",
+    "n": "마커 {n}",
+    "edit": "마커 색 편집",
+    "title": "레이어 마커 색",
+    "presetName": "프리셋 이름",
+    "savePreset": "프리셋으로 저장",
+    "usePreset": "이 프리셋 쓰기",
+    "deletePreset": "프리셋 지우기",
+    "nameNeeded": "프리셋 이름을 입력해 주세요",
+    "saved": "마커 프리셋을 저장했어요: {name}",
+    "note": "칸을 눌러 색을 바꾸면 바로 레이어 목록에 반영돼요. 지금 색 16개를 이름 붙여 저장해 두고 나중에 다시 불러올 수 있어요."
   },
   "select": {
     "shape": "모양",

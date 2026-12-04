@@ -33,7 +33,14 @@ export type AppSettings = {
   recentColors: string[];
   colorPickerShape: 'square' | 'wheel';
   colorSliderTab: 'rgb' | 'hsv' | 'linear';
+  labelColors: string[]; // 16 layer marker colours
+  labelPresets: { name: string; colors: string[] }[];
 };
+
+export const DEFAULT_LABEL_COLORS = [
+  '#e2364a', '#f0702c', '#f2a33a', '#f2d64c', '#a6d84a', '#4fbf6a', '#3fb6a0', '#3fb6c8',
+  '#4a9cf0', '#4a6af0', '#7a5cf0', '#b05cf0', '#e05cc0', '#f08aa8', '#9a6a4a', '#8e889c'
+];
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: 'ko',
@@ -65,7 +72,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastPaletteId: '',
   recentColors: [],
   colorPickerShape: 'square',
-  colorSliderTab: 'rgb'
+  colorSliderTab: 'rgb',
+  labelColors: [...DEFAULT_LABEL_COLORS],
+  labelPresets: []
 };
 
 class SettingsStore {

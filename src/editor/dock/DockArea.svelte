@@ -17,7 +17,8 @@
     (stackEls[key.slot] ??= [])[key.i] = el;
   }
 
-  const allCollapsed = (i: number) => d.slots[i].stacks.every((s) => s.collapsed);
+  /** Slots that only hold collapsed stacks or the tool options take just the height they need. */
+  const allCollapsed = (i: number) => d.slots[i].stacks.every((s) => s.collapsed || (vertical && s.tabs[s.active] === 'tools'));
 
   function resizeDock(e: PointerEvent) {
     if (locked) return;

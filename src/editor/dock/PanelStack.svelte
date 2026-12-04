@@ -10,7 +10,7 @@
   let { stack, dock, slotId }: { stack: Stack; dock: DockId; slotId: string } = $props();
 
   const activeId = $derived<PanelId>(stack.tabs[Math.min(stack.active, stack.tabs.length - 1)]);
-  const tone = $derived(activeId === 'toolLeft' ? 'left' : activeId === 'toolRight' ? 'right' : '');
+  const tone = '';
   const locked = $derived(layout.l.locked);
   const ht = $derived(layout.hoverTarget);
   const zone = $derived.by(() => {
@@ -40,7 +40,6 @@
           title={locked ? t(`panels.${p}`) : t('panels.dragTip', { name: t(`panels.${p}`) })}
           onpointerdown={(e) => pressTab(e, p, stack.id)}
           onclick={() => layout.setActive(stack.id, i)}>
-          {#if p === 'toolLeft'}<span class="dot l"></span>{:else if p === 'toolRight'}<span class="dot r"></span>{/if}
           {t(`panels.${p}`)}
         </button>
       {/each}
@@ -60,7 +59,7 @@
   </header>
   {#if !stack.collapsed}
     <div class="body">
-      {#key activeId}<PanelBody id={activeId} />{/key}
+      {#key activeId}<PanelBody id={activeId} {dock} />{/key}
     </div>
   {/if}
   {#if zone}<div class="zone {zone}"></div>{/if}

@@ -10,11 +10,32 @@
   import { COMMANDS, keysOf, openSettings } from '../commands';
   import { appInfo, jsonSave, type AppInfo } from '../../lib/ipc';
   import { layout } from '../layout.svelte';
+  import { settings, DEFAULT_LABEL_COLORS } from '../settings.svelte';
   import { newId } from '../../model/doc';
   import logo from '../../assets/logo.png';
 
-  let { kind, onclose }: { kind: 'grow' | 'shrink' | 'border' | 'about' | 'shortcuts' | 'ask' | 'saveLayout'; onclose: () => void } = $props();
+  let { kind, onclose }: { kind: 'grow' | 'shrink' | 'border' | 'about' | 'shortcuts' | 'ask' | 'saveLayout' | 'labels'; onclose: () => void } = $props();
   let layoutName = $state('');
+  let presetName = $state('');
+  let presetField: { settle: () => Promise<void> } | undefined = $state();
+  function setLabel(i: number, c: string) {
+    const list = [...settings.v.labelColors];
+    list[i] = c;
+    settings.set({ labelColors: list });
+    ed.rev++;
+  }
+  async function savePreset() {
+    await presetField?.settle();
+    const name = presetName.trim();
+    if (!name) return ed.toast('labels.nameNeeded');
+    settings.set({ labelPresets: [...settings.v.labelPresets.filter((p) => p.name !== name), { name, colors: [...settings.v.labelColors] }] });
+    presetName = '';
+    ed.toast('labels.saved', { name });
+  }
+  function usePreset(colors: string[]) {
+    settings.set({ labelColors: [...colors] });
+    ed.rev++;
+  }
   let nameField: { settle: () => Promise<void> } | undefined = $state();
   async function saveLayout() {
     await nameField?.settle();
@@ -80,6 +101,36 @@
       <TextField bind:this={nameField} width={200} bind:value={layoutName} label={t('layoutMenu.name')} />
     </div>
   </Dialog>
+{:else if kind === 'labels'}
+  <Dialog title={t('labels.title')} {onclose} width={460}>
+    <div class="lcgrid">
+      {#each settings.v.labelColors as c, i (i)}
+        <label class="lcell">
+          <input type="color" value={c} oninput={(e) => setLabel(i, (e.currentTarget as HTMLInputElement).value)} />
+          <span>{i + 1}</span>
+        </label>
+      {/each}
+    </div>
+    <div class="row">
+      <TextField bind:this={presetField} width={0} bind:value={presetName} placeholder={t('labels.presetName')} label={t('labels.presetName')} />
+      <button class="btn" onclick={savePreset}>{t('labels.savePreset')}</button>
+      <button class="btn" onclick={() => usePreset(DEFAULT_LABEL_COLORS)}>{t('settings.resetColors')}</button>
+    </div>
+    {#if settings.v.labelPresets.length}
+      <div class="presets">
+        {#each settings.v.labelPresets as p (p.name)}
+          <span class="chip">
+            <button onclick={() => usePreset(p.colors)} title={t('labels.usePreset')}>
+              <span class="mini">{#each p.colors.slice(0, 8) as c, i (i)}<i style:background={c}></i>{/each}</span>
+              {p.name}
+            </button>
+            <button class="x" aria-label={t('labels.deletePreset')} title={t('labels.deletePreset')} onclick={() => settings.set({ labelPresets: settings.v.labelPresets.filter((x) => x.name !== p.name) })}>×</button>
+          </span>
+        {/each}
+      </div>
+    {/if}
+    <p class="note">{t('labels.note')}</p>
+  </Dialog>
 {:else if kind === 'ask' && ui.ask}
   {@const a = ui.ask}
   <Dialog title={a.title} onclose={() => a.resolve('cancel')} closeLabel={t('common.cancel')} width={440}>
@@ -131,6 +182,64 @@
 {/if}
 
 <style>
+  .lcgrid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .lcell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    color: var(--ui-text-dim);
+    font-size: 0.9em;
+    cursor: pointer;
+  }
+  .lcell input {
+    width: 36px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    background: none;
+    cursor: pointer;
+  }
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .chip {
+    display: inline-flex;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .chip button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    background: var(--ui-input-bg);
+    cursor: pointer;
+  }
+  .chip .x {
+    color: var(--ui-text-dim);
+    padding: 0 6px;
+    border-left: 1px solid var(--ui-border);
+  }
+  .mini {
+    display: inline-flex;
+  }
+  .mini i {
+    width: 6px;
+    height: 12px;
+  }
   .msg {
     margin: 0;
     line-height: 1.55;

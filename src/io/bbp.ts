@@ -136,7 +136,7 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
       name: String(j.name ?? ''),
       visible: j.visible !== false,
       locked: !!j.locked,
-      colorLabel: Math.max(0, Math.min(8, j.colorLabel | 0)),
+      colorLabel: Math.max(0, Math.min(16, j.colorLabel | 0)),
       opacity: Math.max(0, Math.min(1, Number.isFinite(j.opacity) ? j.opacity : 1)),
       blendMode: (BLEND_MODES as readonly string[]).includes(j.blendMode) ? (j.blendMode as Blend) : ('normal' as Blend)
     };
@@ -155,7 +155,6 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
   };
   const children = (m.root ?? []).map(node);
   const root: GroupNode = { kind: 'group', id: newId('group'), name: 'root', visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', collapsed: false, children };
-  if (!children.length) throw new BbpError('files.noLayers');
   const ids = new Set<string>();
   const collect = (ns: LayerNode[]) => ns.forEach((n) => (ids.add(n.id), n.kind === 'group' && collect(n.children)));
   collect(children);
@@ -177,7 +176,7 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
     frames,
     activeFrame: Math.max(0, Math.min(frames.length - 1, m.activeFrame | 0)),
     root,
-    activeLayerId: ids.has(m.activeLayerId) ? m.activeLayerId : (firstPixel(children) ?? children[0].id),
+    activeLayerId: ids.has(m.activeLayerId) ? m.activeLayerId : (firstPixel(children) ?? children[0]?.id ?? ''),
     selection: null,
     guides: Array.isArray(m.guides) ? m.guides.filter((g) => g && (g.axis === 'x' || g.axis === 'y')).map((g) => ({ id: newId('guide'), axis: g.axis, pos: Number(g.pos) || 0 })) : []
   };

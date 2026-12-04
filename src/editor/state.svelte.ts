@@ -55,9 +55,9 @@ export type ToolId =
 export type ToolDef = { id: ToolId; key: string; ready: boolean; drawing: boolean };
 
 export const TOOLS: ToolDef[] = [
-  { id: 'brush', key: 'B', ready: true, drawing: true },
+  { id: 'brush', key: 'P', ready: true, drawing: true },
   { id: 'eraser', key: 'E', ready: true, drawing: true },
-  { id: 'bucket', key: 'G', ready: true, drawing: true },
+  { id: 'bucket', key: 'B', ready: true, drawing: true },
   { id: 'shape', key: 'S', ready: true, drawing: true },
   { id: 'shading', key: 'U', ready: false, drawing: true },
   { id: 'gradient', key: '', ready: false, drawing: true },
@@ -116,7 +116,10 @@ const defaultOpts = (): ToolOpts => ({
 
 export const ZOOM_STEPS = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
 
-export const LABEL_COLORS = ['', '#e2364a', '#f08a2c', '#f2c94c', '#4fbf6a', '#3fb6c8', '#4a7cf0', '#9a5cf0', '#8e889c'];
+/** Marker colour of a layer (0 = none, 1..16 = the user's marker colours). */
+export function labelColor(i: number): string {
+  return i > 0 ? (settings.v.labelColors[i - 1] ?? '') : '';
+}
 
 export type ExportCfg = { path: string; scale: number; trim: boolean };
 
@@ -149,7 +152,8 @@ export type DialogKind =
   | 'grow'
   | 'shrink'
   | 'border'
-  | 'saveLayout';
+  | 'saveLayout'
+  | 'labels';
 
 export class Editor {
   tabs = $state.raw<DocTab[]>([]);
@@ -171,6 +175,8 @@ export class Editor {
   rightOpts = $state<ToolOpts>(defaultOpts());
 
   pixelPerfect = $state(true);
+  /** Stroke stabiliser 0 (off) .. 10: the brush trails the pointer on a short string. */
+  smoothing = $state(0);
   alphaLock = $state(false);
   mirror = $state<MirrorState>(mirrorDefaults(32, 32));
 
@@ -187,6 +193,8 @@ export class Editor {
   snapGuides = $state(true);
 
   selectedLayers = $state.raw<Set<string>>(new Set());
+  /** Where the last click was: Delete removes layers when the layer list has focus. */
+  focusArea: 'canvas' | 'layers' = 'canvas';
   clip: Clip | null = null;
   clipFresh = false;
 
@@ -448,9 +456,17 @@ export class Editor {
     return activeLayer(this.doc);
   }
 
+  get hasLayers(): boolean {
+    return this.doc.root.children.length > 0;
+  }
+
   /** The active pixel layer if it can be drawn on; otherwise shows why and returns null. */
   drawableLayer(): PixelLayer | null {
     const n = this.activeNode;
+    if (!this.hasLayers) {
+      this.toast('layers.noLayers');
+      return null;
+    }
     if (!n || n.kind !== 'pixel') {
       this.toast('layers.noPixelLayer');
       return null;
@@ -506,9 +522,9 @@ export class Editor {
   private afterHistory() {
     this.resetHook?.(); // tree may have changed: rebuild textures lazily
     const d = this.doc;
-    if (!findNode(d, d.activeLayerId)) d.activeLayerId = allPixelLayers(d)[0]?.id ?? d.root.children[0]?.id;
+    if (!findNode(d, d.activeLayerId)) d.activeLayerId = allPixelLayers(d)[0]?.id ?? d.root.children[0]?.id ?? '';
     this.selectedLayers = new Set([...this.selectedLayers].filter((id) => findNode(d, id)));
-    if (!this.selectedLayers.size) this.selectedLayers = new Set([d.activeLayerId]);
+    if (!this.selectedLayers.size && d.activeLayerId) this.selectedLayers = new Set([d.activeLayerId]);
     this.bump();
   }
 
@@ -560,6 +576,7 @@ export class Editor {
   private selectionRoots(): LayerNode[] {
     const ids = this.selectedLayers.size ? this.selectedLayers : new Set([this.doc.activeLayerId]);
     const nodes: LayerNode[] = [];
+    if (!this.doc.root.children.length) return nodes;
     for (const n of displayOrder(this.doc.root)) {
       if (!ids.has(n.id)) continue;
       if (ancestors(this.doc, n.id).some((g) => ids.has(g.id))) continue;
@@ -600,7 +617,7 @@ export class Editor {
     this.structural('history.ungroup', () => {
       const kids = g.children.map((c) => (g.opacity < 1 ? { ...c, opacity: c.opacity * g.opacity } : c)) as LayerNode[];
       f.parent.children.splice(f.index, 1, ...kids);
-      this.doc.activeLayerId = kids[kids.length - 1]?.id ?? this.doc.root.children[0].id;
+      this.doc.activeLayerId = kids[kids.length - 1]?.id ?? this.doc.root.children[0]?.id ?? '';
     });
     this.selectedLayers = new Set([this.doc.activeLayerId]);
   }
@@ -632,11 +649,7 @@ export class Editor {
 
   deleteLayer(): void {
     const roots = this.selectionRoots();
-    const removing = new Set(roots.flatMap((n) => subtree(n)).filter((n) => n.kind === 'pixel').map((n) => n.id));
-    if (this.countPixelLayers() - removing.size < 1) {
-      this.toast('layers.keepOne');
-      return;
-    }
+    if (!roots.length) return;
     this.structural('history.deleteLayer', () => {
       let landing: string | null = null;
       for (const n of roots) {
@@ -646,9 +659,10 @@ export class Editor {
         const sib = f.parent.children[Math.min(f.index, f.parent.children.length - 1)] ?? (f.parent !== this.doc.root ? f.parent : null);
         if (sib) landing = sib.id;
       }
-      this.doc.activeLayerId = landing && findNode(this.doc, landing) ? landing : allPixelLayers(this.doc)[0].id;
+      // the last layer may go too: the canvas then waits for a new layer
+      this.doc.activeLayerId = landing && findNode(this.doc, landing) ? landing : (allPixelLayers(this.doc)[0]?.id ?? this.doc.root.children[0]?.id ?? '');
     });
-    this.selectedLayers = new Set([this.doc.activeLayerId]);
+    this.selectedLayers = this.doc.activeLayerId ? new Set([this.doc.activeLayerId]) : new Set();
   }
 
   moveLayer(dir: 1 | -1): void {

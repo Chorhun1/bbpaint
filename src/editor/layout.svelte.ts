@@ -3,7 +3,7 @@
 import { newId } from '../model/doc';
 import { settings } from './settings.svelte';
 
-export const PANEL_IDS = ['toolLeft', 'toolRight', 'color', 'palette', 'layers', 'navigator', 'history'] as const;
+export const PANEL_IDS = ['tools', 'color', 'palette', 'layers', 'navigator', 'history'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 export type DockId = 'left' | 'right' | 'bottom';
 export type ToolbarPos = 'left' | 'right' | 'top' | 'bottom';
@@ -26,7 +26,7 @@ export function defaultLayout(): Layout {
       left: { slots: [], size: 220 },
       right: {
         size: 392,
-        slots: [slot([stack(['toolLeft']), stack(['toolRight'])], 0.72), slot([stack(['color'])], 1.55), slot([stack(['palette', 'navigator', 'history'])], 0.8)]
+        slots: [slot([stack(['tools'])], 0.55), slot([stack(['color'])], 1.55), slot([stack(['palette', 'navigator', 'history'])], 0.8)]
       },
       bottom: { size: 196, slots: [slot([stack(['layers'])])] }
     }
@@ -69,6 +69,8 @@ class LayoutStore {
     for (const d of Object.values(l.docks)) {
       for (const s of d.slots) {
         for (const st of s.stacks) {
+          // the separate left/right tool panels became one 'tools' panel
+          st.tabs = st.tabs.map((p) => ((p as string) === 'toolLeft' || (p as string) === 'toolRight' ? 'tools' : p));
           st.tabs = st.tabs.filter((p) => (PANEL_IDS as readonly string[]).includes(p) && !seen.has(p) && (seen.add(p), true));
           st.active = Math.min(st.active, Math.max(0, st.tabs.length - 1));
         }
