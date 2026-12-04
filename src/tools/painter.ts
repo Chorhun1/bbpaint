@@ -4,6 +4,7 @@ import { TILE, TileGrid, type Rect } from '../model/tiles';
 import type { Transaction } from '../model/history';
 import type { RGBA } from '../model/color';
 import { mirrorPixels, type MirrorState } from './mirror';
+import type { Selection } from '../model/selection';
 
 export type PaintMode = 'paint' | 'erase';
 
@@ -57,7 +58,8 @@ export class Painter {
     private color: RGBA,
     private mode: PaintMode,
     private alphaLock: boolean,
-    private mirror: MirrorState | null
+    private mirror: MirrorState | null,
+    private clip: Selection | null = null
   ) {}
 
   private original(x: number, y: number, out: number[]): void {
@@ -98,6 +100,7 @@ export class Painter {
     const g = this.grid;
     if (!g.inBounds(x, y)) return;
     const idx = y * g.width + x;
+    if (this.clip && !this.clip.mask[idx]) return;
     const prev = this.cov.get(idx) ?? 0;
     if (coverage <= prev) return;
     this.tx.touchPixel(g, x, y);

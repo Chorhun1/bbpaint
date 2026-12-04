@@ -1,14 +1,18 @@
 // Undo/redo (ARCHITECTURE 6). One entry = changed tiles (before/after) and/or a structural change.
 import { TILE, TileGrid, type Rect } from './tiles';
 import { cloneStructure, type Doc, type GroupNode } from './doc';
+import type { Selection } from './selection';
 
 type TilePatch = { grid: TileGrid; key: string; before: Uint8ClampedArray | null; after: Uint8ClampedArray | null };
-type Structure = { root: GroupNode; activeLayerId: string };
+type Structure = { root: GroupNode; activeLayerId: string; width: number; height: number };
+type SelPair = { before: Selection | null; after: Selection | null };
 
 export type Entry = {
+  id: number;
   label: string; // i18n key shown in the history panel
   patches: TilePatch[];
   structure?: { before: Structure; after: Structure };
+  sel?: SelPair;
   bytes: number;
 };
 
@@ -83,12 +87,14 @@ export function tileRect(key: string): Rect {
   return { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
 }
 
-const snapshot = (doc: Doc): Structure => ({ root: cloneStructure(doc.root), activeLayerId: doc.activeLayerId });
+const snapshot = (doc: Doc): Structure => ({ root: cloneStructure(doc.root), activeLayerId: doc.activeLayerId, width: doc.width, height: doc.height });
+const selBytes = (s: Selection | null) => (s ? s.mask.length : 0);
 
 export class History {
   private undoStack: Entry[] = [];
   private redoStack: Entry[] = [];
   private bytes = 0;
+  private nextId = 1;
   constructor(public limitBytes = 512 * 1024 * 1024) {}
 
   get canUndo(): boolean {
@@ -96,6 +102,10 @@ export class History {
   }
   get canRedo(): boolean {
     return this.redoStack.length > 0;
+  }
+  /** Id of the newest applied entry (0 = none); compared with the saved id to know if a file changed. */
+  get topId(): number {
+    return this.undoStack.length ? this.undoStack[this.undoStack.length - 1].id : 0;
   }
   get size(): number {
     return this.undoStack.length;
@@ -108,19 +118,49 @@ export class History {
   }
 
   /** Records a pixel change. Returns false when nothing actually changed. */
-  commitPixels(tx: Transaction): boolean {
+  commitPixels(tx: Transaction, sel?: SelPair): boolean {
     const patches = tx.toPatches();
-    if (!patches.length) return false;
-    this.push({ label: tx.label, patches, bytes: patches.length * TILE * TILE * 8 });
+    const selChanged = !!sel && sel.before !== sel.after;
+    if (!patches.length && !selChanged) return false;
+    this.push({
+      label: tx.label,
+      patches,
+      sel: selChanged ? sel : undefined,
+      bytes: patches.length * TILE * TILE * 8 + (selChanged ? selBytes(sel!.before) + selBytes(sel!.after) : 0)
+    });
     return true;
   }
 
-  /** Runs a structural change (add, delete, move, rename...) and records it. */
-  structural(doc: Doc, label: string, change: () => void): void {
+  /** Records a selection-only change. */
+  selection(label: string, before: Selection | null, after: Selection | null): void {
+    if (before === after) return;
+    this.push({ label, patches: [], sel: { before, after }, bytes: selBytes(before) + selBytes(after) });
+  }
+
+  /** Runs a structural change (add, delete, move, rename, resize...) and records it. */
+  structural(doc: Doc, label: string, change: () => void, extraBytes = 0): void {
     const before = snapshot(doc);
+    const selBefore = doc.selection;
     change();
     const after = snapshot(doc);
-    this.push({ label, patches: [], structure: { before, after }, bytes: 1024 });
+    const sel = selBefore !== doc.selection ? { before: selBefore, after: doc.selection } : undefined;
+    this.push({ label, patches: [], structure: { before, after }, sel, bytes: 1024 + extraBytes });
+  }
+
+  /** Labels for the history panel, oldest first, and how many of them are applied. */
+  list(): { labels: string[]; applied: number } {
+    return {
+      labels: [...this.undoStack.map((e) => e.label), ...[...this.redoStack].reverse().map((e) => e.label)],
+      applied: this.undoStack.length
+    };
+  }
+
+  /** Undoes or redoes until `applied` entries are applied (history panel click). */
+  jumpTo(doc: Doc, applied: number, onDirty: DirtyFn): boolean {
+    let moved = false;
+    while (this.undoStack.length > applied && this.undo(doc, onDirty)) moved = true;
+    while (this.undoStack.length < applied && this.redo(doc, onDirty)) moved = true;
+    return moved;
   }
 
   undo(doc: Doc, onDirty: DirtyFn): string | null {
@@ -144,7 +184,10 @@ export class History {
       const s = e.structure[side];
       doc.root = cloneStructure(s.root);
       doc.activeLayerId = s.activeLayerId;
+      doc.width = s.width;
+      doc.height = s.height;
     }
+    if (e.sel) doc.selection = e.sel[side];
     for (const p of e.patches) {
       const data = p[side];
       if (data) p.grid.tiles.set(p.key, data.slice());
@@ -153,7 +196,8 @@ export class History {
     }
   }
 
-  private push(e: Entry) {
+  private push(partial: Omit<Entry, 'id'>) {
+    const e: Entry = { ...partial, id: this.nextId++ };
     this.undoStack.push(e);
     this.redoStack = [];
     this.bytes += e.bytes;

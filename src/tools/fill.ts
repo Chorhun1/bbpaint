@@ -3,6 +3,7 @@
 import { TILE, TileGrid, type Rect } from '../model/tiles';
 import type { Transaction } from '../model/history';
 import type { RGBA } from '../model/color';
+import type { Selection } from '../model/selection';
 
 function matches(a: ArrayLike<number>, b: ArrayLike<number>, tol: number): boolean {
   if (a[3] === 0 && b[3] === 0) return true; // every fully transparent pixel counts as the same
@@ -18,8 +19,9 @@ function sameAsFill(a: ArrayLike<number>, c: RGBA): boolean {
   return a[0] === c[0] && a[1] === c[1] && a[2] === c[2] && a[3] === c[3];
 }
 
-export function floodFill(grid: TileGrid, tx: Transaction, x: number, y: number, color: RGBA, tolerance = 0): Rect | null {
+export function floodFill(grid: TileGrid, tx: Transaction, x: number, y: number, color: RGBA, tolerance = 0, clip: Selection | null = null): Rect | null {
   if (!grid.inBounds(x, y)) return null;
+  if (clip && !clip.has(x, y)) return null;
   const target = grid.read(x, y, [0, 0, 0, 0]) as RGBA;
   if (sameAsFill(target, color) && tolerance === 0) return null;
   const W = grid.width, H = grid.height;
@@ -29,6 +31,7 @@ export function floodFill(grid: TileGrid, tx: Transaction, x: number, y: number,
   let minX = x, minY = y, maxX = x, maxY = y;
   const ok = (cx: number, cy: number) => {
     if (seen[cy * W + cx]) return false;
+    if (clip && !clip.mask[cy * W + cx]) return false;
     grid.read(cx, cy, px);
     return matches(px, target, tolerance);
   };
@@ -55,9 +58,13 @@ export function floodFill(grid: TileGrid, tx: Transaction, x: number, y: number,
 }
 
 /** Ctrl+click: every pixel with exactly the clicked RGBA becomes the new colour. */
-export function replaceExact(grid: TileGrid, tx: Transaction, x: number, y: number, color: RGBA): Rect | null {
+export function replaceExact(grid: TileGrid, tx: Transaction, x: number, y: number, color: RGBA, clip: Selection | null = null): Rect | null {
   if (!grid.inBounds(x, y)) return null;
-  const target = grid.read(x, y, [0, 0, 0, 0]) as RGBA;
+  return replaceColor(grid, tx, grid.read(x, y, [0, 0, 0, 0]) as RGBA, color, clip);
+}
+
+/** Every pixel with exactly `target` becomes `color` (used for one layer or many). */
+export function replaceColor(grid: TileGrid, tx: Transaction, target: RGBA, color: RGBA, clip: Selection | null = null): Rect | null {
   if (sameAsFill(target, color)) return null;
   const transparentTarget = target[3] === 0;
   let dirty: Rect | null = null;
@@ -83,6 +90,7 @@ export function replaceExact(grid: TileGrid, tx: Transaction, x: number, y: numb
             ? a === 0
             : tile![i] === target[0] && tile![i + 1] === target[1] && tile![i + 2] === target[2] && a === target[3];
           if (!hit) continue;
+          if (clip && !clip.mask[py * grid.width + px2]) continue;
           if (!changed) {
             tx.touch(grid, tx2, ty);
             changed = true;

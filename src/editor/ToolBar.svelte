@@ -1,46 +1,26 @@
 <script lang="ts">
-  // Vertical tool bar (SPEC 4.14-1): square icon buttons, left-button tool marked on the left
-  // edge, right-button tool on the right edge. Click = left, right-click = right.
+  // Tool bar (SPEC 4.14-1): square icon buttons, left-button tool marked on the left edge,
+  // right-button tool on the right edge. Click = left, right-click = right.
+  // Vertical on the left/right of the canvas, horizontal on top/bottom.
   import Icon from '../ui/Icon.svelte';
   import { t } from '../i18n';
   import { editor as ed, TOOLS, type ToolDef, type ToolId } from './state.svelte';
+  import { toolIcon, iconSide } from './toolIcons';
+  import { keysOf } from './commands';
 
-  let { iconVersion = 0 }: { iconVersion?: number } = $props();
+  let { iconVersion = 0, horizontal = false }: { iconVersion?: number; horizontal?: boolean } = $props();
 
-  const SHAPE_ICON = {
-    line: 'tool-shape-line',
-    rect: 'tool-shape-rect',
-    ellipse: 'tool-shape-ellipse',
-    polygon: 'tool-shape-polygon',
-    star: 'tool-shape-star'
-  } as const;
-
-  const ICON: Record<ToolId, string> = {
-    brush: 'tool-brush',
-    eraser: 'tool-eraser',
-    bucket: 'tool-bucket',
-    shape: 'tool-shape-rect',
-    shading: 'tool-shading',
-    gradient: 'tool-gradient',
-    eyedropper: 'tool-eyedropper',
-    wand: 'tool-wand-contiguous',
-    select: 'tool-select-rect',
-    lasso: 'tool-lasso',
-    move: 'tool-move',
-    hand: 'tool-hand',
-    text: 'tool-text'
-  };
-  const iconOf = (id: ToolId) => (id === 'shape' ? SHAPE_ICON[ed.shapeKind] : ICON[id]);
   const GROUP_BREAK = new Set<ToolId>(['eyedropper', 'move']);
 
   const tip = (tool: ToolDef) => {
     const name = t(`tools.${tool.id}`);
-    const base = tool.key ? t('tools.tooltip', { name, key: tool.key }) : t('tools.tooltipNoKey', { name });
+    const key = keysOf(`tool.${tool.id}`)[0];
+    const base = key ? t('tools.tooltip', { name, key }) : t('tools.tooltipNoKey', { name });
     return tool.ready ? base : base + ' ' + t('tools.notReadySuffix');
   };
 </script>
 
-<div class="bar" role="toolbar" aria-orientation="vertical" aria-label={t('tools.barLabel')}>
+<div class="bar" class:horizontal role="toolbar" aria-orientation={horizontal ? 'horizontal' : 'vertical'} aria-label={t('tools.barLabel')}>
   {#each TOOLS as tool (tool.id)}
     {#if GROUP_BREAK.has(tool.id)}<span class="sep"></span>{/if}
     <button
@@ -56,7 +36,7 @@
         e.preventDefault();
         ed.setTool(tool.id, 'right');
       }}>
-      <Icon id={iconOf(tool.id)} size={18} version={iconVersion} />
+      <Icon id={toolIcon(tool.id, iconSide(tool.id))} size={18} version={iconVersion} />
     </button>
   {/each}
   <div class="swatches" title={t('color.swatchesTip')}>
@@ -76,6 +56,24 @@
     background: var(--ui-panel);
     border-right: 1px solid var(--ui-border);
     overflow-y: auto;
+  }
+  .bar.horizontal {
+    flex-direction: row;
+    height: auto;
+    width: 100%;
+    padding: 3px 4px;
+    border-right: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .horizontal .sep {
+    width: 1px;
+    height: 22px;
+    margin: 0 3px;
+  }
+  .horizontal .swatches {
+    margin-top: 0;
+    margin-left: auto;
   }
   .sep {
     height: 1px;

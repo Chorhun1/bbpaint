@@ -4,21 +4,38 @@ import { t } from '../i18n';
 import { History, Transaction } from '../model/history';
 import {
   activeLayer,
+  allPixelLayers,
+  ancestors,
   celOf,
   createDoc,
+  displayOrder,
   findNode,
   isEffectivelyLocked,
   isEffectivelyVisible,
+  newGroup,
+  newId,
   newPixelLayer,
+  subtree,
+  walk,
+  type Cel,
   type Doc,
+  type DocMode,
+  type GroupNode,
   type LayerNode,
   type PixelLayer
 } from '../model/doc';
-import type { Rect, TileGrid } from '../model/tiles';
-import type { RGBA } from '../model/color';
+import { TileGrid, type Rect } from '../model/tiles';
+import { toHex, type RGBA } from '../model/color';
 import type { Brush } from '../tools/painter';
 import { mirrorDefaults, type MirrorState } from '../tools/mirror';
 import type { Background } from '../render/renderer';
+import { Selection, combine, selectAll as selAllShape, wandShape, type SelMode } from '../model/selection';
+import { flatten, flattenNodes, bufferToGrid, type Blend } from '../model/blend';
+import { clearArea, cropImage, extract, flipImage, gridToImage, imageToGrid, resizeCanvasGrid, rotateImage, stamp } from '../model/pixels';
+import { resample, type ResampleMethod } from '../model/resample';
+import type { Image } from '../io/png';
+import { Painter } from '../tools/painter';
+import { settings, hexToRgb } from './settings.svelte';
 
 export type ToolId =
   | 'brush'
@@ -45,10 +62,10 @@ export const TOOLS: ToolDef[] = [
   { id: 'shading', key: 'U', ready: false, drawing: true },
   { id: 'gradient', key: '', ready: false, drawing: true },
   { id: 'eyedropper', key: 'O', ready: true, drawing: false },
-  { id: 'wand', key: 'Q', ready: false, drawing: false },
-  { id: 'select', key: 'R', ready: false, drawing: false },
-  { id: 'lasso', key: 'F', ready: false, drawing: false },
-  { id: 'move', key: 'M', ready: false, drawing: false },
+  { id: 'wand', key: 'Q', ready: true, drawing: false },
+  { id: 'select', key: 'R', ready: true, drawing: false },
+  { id: 'lasso', key: 'F', ready: true, drawing: false },
+  { id: 'move', key: 'M', ready: true, drawing: false },
   { id: 'hand', key: 'H', ready: true, drawing: false },
   { id: 'text', key: 'T', ready: false, drawing: false }
 ];
@@ -58,21 +75,88 @@ export const toolDef = (id: ToolId): ToolDef => TOOLS.find((x) => x.id === id)!;
 export type ShapeKind = 'line' | 'rect' | 'ellipse' | 'polygon' | 'star';
 export type ShapeFill = 'outline' | 'fill' | 'both';
 export type Side = 'left' | 'right';
+export type ReplaceScope = 'layer' | 'selected' | 'all';
+
+/** Options kept separately for the left and the right button (like Pixelorama). */
+export type ToolOpts = {
+  shapeKind: ShapeKind;
+  shapeFill: ShapeFill;
+  polygonSides: number;
+  starPoints: number;
+  starInner: number; // %
+  fillTolerance: number;
+  fillContiguous: boolean;
+  replaceScope: ReplaceScope;
+  eyedropperSource: 'composite' | 'layer';
+  selectShape: 'rect' | 'ellipse';
+  selMode: SelMode;
+  wandTolerance: number;
+  wandContiguous: boolean;
+  wandSource: 'layer' | 'composite';
+  lassoMode: 'free' | 'polygon';
+};
+
+const defaultOpts = (): ToolOpts => ({
+  shapeKind: 'rect',
+  shapeFill: 'outline',
+  polygonSides: 3,
+  starPoints: 5,
+  starInner: 45,
+  fillTolerance: 0,
+  fillContiguous: true,
+  replaceScope: 'layer',
+  eyedropperSource: 'composite',
+  selectShape: 'rect',
+  selMode: 'replace',
+  wandTolerance: 0,
+  wandContiguous: true,
+  wandSource: 'layer',
+  lassoMode: 'free'
+});
 
 export const ZOOM_STEPS = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
 
-const DEFAULT_PALETTE = [
-  '#000000', '#1d1b24', '#3a3546', '#5f5a6e', '#8e889c', '#c2bdcc', '#ece9f2', '#ffffff',
-  '#4a1f2b', '#8a2a3a', '#d8384a', '#ff7a6e', '#ffc2a6', '#7a3e1f', '#c06a2b', '#f0a03c',
-  '#ffd84a', '#fff3a6', '#2f5a2a', '#4f8f3a', '#8cc84b', '#c8f07a', '#1f4a5a', '#2f7f8f',
-  '#4fc0c0', '#a6f0e8', '#1f2f6a', '#3058c8', '#5aa0ff', '#a6d0ff', '#4a2a7a', '#8a50d0'
-];
+export const LABEL_COLORS = ['', '#e2364a', '#f08a2c', '#f2c94c', '#4fbf6a', '#3fb6c8', '#4a7cf0', '#9a5cf0', '#8e889c'];
+
+export type ExportCfg = { path: string; scale: number; trim: boolean };
+
+/** One open document: its pixels, undo history, file path and view. */
+export class DocTab {
+  history = new History();
+  path: string | null = null;
+  savedId = 0;
+  exportCfg: ExportCfg | null = null;
+  view = { zoom: 8, panX: 0, panY: 0 };
+  lastSelection: Selection | null = null;
+  recoveredFrom: string | null = null;
+  constructor(public doc: Doc) {}
+  get dirty(): boolean {
+    return this.history.topId !== this.savedId;
+  }
+}
+
+export type Clip = { img: Image; x: number; y: number };
+
+export type DialogKind =
+  | 'new'
+  | 'canvasSize'
+  | 'imageSize'
+  | 'props'
+  | 'export'
+  | 'settings'
+  | 'shortcuts'
+  | 'about'
+  | 'grow'
+  | 'shrink'
+  | 'border'
+  | 'saveLayout';
 
 export class Editor {
-  doc: Doc;
-  history = new History();
+  tabs = $state.raw<DocTab[]>([]);
+  active = $state(0);
   rev = $state(0); // layer tree / document changed
   histRev = $state(0);
+  selRev = $state(0);
   view = $state({ zoom: 8, panX: 0, panY: 0 });
   stageSize = { w: 800, h: 600 };
 
@@ -83,42 +167,63 @@ export class Editor {
   pickerTarget = $state<Side>('left');
   leftBrush = $state<Brush>({ shape: 'square', size: 1, hardness: 1 });
   rightBrush = $state<Brush>({ shape: 'square', size: 1, hardness: 1 });
-
-  shapeKind = $state<ShapeKind>('rect');
-  shapeFill = $state<ShapeFill>('outline');
-  polygonSides = $state(3);
-  starPoints = $state(5);
-  starInner = $state(45); // %
-  fillTolerance = $state(0);
-  eyedropperSource = $state<'composite' | 'layer'>('composite');
+  leftOpts = $state<ToolOpts>(defaultOpts());
+  rightOpts = $state<ToolOpts>(defaultOpts());
 
   pixelPerfect = $state(true);
   alphaLock = $state(false);
   mirror = $state<MirrorState>(mirrorDefaults(32, 32));
 
+  // view menu
   showPixelGrid = $state(true);
-  pixelGridMinZoom = 8;
-  background = $state<Background>({
-    mode: 'checker',
-    color: [255, 255, 255],
-    checkerA: [236, 235, 240],
-    checkerB: [204, 202, 210],
-    checkerSize: 8
-  });
+  showGrid = $state(false);
+  showRulers = $state(false);
+  showGuides = $state(true);
+  mouseGuide = $state(false);
+  tileMode = $state<'off' | 'x' | 'y' | 'both'>('off');
+  grayView = $state(false);
+  flipView = $state(false);
+  snapGrid = $state(false);
+  snapGuides = $state(true);
 
-  palette = $state<string[]>([...DEFAULT_PALETTE]);
+  selectedLayers = $state.raw<Set<string>>(new Set());
+  clip: Clip | null = null;
+  clipFresh = false;
+
   toastText = $state('');
   hover = $state<{ x: number; y: number } | null>(null);
   brushAdjust = $state<{ side: Side; x: number; y: number } | null>(null);
   overlayRev = $state(0); // overlay needs redraw (cursor, axes, brush size)
+  dialog = $state<DialogKind | null>(null);
+  screen = $state<'home' | 'editor'>('home');
+
+  /** Set by the canvas: the composite as the GPU has it (navigator). */
+  readComposite: () => Uint8ClampedArray | null = () => null;
+  private frameListeners = new Set<() => void>();
+  onFrame(fn: () => void): () => void {
+    this.frameListeners.add(fn);
+    return () => this.frameListeners.delete(fn);
+  }
+  afterFrame(): void {
+    for (const fn of this.frameListeners) fn();
+  }
 
   private renderHook: (() => void) | null = null;
   private dirtyHook: ((grid: TileGrid, rect: Rect) => void) | null = null;
   private resetHook: (() => void) | null = null;
   private toastTimer = 0;
 
-  constructor() {
-    this.doc = createDoc(t('doc.untitled'), 32, 32, t('layers.defaultName', { n: 1 }));
+  /** The document shown when no file is open yet (never visible: the start home covers it). */
+  private placeholder = new DocTab(createDoc('', 32, 32, ''));
+
+  get tab(): DocTab {
+    return this.tabs[this.active] ?? this.placeholder;
+  }
+  get doc(): Doc {
+    return this.tab.doc;
+  }
+  get history(): History {
+    return this.tab.history;
   }
 
   attachRenderer(render: () => void, dirty: (g: TileGrid, r: Rect) => void, reset: () => void): void {
@@ -139,26 +244,82 @@ export class Editor {
   toast(key: string, params?: Record<string, string | number>): void {
     this.toastText = t(key, params);
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => (this.toastText = ''), 2200);
+    this.toastTimer = window.setTimeout(() => (this.toastText = ''), 2400);
   }
 
-  // ---------- document ----------
-  newDocument(width: number, height: number, name: string, fill: RGBA | null): void {
-    this.doc = createDoc(name || t('doc.untitled'), width, height, t('layers.defaultName', { n: 1 }));
+  get background(): Background {
+    const s = settings.v;
+    return {
+      mode: s.canvasBg,
+      color: hexToRgb(s.canvasBgColor),
+      checkerA: hexToRgb(s.checkerA),
+      checkerB: hexToRgb(s.checkerB),
+      checkerSize: s.checkerSize
+    };
+  }
+
+  // ---------- tabs ----------
+  openTab(doc: Doc, path: string | null = null): DocTab {
+    const tab = new DocTab(doc);
+    tab.path = path;
+    this.saveView();
+    this.tabs = [...this.tabs, tab];
+    this.active = this.tabs.length - 1;
+    this.afterTabChange(true);
+    return tab;
+  }
+
+  switchTab(i: number): void {
+    if (i === this.active || !this.tabs[i]) return;
+    this.saveView();
+    this.active = i;
+    this.afterTabChange(false);
+  }
+
+  /** Removes the tab without asking (the caller has already asked). */
+  dropTab(i: number): void {
+    const tabs = [...this.tabs];
+    tabs.splice(i, 1);
+    this.saveView();
+    this.tabs = tabs;
+    if (this.active >= tabs.length) this.active = Math.max(0, tabs.length - 1);
+    else if (i < this.active) this.active--;
+    if (!tabs.length) this.screen = 'home';
+    this.afterTabChange(false);
+  }
+
+  private saveView() {
+    if (this.tabs[this.active]) this.tabs[this.active].view = { ...this.view };
+  }
+
+  private afterTabChange(fresh: boolean) {
+    this.resetHook?.();
+    const d = this.doc;
+    this.selectedLayers = new Set([d.activeLayerId]);
+    this.mirror = { ...mirrorDefaults(d.width, d.height), vertical: this.mirror.vertical, horizontal: this.mirror.horizontal, diagDown: this.mirror.diagDown, diagUp: this.mirror.diagUp, showAxes: this.mirror.showAxes };
+    if (this.tabs.length) this.screen = 'editor';
+    if (fresh) this.fit();
+    else {
+      this.view = { ...this.tab.view };
+      this.overlayRev++;
+    }
+    this.bump();
+  }
+
+  newDocument(width: number, height: number, name: string, fill: RGBA | null, mode: DocMode = 'image'): void {
+    const doc = createDoc(name || t('doc.untitled'), width, height, t('layers.defaultName', { n: 1 }));
+    doc.mode = mode;
     if (fill) {
-      const grid = celOf(this.doc, activeLayer(this.doc) as PixelLayer).grid;
+      const grid = celOf(doc, activeLayer(doc) as PixelLayer).grid;
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) grid.write(x, y, fill);
     }
-    this.history.clear();
-    this.mirror = { ...mirrorDefaults(width, height), showAxes: this.mirror.showAxes };
-    this.resetHook?.();
-    this.fit();
-    this.bump();
+    this.openTab(doc);
   }
 
   bump(): void {
     this.rev++;
     this.histRev++;
+    this.selRev++;
     this.requestRender();
   }
 
@@ -202,10 +363,22 @@ export class Editor {
     this.requestRender();
   }
 
+  /** Screen (CSS px inside the canvas area) to document coordinates. Honours the flipped view. */
   toDoc(sx: number, sy: number): { x: number; y: number; fx: number; fy: number } {
     const v = this.view;
-    const fx = (sx - v.panX) / v.zoom, fy = (sy - v.panY) / v.zoom;
+    let fx = (sx - v.panX) / v.zoom;
+    const fy = (sy - v.panY) / v.zoom;
+    if (this.flipView) fx = this.doc.width - fx;
     return { x: Math.floor(fx), y: Math.floor(fy), fx, fy };
+  }
+
+  /** Document x (pixel edge) to screen x. */
+  docX(x: number): number {
+    const fx = this.flipView ? this.doc.width - x : x;
+    return this.view.panX + fx * this.view.zoom;
+  }
+  docY(y: number): number {
+    return this.view.panY + y * this.view.zoom;
   }
 
   // ---------- tools and colours ----------
@@ -220,6 +393,16 @@ export class Editor {
     }
     if (side === 'left') this.leftTool = id;
     else this.rightTool = id;
+    this.overlayRev++;
+  }
+
+  opts(side: Side): ToolOpts {
+    return side === 'left' ? this.leftOpts : this.rightOpts;
+  }
+
+  setOpts(side: Side, patch: Partial<ToolOpts>): void {
+    if (side === 'left') this.leftOpts = { ...this.leftOpts, ...patch };
+    else this.rightOpts = { ...this.rightOpts, ...patch };
     this.overlayRev++;
   }
 
@@ -240,6 +423,13 @@ export class Editor {
     this.overlayRev++;
   }
 
+  /** Colours used for drawing go to the recent list (16 at most). */
+  rememberColor(c: RGBA): void {
+    const hex = toHex(c);
+    const list = [hex, ...settings.v.recentColors.filter((h) => h !== hex)].slice(0, 16);
+    if (list.join() !== settings.v.recentColors.join()) settings.set({ recentColors: list });
+  }
+
   brushFor(side: Side): Brush {
     return side === 'left' ? this.leftBrush : this.rightBrush;
   }
@@ -253,7 +443,7 @@ export class Editor {
     this.overlayRev++;
   }
 
-  // ---------- layers ----------
+  // ---------- history ----------
   get activeNode(): LayerNode | null {
     return activeLayer(this.doc);
   }
@@ -276,8 +466,23 @@ export class Editor {
     return n;
   }
 
-  commit(tx: Transaction): void {
-    if (this.history.commitPixels(tx)) this.histRev++;
+  /** Selected pixel layers that can be changed (the active one first). */
+  editableSelectedLayers(): PixelLayer[] {
+    const out: PixelLayer[] = [];
+    const ids = this.selectedLayers.size ? this.selectedLayers : new Set([this.doc.activeLayerId]);
+    for (const id of ids) {
+      const f = findNode(this.doc, id);
+      if (!f) continue;
+      for (const n of subtree(f.node)) if (n.kind === 'pixel' && !isEffectivelyLocked(this.doc, n) && !out.includes(n)) out.push(n);
+    }
+    return out;
+  }
+
+  commit(tx: Transaction, sel?: { before: Selection | null; after: Selection | null }): void {
+    if (this.history.commitPixels(tx, sel)) {
+      this.histRev++;
+      if (sel) this.selRev++;
+    }
   }
 
   undo(): void {
@@ -294,58 +499,156 @@ export class Editor {
     this.toast('history.redone', { name: t(label) });
   }
 
+  historyJump(applied: number): void {
+    if (this.history.jumpTo(this.doc, applied, this.markDirty)) this.afterHistory();
+  }
+
   private afterHistory() {
     this.resetHook?.(); // tree may have changed: rebuild textures lazily
+    const d = this.doc;
+    if (!findNode(d, d.activeLayerId)) d.activeLayerId = allPixelLayers(d)[0]?.id ?? d.root.children[0]?.id;
+    this.selectedLayers = new Set([...this.selectedLayers].filter((id) => findNode(d, id)));
+    if (!this.selectedLayers.size) this.selectedLayers = new Set([d.activeLayerId]);
     this.bump();
   }
 
-  private structural(label: string, change: () => void) {
-    this.history.structural(this.doc, label, change);
+  structural(label: string, change: () => void, extraBytes = 0) {
+    this.history.structural(this.doc, label, change, extraBytes);
     this.bump();
   }
 
-  private countLayers(): number {
-    let n = 0;
-    const visit = (nodes: LayerNode[]) => nodes.forEach((c) => (c.kind === 'group' ? visit(c.children) : n++));
-    visit(this.doc.root.children);
-    return n;
+  // ---------- layers ----------
+  private countPixelLayers(): number {
+    return allPixelLayers(this.doc).length;
+  }
+
+  private insertPoint(): { parent: GroupNode; index: number } {
+    const found = findNode(this.doc, this.doc.activeLayerId);
+    if (found?.node.kind === 'group' && !found.node.collapsed) return { parent: found.node, index: found.node.children.length };
+    return found ? { parent: found.parent, index: found.index + 1 } : { parent: this.doc.root, index: this.doc.root.children.length };
   }
 
   addLayer(): void {
-    const layer = newPixelLayer(t('layers.defaultName', { n: this.countLayers() + 1 }), this.doc.frames, this.doc.width, this.doc.height);
+    const layer = newPixelLayer(t('layers.defaultName', { n: this.countPixelLayers() + 1 }), this.doc.frames, this.doc.width, this.doc.height);
     this.structural('history.newLayer', () => {
-      const found = findNode(this.doc, this.doc.activeLayerId);
-      const parent = found?.parent ?? this.doc.root;
-      parent.children.splice(found ? found.index + 1 : parent.children.length, 0, layer);
+      const { parent, index } = this.insertPoint();
+      parent.children.splice(index, 0, layer);
       this.doc.activeLayerId = layer.id;
     });
+    this.selectedLayers = new Set([layer.id]);
+  }
+
+  addGroup(): void {
+    const g = newGroup(t('layers.groupName', { n: this.countGroups() + 1 }));
+    this.structural('history.newGroup', () => {
+      const { parent, index } = this.insertPoint();
+      parent.children.splice(index, 0, g);
+      this.doc.activeLayerId = g.id;
+    });
+    this.selectedLayers = new Set([g.id]);
+  }
+
+  private countGroups(): number {
+    let n = 0;
+    walk(this.doc.root, (c) => {
+      if (c.kind === 'group') n++;
+    });
+    return n;
+  }
+
+  /** Top-level members of the layer selection (a node whose group is also selected is skipped). */
+  private selectionRoots(): LayerNode[] {
+    const ids = this.selectedLayers.size ? this.selectedLayers : new Set([this.doc.activeLayerId]);
+    const nodes: LayerNode[] = [];
+    for (const n of displayOrder(this.doc.root)) {
+      if (!ids.has(n.id)) continue;
+      if (ancestors(this.doc, n.id).some((g) => ids.has(g.id))) continue;
+      nodes.push(n);
+    }
+    return nodes; // top to bottom
+  }
+
+  /** Ctrl+G: the selected layers go into a new group placed where the topmost one was. */
+  groupSelected(): void {
+    const roots = this.selectionRoots();
+    if (!roots.length) return;
+    const g = newGroup(t('layers.groupName', { n: this.countGroups() + 1 }));
+    this.structural('history.group', () => {
+      const top = findNode(this.doc, roots[0].id)!;
+      const parent = top.parent;
+      let index = top.index;
+      for (const n of roots) {
+        const f = findNode(this.doc, n.id)!;
+        if (f.parent === parent && f.index < top.index) index--;
+        f.parent.children.splice(f.index, 1);
+      }
+      g.children = [...roots].reverse(); // stored bottom first
+      parent.children.splice(index, 0, g);
+      this.doc.activeLayerId = g.id;
+    });
+    this.selectedLayers = new Set([g.id]);
+  }
+
+  /** Ctrl+Shift+G: the active group's layers move up one level; the group goes away. */
+  ungroup(): void {
+    const f = findNode(this.doc, this.doc.activeLayerId);
+    if (!f || f.node.kind !== 'group') {
+      this.toast('layers.notGroup');
+      return;
+    }
+    const g = f.node;
+    this.structural('history.ungroup', () => {
+      const kids = g.children.map((c) => (g.opacity < 1 ? { ...c, opacity: c.opacity * g.opacity } : c)) as LayerNode[];
+      f.parent.children.splice(f.index, 1, ...kids);
+      this.doc.activeLayerId = kids[kids.length - 1]?.id ?? this.doc.root.children[0].id;
+    });
+    this.selectedLayers = new Set([this.doc.activeLayerId]);
+  }
+
+  private cloneNode(n: LayerNode, rename: boolean): LayerNode {
+    if (n.kind === 'group') {
+      return { ...n, id: newId('group'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, children: n.children.map((c) => this.cloneNode(c, false)) };
+    }
+    const cels = new Map<string, Cel>();
+    for (const [frameId, cel] of n.cels) cels.set(frameId, { id: newId('cel'), grid: cel.grid.clone() });
+    return { ...n, id: newId('layer'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, cels };
   }
 
   duplicateLayer(): void {
-    const found = findNode(this.doc, this.doc.activeLayerId);
-    if (!found || found.node.kind !== 'pixel') return;
-    const src = found.node;
-    const copy = newPixelLayer(t('layers.copyName', { name: src.name }), this.doc.frames, this.doc.width, this.doc.height);
-    for (const [frameId, cel] of src.cels) copy.cels.set(frameId, { id: cel.id + '_c', grid: cel.grid.clone() });
-    copy.opacity = src.opacity;
+    const roots = this.selectionRoots();
+    if (!roots.length) return;
+    const copies: LayerNode[] = [];
     this.structural('history.duplicateLayer', () => {
-      found.parent.children.splice(found.index + 1, 0, copy);
-      this.doc.activeLayerId = copy.id;
+      for (const n of roots) {
+        const f = findNode(this.doc, n.id)!;
+        const c = this.cloneNode(n, true);
+        f.parent.children.splice(f.index + 1, 0, c);
+        copies.push(c);
+      }
+      this.doc.activeLayerId = copies[0].id;
     });
+    this.selectedLayers = new Set(copies.map((c) => c.id));
   }
 
   deleteLayer(): void {
-    if (this.countLayers() <= 1) {
+    const roots = this.selectionRoots();
+    const removing = new Set(roots.flatMap((n) => subtree(n)).filter((n) => n.kind === 'pixel').map((n) => n.id));
+    if (this.countPixelLayers() - removing.size < 1) {
       this.toast('layers.keepOne');
       return;
     }
-    const found = findNode(this.doc, this.doc.activeLayerId);
-    if (!found) return;
     this.structural('history.deleteLayer', () => {
-      found.parent.children.splice(found.index, 1);
-      const sib = found.parent.children[Math.min(found.index, found.parent.children.length - 1)];
-      this.doc.activeLayerId = (sib ?? this.doc.root.children[0]).id;
+      let landing: string | null = null;
+      for (const n of roots) {
+        const f = findNode(this.doc, n.id);
+        if (!f) continue;
+        f.parent.children.splice(f.index, 1);
+        const sib = f.parent.children[Math.min(f.index, f.parent.children.length - 1)] ?? (f.parent !== this.doc.root ? f.parent : null);
+        if (sib) landing = sib.id;
+      }
+      this.doc.activeLayerId = landing && findNode(this.doc, landing) ? landing : allPixelLayers(this.doc)[0].id;
     });
+    this.selectedLayers = new Set([this.doc.activeLayerId]);
   }
 
   moveLayer(dir: 1 | -1): void {
@@ -359,14 +662,77 @@ export class Editor {
     });
   }
 
-  selectLayer(id: string): void {
-    this.doc.activeLayerId = id;
+  /**
+   * Drag and drop in the layer panel. `targetId` is the row dropped on; `where` says above it,
+   * below it, or inside it (groups only). Every selected root moves together.
+   */
+  dropLayers(ids: string[], targetId: string, where: 'above' | 'below' | 'into'): void {
+    const doc = this.doc;
+    const moving = this.selectionRootsOf(ids);
+    if (!moving.length) return;
+    if (moving.some((n) => n.id === targetId || ancestors(doc, targetId).some((g) => g.id === n.id))) return;
+    const target = findNode(doc, targetId);
+    if (!target) return;
+    this.structural('history.moveLayer', () => {
+      for (const n of moving) {
+        const f = findNode(doc, n.id)!;
+        f.parent.children.splice(f.index, 1);
+      }
+      const tf = findNode(doc, targetId)!;
+      const bottomFirst = [...moving].reverse();
+      if (where === 'into' && tf.node.kind === 'group') {
+        tf.node.children.push(...bottomFirst);
+        tf.node.collapsed = false;
+      } else {
+        const index = where === 'above' ? tf.index + 1 : tf.index;
+        tf.parent.children.splice(index, 0, ...bottomFirst);
+      }
+    });
+  }
+
+  private selectionRootsOf(ids: string[]): LayerNode[] {
+    const set = new Set(ids);
+    return displayOrder(this.doc.root).filter((n) => set.has(n.id) && !ancestors(this.doc, n.id).some((g) => set.has(g.id)));
+  }
+
+  /** Layer row click: plain = one, Ctrl = toggle, Shift = range (panel order). */
+  selectLayer(id: string, mode: 'one' | 'toggle' | 'range' = 'one'): void {
+    const d = this.doc;
+    if (mode === 'one') {
+      this.selectedLayers = new Set([id]);
+      d.activeLayerId = id;
+    } else if (mode === 'toggle') {
+      const s = new Set(this.selectedLayers);
+      if (s.has(id) && s.size > 1) {
+        s.delete(id);
+        if (d.activeLayerId === id) d.activeLayerId = [...s][0];
+      } else {
+        s.add(id);
+        d.activeLayerId = id;
+      }
+      this.selectedLayers = s;
+    } else {
+      const order = displayOrder(d.root).map((n) => n.id);
+      const a = order.indexOf(d.activeLayerId), b = order.indexOf(id);
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      this.selectedLayers = new Set(order.slice(lo, hi + 1));
+    }
     this.rev++;
   }
 
-  toggleVisible(id: string): void {
+  toggleVisible(id: string, solo = false): void {
     const n = findNode(this.doc, id)?.node;
     if (!n) return;
+    if (solo) {
+      // Alt+click on the eye: show only this one (again: show everything)
+      const others = displayOrder(this.doc.root).filter((o) => o.id !== id && !ancestors(this.doc, id).some((g) => g.id === o.id) && !subtree(n).includes(o));
+      const alreadySolo = others.every((o) => !o.visible);
+      this.structural('history.soloLayer', () => {
+        n.visible = true;
+        for (const o of others) o.visible = alreadySolo;
+      });
+      return;
+    }
     this.structural(n.visible ? 'history.hideLayer' : 'history.showLayer', () => (n.visible = !n.visible));
   }
 
@@ -376,6 +742,13 @@ export class Editor {
     this.structural(n.locked ? 'history.unlockLayer' : 'history.lockLayer', () => (n.locked = !n.locked));
   }
 
+  toggleCollapsed(id: string): void {
+    const n = findNode(this.doc, id)?.node;
+    if (n?.kind !== 'group') return;
+    n.collapsed = !n.collapsed;
+    this.rev++;
+  }
+
   renameLayer(id: string, name: string): void {
     const n = findNode(this.doc, id)?.node;
     const clean = name.trim().slice(0, 60);
@@ -383,10 +756,482 @@ export class Editor {
     this.structural('history.renameLayer', () => (n.name = clean));
   }
 
+  private targetsFor(id?: string): LayerNode[] {
+    if (id && !this.selectedLayers.has(id)) return [findNode(this.doc, id)?.node].filter(Boolean) as LayerNode[];
+    return [...this.selectedLayers].map((x) => findNode(this.doc, x)?.node).filter(Boolean) as LayerNode[];
+  }
+
   setLayerOpacity(id: string, opacity: number): void {
+    const nodes = this.targetsFor(id).filter((n) => Math.abs(n.opacity - opacity) > 1e-6);
+    if (!nodes.length) return;
+    this.structural('history.layerOpacity', () => nodes.forEach((n) => (n.opacity = opacity)));
+  }
+
+  setBlend(mode: Blend): void {
+    const nodes = this.targetsFor().filter((n) => n.blendMode !== mode);
+    if (!nodes.length) return;
+    this.structural('history.blendMode', () => nodes.forEach((n) => (n.blendMode = mode)));
+  }
+
+  setColorLabel(id: string, label: number): void {
+    const nodes = this.targetsFor(id);
+    this.structural('history.colorLabel', () => nodes.forEach((n) => (n.colorLabel = label)));
+  }
+
+  /** Runs `fn` once per frame with doc.activeFrame set, so cel-level work covers every frame. */
+  private eachFrame(fn: () => void) {
+    const d = this.doc;
+    const keep = d.activeFrame;
+    for (let i = 0; i < d.frames.length; i++) {
+      d.activeFrame = i;
+      fn();
+    }
+    d.activeFrame = keep;
+  }
+
+  /** Ctrl+Alt+E: with several layers selected, merges them; otherwise merges the active layer into the one below. */
+  mergeDown(): void {
+    const d = this.doc;
+    const roots = this.selectionRoots();
+    let parts: LayerNode[];
+    if (roots.length > 1) {
+      const parent = findNode(d, roots[0].id)!.parent;
+      if (roots.some((n) => findNode(d, n.id)!.parent !== parent)) {
+        this.toast('layers.mergeSameParent');
+        return;
+      }
+      parts = [...roots].reverse();
+    } else {
+      const f = findNode(d, d.activeLayerId);
+      if (!f || f.index === 0) {
+        this.toast('layers.nothingBelow');
+        return;
+      }
+      parts = [f.parent.children[f.index - 1], f.node];
+    }
+    if (parts.some((n) => subtree(n).some((s) => isEffectivelyLocked(d, s)))) {
+      this.toast('layers.lockedCannotMerge');
+      return;
+    }
+    const bottom = parts[0];
+    const result = newPixelLayer(bottom.name, d.frames, d.width, d.height);
+    result.blendMode = bottom.blendMode;
+    result.colorLabel = bottom.colorLabel;
+    this.eachFrame(() => {
+      const buf = flattenNodes(d, parts.map((p, i) => (i === 0 ? { ...p, blendMode: 'normal' as Blend } : p)));
+      result.cels.set(d.frames[d.activeFrame].id, { id: newId('cel'), grid: bufferToGrid(buf, d.width, d.height) });
+    });
+    this.structural(
+      'history.mergeDown',
+      () => {
+        const f = findNode(d, bottom.id)!;
+        const parent = f.parent;
+        for (const p of parts.slice(1)) {
+          const pf = findNode(d, p.id)!;
+          pf.parent.children.splice(pf.index, 1);
+        }
+        parent.children.splice(parent.children.indexOf(bottom), 1, result);
+        d.activeLayerId = result.id;
+      },
+      d.width * d.height * 4 * d.frames.length
+    );
+    this.selectedLayers = new Set([result.id]);
+  }
+
+  /** Ctrl+Shift+Alt+E: every visible layer becomes one; hidden layers stay as they are. */
+  mergeVisible(): void {
+    const d = this.doc;
+    const visibleTop = d.root.children.filter((n) => n.visible);
+    if (visibleTop.length < 2 && !(visibleTop[0]?.kind === 'group')) {
+      this.toast('layers.nothingToMerge');
+      return;
+    }
+    const result = newPixelLayer(t('layers.mergedName'), d.frames, d.width, d.height);
+    this.eachFrame(() => {
+      result.cels.set(d.frames[d.activeFrame].id, { id: newId('cel'), grid: bufferToGrid(flatten(d), d.width, d.height) });
+    });
+    this.structural(
+      'history.mergeVisible',
+      () => {
+        const keep = d.root.children.filter((n) => !n.visible);
+        d.root.children = [...keep, result];
+        d.activeLayerId = result.id;
+      },
+      d.width * d.height * 4
+    );
+    this.selectedLayers = new Set([result.id]);
+  }
+
+  // ---------- selection ----------
+  get selection(): Selection | null {
+    return this.doc.selection;
+  }
+
+  setSelection(sel: Selection | null, label = 'history.select'): void {
+    const before = this.doc.selection;
+    if (before === sel) return;
+    if (before) this.tab.lastSelection = before;
+    this.doc.selection = sel;
+    this.history.selection(label, before, sel);
+    this.histRev++;
+    this.selRev++;
+    this.overlayRev++;
+  }
+
+  combineSelection(shape: Selection, mode: SelMode): void {
+    this.setSelection(combine(this.doc.selection, shape, mode));
+  }
+
+  selectAll(): void {
+    this.setSelection(selAllShape(this.doc.width, this.doc.height), 'history.selectAll');
+  }
+  deselect(): void {
+    if (this.doc.selection) this.setSelection(null, 'history.deselect');
+  }
+  reselect(): void {
+    const last = this.tab.lastSelection;
+    if (last && last.width === this.doc.width && last.height === this.doc.height) this.setSelection(last, 'history.reselect');
+  }
+  invertSelection(): void {
+    const s = this.doc.selection ?? new Selection(this.doc.width, this.doc.height);
+    const inv = s.inverted();
+    this.setSelection(inv.isEmpty() ? null : inv, 'history.invertSelection');
+  }
+
+  /** Selects the non-transparent pixels of a layer (Ctrl+click on a layer thumbnail). */
+  selectLayerPixels(id: string): void {
     const n = findNode(this.doc, id)?.node;
-    if (!n || Math.abs(n.opacity - opacity) < 1e-6) return;
-    this.structural('history.layerOpacity', () => (n.opacity = opacity));
+    if (!n) return;
+    const s = new Selection(this.doc.width, this.doc.height);
+    for (const p of subtree(n)) {
+      if (p.kind !== 'pixel') continue;
+      const g = celOf(this.doc, p).grid;
+      const px = [0, 0, 0, 0];
+      for (let y = 0; y < g.height; y++) for (let x = 0; x < g.width; x++) if ((g.read(x, y, px), px[3])) s.mask[y * g.width + x] = 1;
+    }
+    s.recomputeBounds();
+    this.setSelection(s.isEmpty() ? null : s, 'history.select');
+  }
+
+  /** Same colour everywhere on the active layer (Select menu). */
+  selectSameColor(side: Side = 'left'): void {
+    const n = this.activeNode;
+    if (n?.kind !== 'pixel') return;
+    const c = this.colorFor(side);
+    const g = celOf(this.doc, n).grid;
+    const s = new Selection(g.width, g.height);
+    const px = [0, 0, 0, 0];
+    for (let y = 0; y < g.height; y++)
+      for (let x = 0; x < g.width; x++) {
+        g.read(x, y, px);
+        if (px[0] === c[0] && px[1] === c[1] && px[2] === c[2] && px[3] === c[3]) s.mask[y * g.width + x] = 1;
+      }
+    s.recomputeBounds();
+    this.setSelection(s.isEmpty() ? null : s, 'history.select');
+    if (s.isEmpty()) this.toast('select.noSameColor');
+  }
+
+  /** Grows (n > 0) or shrinks (n < 0) the selection by n pixels (square neighbourhood). */
+  growSelection(n: number): void {
+    const s = this.doc.selection;
+    if (!s || !n) return;
+    const W = s.width, H = s.height;
+    const r = Math.abs(n);
+    const out = new Selection(W, H);
+    const grow = n > 0;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        let hit = !grow;
+        for (let dy = -r; dy <= r && hit !== grow; dy++)
+          for (let dx = -r; dx <= r; dx++) {
+            const v = s.has(x + dx, y + dy);
+            if (grow && v) {
+              hit = true;
+              break;
+            }
+            if (!grow && !v) {
+              hit = false;
+              break;
+            }
+          }
+        if (hit) out.mask[y * W + x] = 1;
+      }
+    out.recomputeBounds();
+    this.setSelection(out.isEmpty() ? null : out, grow ? 'history.growSelection' : 'history.shrinkSelection');
+  }
+
+  /** Keeps only a band of `n` pixels inside the selection edge. */
+  borderSelection(n: number): void {
+    const s = this.doc.selection;
+    if (!s || n < 1) return;
+    const W = s.width, H = s.height;
+    const out = new Selection(W, H);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (!s.mask[y * W + x]) continue;
+        let edge = false;
+        for (let dy = -n; dy <= n && !edge; dy++) for (let dx = -n; dx <= n; dx++) if (!s.has(x + dx, y + dy)) edge = true;
+        if (edge) out.mask[y * W + x] = 1;
+      }
+    out.recomputeBounds();
+    this.setSelection(out.isEmpty() ? null : out, 'history.borderSelection');
+  }
+
+  wandSelect(side: Side, x: number, y: number, mode: SelMode): void {
+    const o = this.opts(side);
+    let grid: TileGrid;
+    if (o.wandSource === 'composite') grid = bufferToGrid(flatten(this.doc), this.doc.width, this.doc.height);
+    else {
+      const n = this.activeNode;
+      if (n?.kind !== 'pixel') return;
+      grid = celOf(this.doc, n).grid;
+    }
+    this.combineSelection(wandShape(grid, x, y, o.wandTolerance, o.wandContiguous), mode);
+  }
+
+  // ---------- pixel edits on the selection ----------
+  private pixelEdit(label: string, layers: PixelLayer[], fn: (grid: TileGrid, tx: Transaction) => Rect | null, sel?: { before: Selection | null; after: Selection | null }) {
+    const tx = new Transaction(label);
+    for (const l of layers) {
+      const g = celOf(this.doc, l).grid;
+      const r = fn(g, tx);
+      if (r) this.markDirty(g, r);
+    }
+    if (sel) this.doc.selection = sel.after;
+    this.commit(tx, sel);
+    this.overlayRev++;
+  }
+
+  clearSelectionPixels(): void {
+    const layers = this.editableSelectedLayers();
+    if (!layers.length) return this.toast('layers.lockedCannotDraw');
+    this.pixelEdit('history.clear', layers, (g, tx) => clearArea(g, tx, this.doc.selection));
+  }
+
+  fillSelection(side: Side = 'left'): void {
+    const layer = this.drawableLayer();
+    if (!layer) return;
+    const c = this.colorFor(side);
+    const sel = this.doc.selection;
+    this.pixelEdit('history.fill', [layer], (g, tx) => {
+      const p = new Painter(g, tx, c, 'paint', this.alphaLock, null, sel);
+      const b = sel?.bounds ?? { x: 0, y: 0, w: g.width, h: g.height };
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) p.plot(x, y);
+      return p.takeDirty();
+    });
+    this.rememberColor(c);
+  }
+
+  /** Draws a 1px line along the inside edge of the selection. */
+  strokeSelection(side: Side = 'left'): void {
+    const layer = this.drawableLayer();
+    const sel = this.doc.selection;
+    if (!layer || !sel) return;
+    const c = this.colorFor(side);
+    this.pixelEdit('history.strokeSelection', [layer], (g, tx) => {
+      const p = new Painter(g, tx, c, 'paint', this.alphaLock, null, null);
+      const b = sel.bounds!;
+      for (let y = b.y; y < b.y + b.h; y++)
+        for (let x = b.x; x < b.x + b.w; x++)
+          if (sel.has(x, y) && (!sel.has(x - 1, y) || !sel.has(x + 1, y) || !sel.has(x, y - 1) || !sel.has(x, y + 1))) p.plot(x, y);
+      return p.takeDirty();
+    });
+    this.rememberColor(c);
+  }
+
+  copy(cut = false): boolean {
+    const n = this.activeNode;
+    if (n?.kind !== 'pixel') {
+      this.toast('layers.noPixelLayer');
+      return false;
+    }
+    const img = extract(celOf(this.doc, n).grid, this.doc.selection);
+    if (!img) return false;
+    this.clip = { img, x: img.x, y: img.y };
+    this.clipFresh = true;
+    if (cut) {
+      if (isEffectivelyLocked(this.doc, n)) this.toast('layers.lockedCannotDraw');
+      else this.pixelEdit('history.cut', [n], (g, tx) => clearArea(g, tx, this.doc.selection));
+    }
+    this.toast(cut ? 'edit.cutDone' : 'edit.copyDone');
+    return true;
+  }
+
+  /** Pastes into the active layer (asNewLayer = into a new layer above). The pasted area becomes the selection. */
+  paste(clip: Clip | null = this.clip, asNewLayer = false): void {
+    if (!clip) {
+      this.toast('edit.nothingToPaste');
+      return;
+    }
+    const d = this.doc;
+    // keep the original spot when it is on the canvas, otherwise centre it in the view
+    let { x, y } = clip;
+    if (x < 0 || y < 0 || x + clip.img.width > d.width || y + clip.img.height > d.height) {
+      const c = this.toDoc(this.stageSize.w / 2, this.stageSize.h / 2);
+      x = Math.round(Math.max(0, Math.min(d.width - clip.img.width, c.x - clip.img.width / 2)));
+      y = Math.round(Math.max(0, Math.min(d.height - clip.img.height, c.y - clip.img.height / 2)));
+      if (clip.img.width > d.width) x = 0;
+      if (clip.img.height > d.height) y = 0;
+    }
+    const sel = new Selection(d.width, d.height);
+    for (let j = 0; j < clip.img.height; j++)
+      for (let i = 0; i < clip.img.width; i++)
+        if (clip.img.data[(j * clip.img.width + i) * 4 + 3] && x + i >= 0 && y + j >= 0 && x + i < d.width && y + j < d.height) sel.mask[(y + j) * d.width + x + i] = 1;
+    sel.recomputeBounds();
+    const after = sel.isEmpty() ? null : sel;
+    if (asNewLayer) {
+      const layer = newPixelLayer(t('layers.pastedName'), d.frames, d.width, d.height);
+      const tx = new Transaction('history.pasteNewLayer');
+      stamp(celOf(d, layer).grid, tx, clip.img, x, y);
+      this.structural('history.pasteNewLayer', () => {
+        const { parent, index } = this.insertPoint();
+        parent.children.splice(index, 0, layer);
+        d.activeLayerId = layer.id;
+        d.selection = after;
+      });
+      this.selectedLayers = new Set([layer.id]);
+      return;
+    }
+    const layer = this.drawableLayer();
+    if (!layer) return;
+    this.pixelEdit('history.paste', [layer], (g, tx) => stamp(g, tx, clip.img, x, y), { before: d.selection, after });
+  }
+
+  /** Moves the selected pixels (or whole layers) by (dx, dy): arrow keys. */
+  nudge(dx: number, dy: number): void {
+    const layers = this.editableSelectedLayers();
+    if (!layers.length) return;
+    const sel = this.doc.selection;
+    const after = sel ? sel.translated(dx, dy) : null;
+    this.pixelEdit(
+      'history.move',
+      layers,
+      (g, tx) => {
+        const img = extract(g, sel);
+        if (!img) return null;
+        clearArea(g, tx, sel);
+        stamp(g, tx, img, img.x + dx, img.y + dy);
+        return { x: 0, y: 0, w: g.width, h: g.height };
+      },
+      sel ? { before: sel, after: after && !after.isEmpty() ? after : null } : undefined
+    );
+  }
+
+  /** Shift+H / Shift+V: flips the selected pixels, or the active layers when nothing is selected. */
+  flip(axis: 'h' | 'v'): void {
+    const layers = this.editableSelectedLayers();
+    if (!layers.length) return;
+    const sel = this.doc.selection;
+    let after: Selection | null = sel;
+    if (sel?.bounds) {
+      const b = sel.bounds;
+      const m = new Selection(sel.width, sel.height);
+      for (let y = b.y; y < b.y + b.h; y++)
+        for (let x = b.x; x < b.x + b.w; x++)
+          if (sel.mask[y * sel.width + x]) {
+            const nx = axis === 'h' ? b.x + b.w - 1 - (x - b.x) : x;
+            const ny = axis === 'v' ? b.y + b.h - 1 - (y - b.y) : y;
+            m.mask[ny * sel.width + nx] = 1;
+          }
+      after = m.recomputeBounds();
+    }
+    this.pixelEdit(
+      axis === 'h' ? 'history.flipH' : 'history.flipV',
+      layers,
+      (g, tx) => {
+        const img = extract(g, sel);
+        if (!img) return null;
+        clearArea(g, tx, sel);
+        stamp(g, tx, flipImage(img, axis), img.x, img.y);
+        return { x: img.x, y: img.y, w: img.width, h: img.height };
+      },
+      sel ? { before: sel, after } : undefined
+    );
+  }
+
+  // ---------- whole image ----------
+  /** Replaces every cel of every layer (canvas size, image size, rotate). */
+  private transformAll(label: string, W: number, H: number, fn: (g: TileGrid) => TileGrid, keepSelection = false): void {
+    const d = this.doc;
+    const replacements = new Map<PixelLayer, Map<string, Cel>>();
+    for (const l of allPixelLayers(d)) {
+      const cels = new Map<string, Cel>();
+      for (const [fid, cel] of l.cels) cels.set(fid, { id: newId('cel'), grid: fn(cel.grid) });
+      replacements.set(l, cels);
+    }
+    this.structural(
+      label,
+      () => {
+        for (const [l, cels] of replacements) l.cels = cels;
+        d.width = W;
+        d.height = H;
+        if (!keepSelection) d.selection = null;
+        d.guides = d.guides.filter((g) => g.pos <= (g.axis === 'x' ? W : H));
+      },
+      W * H * 4 * replacements.size
+    );
+    this.resetHook?.();
+    this.mirror = { ...this.mirror, ...{ ax2: Math.min(this.mirror.ax2, W * 2), ay2: Math.min(this.mirror.ay2, H * 2) } };
+    this.fit();
+  }
+
+  canvasSize(W: number, H: number, offX: number, offY: number): void {
+    if (W === this.doc.width && H === this.doc.height && !offX && !offY) return;
+    this.transformAll('history.canvasSize', W, H, (g) => resizeCanvasGrid(g, W, H, offX, offY));
+  }
+
+  imageSize(W: number, H: number, method: ResampleMethod): void {
+    if (W === this.doc.width && H === this.doc.height) return;
+    this.transformAll('history.imageSize', W, H, (g) => imageToGrid(resample(gridToImage(g), W, H, method)));
+  }
+
+  rotateCanvas(dir: 'cw' | 'ccw' | '180'): void {
+    const d = this.doc;
+    const W = dir === '180' ? d.width : d.height, H = dir === '180' ? d.height : d.width;
+    this.transformAll(dir === 'cw' ? 'history.rotateCw' : dir === 'ccw' ? 'history.rotateCcw' : 'history.rotate180', W, H, (g) => imageToGrid(rotateImage(gridToImage(g), dir)));
+  }
+
+  flipCanvas(axis: 'h' | 'v'): void {
+    const d = this.doc;
+    this.transformAll(axis === 'h' ? 'history.flipCanvasH' : 'history.flipCanvasV', d.width, d.height, (g) => imageToGrid(flipImage(gridToImage(g), axis)));
+  }
+
+  cropToSelection(): void {
+    const b = this.doc.selection?.bounds;
+    if (!b) return;
+    this.transformAll('history.crop', b.w, b.h, (g) => imageToGrid(cropImage(gridToImage(g), b)));
+  }
+
+  setProps(name: string, mode: DocMode): void {
+    const d = this.doc;
+    const clean = name.trim().slice(0, 80) || d.name;
+    if (clean === d.name && mode === d.mode) return;
+    this.structural('history.props', () => {
+      d.name = clean;
+      d.mode = mode;
+    });
+  }
+
+  addGuide(axis: 'x' | 'y', pos: number): void {
+    this.doc.guides = [...this.doc.guides, { id: newId('guide'), axis, pos }];
+    this.overlayRev++;
+    this.histRev++; // marks the file as changed only through history; guides are view helpers
+  }
+  moveGuide(id: string, pos: number | null): void {
+    this.doc.guides = pos === null ? this.doc.guides.filter((g) => g.id !== id) : this.doc.guides.map((g) => (g.id === id ? { ...g, pos } : g));
+    this.overlayRev++;
+  }
+
+  /** The composite image (export, clipboard, thumbnails). */
+  composite(): Image {
+    return { width: this.doc.width, height: this.doc.height, data: flatten(this.doc) };
+  }
+
+  /** Colour of one pixel of the active layer (status bar, tests). */
+  pixelAt(x: number, y: number): RGBA {
+    const n = this.activeNode;
+    if (n?.kind !== 'pixel') return [0, 0, 0, 0];
+    return celOf(this.doc, n).grid.read(x, y, [0, 0, 0, 0]) as RGBA;
   }
 }
 

@@ -1,0 +1,119 @@
+// User settings (SPEC 4.14). Loaded once at start; every change is saved right away.
+import { settingsGet, settingsSet, type Settings } from '../lib/ipc';
+import type { ColorToken } from '../ui/theme';
+
+export type AppSettings = {
+  language: string;
+  theme: string; // 'dark' | 'light' | custom theme id
+  customColors: Partial<Record<ColorToken, string>>;
+  uiScale: number; // 0.75..2
+  uiFont: string;
+  uiFontSize: number; // px at scale 1
+  autosaveMinutes: number; // 0 = off
+  confirmOnExit: boolean;
+  startScreen: 'home' | 'last';
+  wheel: 'zoom' | 'scroll';
+  ffmpegPath: string | null;
+  canvasBg: 'checker' | 'solid';
+  canvasBgColor: string;
+  checkerA: string;
+  checkerB: string;
+  checkerSize: number;
+  gridColor: string;
+  gridW: number;
+  gridH: number;
+  pixelGridMinZoom: number;
+  pixelGridColor: string;
+  shortcuts: Record<string, string[] | null>; // command id -> keys (null = default)
+  layout: string; // current panel layout (JSON)
+  toolbarPos: 'left' | 'right' | 'top' | 'bottom';
+  lastFolder: string;
+  lastExportFolder: string;
+  lastPaletteId: string;
+  recentColors: string[];
+  colorPickerShape: 'square' | 'wheel';
+  colorSliderTab: 'rgb' | 'hsv' | 'linear';
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  language: 'ko',
+  theme: 'dark',
+  customColors: {},
+  uiScale: 1,
+  uiFont: '',
+  uiFontSize: 12.5,
+  autosaveMinutes: 3,
+  confirmOnExit: true,
+  startScreen: 'home',
+  wheel: 'zoom',
+  ffmpegPath: null,
+  canvasBg: 'checker',
+  canvasBgColor: '#ffffff',
+  checkerA: '#ecebf0',
+  checkerB: '#cccad2',
+  checkerSize: 8,
+  gridColor: '#4fc0ff',
+  gridW: 16,
+  gridH: 16,
+  pixelGridMinZoom: 8,
+  pixelGridColor: '#28263038',
+  shortcuts: {},
+  layout: '',
+  toolbarPos: 'left',
+  lastFolder: '',
+  lastExportFolder: '',
+  lastPaletteId: '',
+  recentColors: [],
+  colorPickerShape: 'square',
+  colorSliderTab: 'rgb'
+};
+
+class SettingsStore {
+  v = $state<AppSettings>({ ...DEFAULT_SETTINGS });
+  loaded = $state(false);
+  private timer = 0;
+  private pending: Partial<AppSettings> = {};
+
+  async load(): Promise<void> {
+    try {
+      const raw = (await settingsGet()) as Settings;
+      const merged = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
+      for (const k of Object.keys(DEFAULT_SETTINGS)) if (raw[k] !== undefined && raw[k] !== null) merged[k] = raw[k];
+      if (raw.ffmpegPath === null) merged.ffmpegPath = null;
+      this.v = merged as AppSettings;
+    } catch (e) {
+      console.error(e);
+    }
+    this.loaded = true;
+  }
+
+  /** Changes settings now and saves them shortly after (several quick changes = one write). */
+  set(patch: Partial<AppSettings>): void {
+    this.v = { ...this.v, ...patch };
+    Object.assign(this.pending, patch);
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.flush(), 300);
+  }
+
+  async flush(): Promise<void> {
+    clearTimeout(this.timer);
+    const p = this.pending;
+    this.pending = {};
+    if (!Object.keys(p).length) return;
+    // objects that must replace (not merge) are sent whole
+    try {
+      await settingsSet(p as Settings);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
+export const settings = new SettingsStore();
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const m = hex.trim().match(/^#?([0-9a-f]{6})/i);
+  if (!m) return [0, 0, 0];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}

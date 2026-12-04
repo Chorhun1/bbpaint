@@ -1,285 +1,443 @@
+<script lang="ts" module>
+  let booted = false; // window listeners are set up once, even if the editor is shown again
+</script>
+
 <script lang="ts">
-  // The editing window: menu, options bar, tool bar, canvas, right panels, status bar.
+  // The editing window: menu, document tabs, shared options bar, tool bar, canvas, docked panels
+  // (left / right / bottom), status bar, dialogs. Shows the start home when asked or when nothing is open.
+  import { onMount } from 'svelte';
   import { t } from '../i18n';
-  import { editor as ed, TOOLS, type ShapeKind } from './state.svelte';
-  import MenuBar, { type MenuItem } from './MenuBar.svelte';
+  import { editor as ed } from './state.svelte';
+  import { settings } from './settings.svelte';
+  import { layout, PANEL_IDS } from './layout.svelte';
+  import { palettes } from './palette.svelte';
+  import { ui } from './ui.svelte';
+  import { COMMANDS, comboOf, dispatchKey, setDevScreen } from './commands';
+  import * as files from './fileOps';
+  import { jsonDelete, jsonList, onCloseRequested, onFileDrop, type NamedJson } from '../lib/ipc';
+  import MenuBar, { type Menu, type MenuItem } from './MenuBar.svelte';
+  import TabBar from './TabBar.svelte';
   import OptionsBar from './OptionsBar.svelte';
   import ToolBar from './ToolBar.svelte';
   import Canvas from './Canvas.svelte';
-  import ColorPanel from './ColorPanel.svelte';
-  import PalettePanel from './PalettePanel.svelte';
-  import LayerPanel from './LayerPanel.svelte';
   import StatusBar from './StatusBar.svelte';
-  import NewDocDialog from './NewDocDialog.svelte';
+  import StartHome from './StartHome.svelte';
+  import DockArea from './dock/DockArea.svelte';
+  import NewDocDialog from './dialogs/NewDocDialog.svelte';
+  import CanvasSizeDialog from './dialogs/CanvasSizeDialog.svelte';
+  import ImageSizeDialog from './dialogs/ImageSizeDialog.svelte';
+  import PropsDialog from './dialogs/PropsDialog.svelte';
+  import ExportDialog from './dialogs/ExportDialog.svelte';
+  import SettingsDialog from './dialogs/SettingsDialog.svelte';
+  import SmallDialogs from './dialogs/SmallDialogs.svelte';
+  import { recentList, type RecentRow } from '../lib/ipc';
 
   let { iconVersion = 0, onDevScreen }: { iconVersion?: number; onDevScreen: () => void } = $props();
 
-  let showNew = $state(false);
   let spaceDown = $state(false);
   let altDown = $state(false);
+  let shiftDown = $state(false);
+  let ctrlDown = $state(false);
+  let newPreset = $state(32);
   let menuBar: { focusFirst: () => void } | undefined = $state();
+  let recent = $state<RecentRow[]>([]);
+  let layouts = $state<NamedJson[]>([]);
+  let pasteHandled = false;
 
-  const later = 'menu.later';
-  const nextStep = 'menu.nextStep';
+  setDevScreen(() => onDevScreen());
 
-  const menus: { key: string; items: MenuItem[] }[] = [
+  onMount(() => {
+    void refreshLists();
+    (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes }; // handle for automated checks
+    if (booted) return;
+    booted = true;
+    layout.load();
+    void palettes.load();
+    files.startAutosave();
+    void onCloseRequested(() => files.confirmQuit());
+    void onFileDrop(
+      (f) => void files.openDropped(f),
+      (on) => (ui.dropHover = on)
+    );
+    void (async () => {
+      // "last project" start screen
+      if (settings.v.startScreen === 'last' && !ed.tabs.length) {
+        const r = (await recentList().catch(() => []))[0];
+        if (r) await files.openPath(r.path);
+      }
+    })();
+  });
+
+  async function refreshLists() {
+    recent = await recentList().catch(() => []);
+    layouts = await jsonList('layouts').catch(() => []);
+  }
+
+  // window title and the dirty marker
+  $effect(() => {
+    void ed.histRev;
+    void ed.active;
+    void ed.tabs;
+    void ed.rev;
+    files.updateTitle();
+  });
+
+  const cmd = (id: string): MenuItem => ({ kind: 'cmd', id });
+  const sep: MenuItem = { kind: 'sep' };
+  const later = (label: string): MenuItem => ({ kind: 'item', label: t(label), note: t('menu.later'), disabled: true });
+
+  const menus: Menu[] = [
     {
       key: 'menu.file',
-      items: [
-        { key: 'menu.new', shortcut: 'Ctrl+N', action: () => (showNew = true) },
-        { key: 'menu.open', shortcut: 'Ctrl+O', stage: nextStep },
-        { key: 'menu.save', shortcut: 'Ctrl+S', stage: nextStep },
-        { key: 'menu.saveAs', shortcut: 'Ctrl+Shift+S', stage: nextStep },
-        { key: 'menu.export', shortcut: 'Ctrl+E', stage: nextStep },
-        { key: 'menu.exportAs', shortcut: 'Ctrl+Shift+E', stage: nextStep },
-        { kind: 'sep' },
-        { key: 'menu.import', stage: later },
-        { key: 'menu.settings', stage: nextStep }
+      items: () => [
+        cmd('file.new'),
+        cmd('file.open'),
+        {
+          kind: 'sub',
+          label: t('menu.recent'),
+          disabled: !recent.length,
+          items: () => recent.slice(0, 12).map((r) => ({ kind: 'item', label: r.name, action: () => void files.openPath(r.path) }))
+        },
+        sep,
+        cmd('file.save'),
+        cmd('file.saveAs'),
+        cmd('file.export'),
+        cmd('file.exportAs'),
+        later('menu.import'),
+        sep,
+        cmd('file.close'),
+        cmd('file.home'),
+        cmd('file.settings'),
+        sep,
+        cmd('file.quit')
       ]
     },
     {
       key: 'menu.edit',
-      items: [
-        { key: 'menu.undo', shortcut: 'Ctrl+Z', action: () => ed.undo() },
-        { key: 'menu.redo', shortcut: 'Ctrl+Y', action: () => ed.redo() },
-        { kind: 'sep' },
-        { key: 'menu.cut', shortcut: 'Ctrl+X', stage: nextStep },
-        { key: 'menu.copy', shortcut: 'Ctrl+C', stage: nextStep },
-        { key: 'menu.paste', shortcut: 'Ctrl+V', stage: nextStep },
-        { key: 'menu.shortcuts', stage: nextStep }
+      items: () => [
+        cmd('edit.undo'),
+        cmd('edit.redo'),
+        { kind: 'item', label: t('menu.historyPanel'), action: () => layout.show('history') },
+        sep,
+        cmd('edit.cut'),
+        cmd('edit.copy'),
+        cmd('edit.paste'),
+        cmd('edit.pasteNewLayer'),
+        cmd('edit.clear'),
+        cmd('edit.fill'),
+        cmd('edit.stroke'),
+        sep,
+        cmd('edit.flipH'),
+        cmd('edit.flipV'),
+        later('menu.makeBrush'),
+        sep,
+        cmd('edit.shortcuts')
       ]
     },
     {
       key: 'menu.select',
-      items: [
-        { key: 'menu.selectAll', shortcut: 'Ctrl+A', stage: nextStep },
-        { key: 'menu.deselect', shortcut: 'Ctrl+D', stage: nextStep },
-        { key: 'menu.invert', shortcut: 'Ctrl+Shift+I', stage: nextStep }
-      ]
+      items: () => [cmd('select.all'), cmd('select.none'), cmd('select.reselect'), cmd('select.invert'), sep, cmd('select.grow'), cmd('select.shrink'), cmd('select.border'), sep, cmd('select.sameColor'), cmd('select.layerPixels'), cmd('select.crop')]
     },
     {
       key: 'menu.layer',
-      items: [
-        { key: 'menu.newLayer', shortcut: 'Ctrl+Shift+N', action: () => ed.addLayer() },
-        { key: 'menu.duplicateLayer', shortcut: 'Ctrl+J', action: () => ed.duplicateLayer() },
-        { key: 'menu.deleteLayer', action: () => ed.deleteLayer() },
-        { key: 'menu.layerUp', action: () => ed.moveLayer(1) },
-        { key: 'menu.layerDown', action: () => ed.moveLayer(-1) },
-        { kind: 'sep' },
-        { key: 'menu.newGroup', shortcut: 'Ctrl+G', stage: nextStep },
-        { key: 'menu.mergeDown', shortcut: 'Ctrl+Alt+E', stage: nextStep },
-        { kind: 'sep' },
-        { key: 'menu.canvasSize', stage: nextStep },
-        { key: 'menu.imageSize', stage: nextStep }
+      items: () => [
+        cmd('layer.new'),
+        cmd('layer.newGroup'),
+        cmd('layer.group'),
+        cmd('layer.ungroup'),
+        cmd('layer.duplicate'),
+        cmd('layer.delete'),
+        sep,
+        cmd('layer.mergeDown'),
+        cmd('layer.mergeVisible'),
+        cmd('layer.lock'),
+        cmd('layer.up'),
+        cmd('layer.down'),
+        sep,
+        cmd('layer.props'),
+        cmd('layer.canvasSize'),
+        cmd('layer.imageSize'),
+        {
+          kind: 'sub',
+          label: t('menu.rotateImage'),
+          disabled: !ed.tabs.length,
+          items: () => [cmd('layer.rotateCw'), cmd('layer.rotateCcw'), cmd('layer.rotate180'), sep, cmd('layer.flipCanvasH'), cmd('layer.flipCanvasV')]
+        },
+        { kind: 'item', label: t('menu.colorMode'), note: 'RGB', disabled: true }
       ]
     },
     {
       key: 'menu.effects',
-      items: [
-        { key: 'menu.effectsTransform', stage: later },
-        { key: 'menu.effectsColor', stage: later },
-        { key: 'menu.effectsOutline', stage: later },
-        { key: 'menu.effectsShadow', stage: later }
-      ]
+      items: () => [later('menu.effectsTransform'), later('menu.effectsColor'), later('menu.effectsOutline'), later('menu.effectsShadow')]
     },
     {
       key: 'menu.view',
-      items: [
-        { key: 'menu.zoomIn', shortcut: 'Ctrl+=', action: () => ed.zoomStep(1) },
-        { key: 'menu.zoomOut', shortcut: 'Ctrl+-', action: () => ed.zoomStep(-1) },
-        { key: 'menu.fit', shortcut: 'Ctrl+0', action: () => ed.fit() },
-        { key: 'menu.actualSize', shortcut: 'Ctrl+1', action: () => ed.zoomTo(1) },
-        { key: 'menu.center', shortcut: 'Shift+B', action: () => ed.center() },
-        { kind: 'sep' },
-        { key: 'menu.pixelGrid', shortcut: 'Ctrl+H', checked: () => ed.showPixelGrid, action: () => (ed.showPixelGrid = !ed.showPixelGrid) },
-        { key: 'menu.mirrorAxes', checked: () => ed.mirror.showAxes, action: () => (ed.mirror = { ...ed.mirror, showAxes: !ed.mirror.showAxes }) },
-        { kind: 'sep' },
-        { key: 'menu.bgChecker', checked: () => ed.background.mode === 'checker', action: () => (ed.background = { ...ed.background, mode: 'checker' }) },
-        { key: 'menu.bgWhite', checked: () => ed.background.mode === 'solid' && ed.background.color[0] === 255, action: () => (ed.background = { ...ed.background, mode: 'solid', color: [255, 255, 255] }) },
-        { key: 'menu.bgGray', checked: () => ed.background.mode === 'solid' && ed.background.color[0] === 128, action: () => (ed.background = { ...ed.background, mode: 'solid', color: [128, 128, 128] }) },
-        { key: 'menu.bgBlack', checked: () => ed.background.mode === 'solid' && ed.background.color[0] === 0, action: () => (ed.background = { ...ed.background, mode: 'solid', color: [0, 0, 0] }) }
+      items: () => [
+        cmd('view.zoomIn'),
+        cmd('view.zoomOut'),
+        cmd('view.fit'),
+        cmd('view.actual'),
+        cmd('view.center'),
+        sep,
+        {
+          kind: 'sub',
+          label: t('menu.tileMode'),
+          items: () =>
+            (['off', 'x', 'y', 'both'] as const).map((m) => ({
+              kind: 'item',
+              label: t(`menu.tile_${m}`),
+              checked: ed.tileMode === m,
+              action: () => {
+                ed.tileMode = m;
+                ed.requestRender();
+              }
+            }))
+        },
+        cmd('view.gray'),
+        cmd('view.flip'),
+        sep,
+        cmd('view.grid'),
+        cmd('view.pixelGrid'),
+        cmd('view.rulers'),
+        cmd('view.guides'),
+        cmd('view.mouseGuide'),
+        cmd('view.mirrorAxes'),
+        cmd('view.clearGuides'),
+        { kind: 'sub', label: t('menu.snap'), items: () => [cmd('view.snapGrid'), cmd('view.snapGuides')] },
+        sep,
+        {
+          kind: 'sub',
+          label: t('menu.canvasBackground'),
+          items: () => [
+            { kind: 'item', label: t('menu.bgChecker'), checked: settings.v.canvasBg === 'checker', action: () => settings.set({ canvasBg: 'checker' }) },
+            { kind: 'item', label: t('menu.bgWhite'), checked: settings.v.canvasBg === 'solid' && settings.v.canvasBgColor === '#ffffff', action: () => settings.set({ canvasBg: 'solid', canvasBgColor: '#ffffff' }) },
+            { kind: 'item', label: t('menu.bgGray'), checked: settings.v.canvasBg === 'solid' && settings.v.canvasBgColor === '#808080', action: () => settings.set({ canvasBg: 'solid', canvasBgColor: '#808080' }) },
+            { kind: 'item', label: t('menu.bgBlack'), checked: settings.v.canvasBg === 'solid' && settings.v.canvasBgColor === '#000000', action: () => settings.set({ canvasBg: 'solid', canvasBgColor: '#000000' }) }
+          ]
+        }
       ]
     },
     {
       key: 'menu.window',
-      items: [
-        { key: 'menu.layouts', stage: nextStep },
-        { key: 'menu.lockPanels', stage: nextStep }
+      items: () => [
+        {
+          kind: 'sub',
+          label: t('menu.panels'),
+          items: () => PANEL_IDS.map((p) => ({ kind: 'item', label: t(`panels.${p}`), checked: layout.isShown(p), action: () => layout.toggle(p) }))
+        },
+        {
+          kind: 'sub',
+          label: t('menu.toolbarPos'),
+          items: () =>
+            (['left', 'right', 'top', 'bottom'] as const).map((p) => ({ kind: 'item', label: t(`settings.toolbar_${p}`), checked: layout.l.toolbar === p, action: () => layout.setToolbar(p) }))
+        },
+        sep,
+        {
+          kind: 'sub',
+          label: t('menu.layouts'),
+          items: () => [
+            { kind: 'item', label: t('layoutMenu.saveCurrent'), action: () => (ed.dialog = 'saveLayout') },
+            cmd('window.resetLayout'),
+            ...(layouts.length ? [sep] : []),
+            ...layouts.map((l) => ({ kind: 'item' as const, label: t('layoutMenu.load', { name: l.name }), action: () => loadLayout(l) })),
+            ...(layouts.length ? [sep, { kind: 'sub' as const, label: t('layoutMenu.delete'), items: () => layouts.map((l) => ({ kind: 'item' as const, label: l.name, action: () => void jsonDelete('layouts', l.id).then(refreshLists) })) }] : [])
+          ]
+        },
+        cmd('window.lock')
       ]
     },
     {
       key: 'menu.help',
-      items: [
-        { key: 'menu.shortcutList', stage: nextStep },
-        { key: 'menu.devScreen', action: () => onDevScreen() },
-        { key: 'menu.about', stage: nextStep }
-      ]
+      items: () => [cmd('help.shortcuts'), cmd('help.about'), sep, cmd('help.dev')]
     }
   ];
 
-  const SHAPE_KEYS: ShapeKind[] = ['line', 'rect', 'ellipse', 'polygon', 'star'];
+  function loadLayout(l: NamedJson) {
+    try {
+      layout.apply(JSON.parse(l.json));
+      ed.toast('layoutMenu.loaded', { name: l.name });
+    } catch {
+      ed.toast('layoutMenu.broken');
+    }
+  }
 
   function typing(target: EventTarget | null): boolean {
     const el = target as HTMLElement | null;
-    return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+    return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.isComposing || showNew) return;
+    shiftDown = e.shiftKey;
+    ctrlDown = e.ctrlKey || e.metaKey;
+    if (e.isComposing) return;
     if (e.key === 'F10') {
       e.preventDefault();
       menuBar?.focusFirst();
       return;
     }
-    if (typing(e.target)) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    const k = e.key;
-    const code = e.code;
-
-    if (k === ' ') {
-      spaceDown = true;
-      e.preventDefault();
-      return;
-    }
-    if (k === 'Alt') {
+    if (e.key === 'Alt') {
       altDown = true;
       e.preventDefault(); // keep Windows from moving focus to a window menu
       return;
     }
-
-    if (ctrl) {
-      const lower = k.toLowerCase();
-      const actions: Record<string, () => void> = {
-        z: () => (e.shiftKey ? ed.redo() : ed.undo()),
-        y: () => ed.redo(),
-        n: () => (e.shiftKey ? ed.addLayer() : (showNew = true)),
-        j: () => ed.duplicateLayer(),
-        '=': () => ed.zoomStep(1),
-        '+': () => ed.zoomStep(1),
-        '-': () => ed.zoomStep(-1),
-        '0': () => ed.fit(),
-        '1': () => ed.zoomTo(1),
-        h: () => (ed.showPixelGrid = !ed.showPixelGrid)
-      };
-      const fn = actions[lower];
-      if (fn) {
-        e.preventDefault();
-        fn();
-      }
-      return;
-    }
-
-    // Shift+B: centre the canvas. Shift+[ / ]: right-button brush size.
-    if (e.shiftKey && code === 'KeyB') {
+    if (ed.dialog || ui.ask || typing(e.target)) return;
+    if (e.key === ' ') {
+      spaceDown = true;
       e.preventDefault();
-      ed.center();
       return;
     }
-    if (code === 'BracketLeft' || code === 'BracketRight') {
-      e.preventDefault();
-      const side = e.shiftKey ? 'right' : 'left';
-      ed.setBrush(side, { size: ed.brushFor(side).size + (code === 'BracketRight' ? 1 : -1) });
-      ed.toast('brush.sizeToast', { side: t(side === 'left' ? 'status.left' : 'status.right'), size: ed.brushFor(side).size });
+    const combo = comboOf(e);
+    // Ctrl+V: the paste event carries images copied in other programs; fall back after a moment
+    if (combo === 'Ctrl+V' || combo === 'Ctrl+Shift+V') {
+      pasteHandled = false;
+      const asNew = combo === 'Ctrl+Shift+V';
+      setTimeout(() => {
+        if (!pasteHandled) void files.pasteFromSystem(asNew);
+      }, 60);
+      pasteNew = asNew;
       return;
     }
-    if (code === 'KeyX' && !e.altKey) {
-      ed.swapColors();
-      return;
-    }
-    // Shape kind 1-5 while the shape brush is active
-    if (ed.leftTool === 'shape' && /^Digit[1-5]$/.test(code)) {
-      ed.shapeKind = SHAPE_KEYS[Number(code.slice(5)) - 1];
-      return;
-    }
-    // Tool keys: letter = left button, Alt + letter = right button
-    if (/^Key[A-Z]$/.test(code) && !e.shiftKey) {
-      const letter = code.slice(3);
-      const tool = TOOLS.find((x) => x.key === letter);
-      if (tool) {
-        e.preventDefault();
-        ed.setTool(tool.id, e.altKey ? 'right' : 'left');
-        if (e.altKey && tool.ready) ed.toast('tools.assignedRight', { name: t(`tools.${tool.id}`) });
-      }
-    }
+    if (dispatchKey(e)) e.preventDefault();
+  }
+  let pasteNew = false;
+
+  function onPaste(e: ClipboardEvent) {
+    if (ed.dialog || typing(e.target)) return;
+    pasteHandled = true;
+    e.preventDefault();
+    const file = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/')) ?? null;
+    void files.pasteFromSystem(pasteNew, ed.clipFresh ? null : file);
+    pasteNew = false;
   }
 
   function onKeyup(e: KeyboardEvent) {
+    shiftDown = e.shiftKey;
+    ctrlDown = e.ctrlKey || e.metaKey;
     if (e.key === ' ') spaceDown = false;
     if (e.key === 'Alt') {
       altDown = false;
       e.preventDefault();
     }
   }
+
+  function openNew(size: number) {
+    newPreset = size || 32;
+    ed.dialog = 'new';
+  }
+
+  const tb = $derived(layout.l.toolbar);
+  const closeDialog = () => {
+    ed.dialog = null;
+    void refreshLists();
+  };
+  void COMMANDS;
 </script>
 
 <svelte:window
   onkeydown={onKeydown}
   onkeyup={onKeyup}
+  onpaste={onPaste}
   onblur={() => {
-    spaceDown = false;
-    altDown = false;
-  }} />
+    spaceDown = altDown = shiftDown = ctrlDown = false;
+    files.onWindowBlur();
+  }}
+  onfocus={() => void refreshLists()} />
 
 <div class="win">
-  <div class="menu"><MenuBar bind:this={menuBar} {menus} /></div>
-  <div class="opts"><OptionsBar /></div>
-  <div class="tools"><ToolBar {iconVersion} /></div>
-  <div class="canvas"><Canvas {spaceDown} {altDown} /></div>
-  <aside class="side">
-    <ColorPanel />
-    <PalettePanel />
-    <LayerPanel />
-  </aside>
-  <div class="status"><StatusBar /></div>
+  <MenuBar bind:this={menuBar} {menus} />
+  {#if ed.screen === 'home' || !ed.tabs.length}
+    <div class="homewrap"><StartHome onnew={openNew} /></div>
+  {:else}
+    <TabBar />
+    <OptionsBar />
+    <div class="main">
+      <DockArea dock="left" />
+      {#if tb === 'left'}<div class="tools v l"><ToolBar {iconVersion} /></div>{/if}
+      <div class="center">
+        {#if tb === 'top'}<div class="tools h t"><ToolBar {iconVersion} horizontal /></div>{/if}
+        <div class="canvas"><Canvas {spaceDown} {altDown} {shiftDown} {ctrlDown} /></div>
+        {#if tb === 'bottom'}<div class="tools h b"><ToolBar {iconVersion} horizontal /></div>{/if}
+        <DockArea dock="bottom" />
+      </div>
+      {#if tb === 'right'}<div class="tools v r"><ToolBar {iconVersion} /></div>{/if}
+      <DockArea dock="right" />
+    </div>
+    <StatusBar />
+  {/if}
   {#if ed.toastText}
     <div class="toast" role="status">{ed.toastText}</div>
   {/if}
+  {#if ui.dropHover}
+    <div class="drop"><span>{t('files.dropHere')}</span></div>
+  {/if}
 </div>
-{#if showNew}
-  <NewDocDialog onclose={() => (showNew = false)} />
+
+{#if ed.dialog === 'new'}
+  <NewDocDialog onclose={closeDialog} preset={newPreset} />
+{:else if ed.dialog === 'canvasSize' && ed.tabs.length}
+  <CanvasSizeDialog onclose={closeDialog} />
+{:else if ed.dialog === 'imageSize' && ed.tabs.length}
+  <ImageSizeDialog onclose={closeDialog} />
+{:else if ed.dialog === 'props' && ed.tabs.length}
+  <PropsDialog onclose={closeDialog} />
+{:else if ed.dialog === 'export' && ed.tabs.length}
+  <ExportDialog onclose={closeDialog} />
+{:else if ed.dialog === 'settings'}
+  <SettingsDialog onclose={closeDialog} />
+{:else if ed.dialog === 'grow' || ed.dialog === 'shrink' || ed.dialog === 'border' || ed.dialog === 'about' || ed.dialog === 'shortcuts' || ed.dialog === 'saveLayout'}
+  <SmallDialogs kind={ed.dialog} onclose={closeDialog} />
+{/if}
+{#if ui.ask}
+  <SmallDialogs kind="ask" onclose={() => ui.ask?.resolve('cancel')} />
 {/if}
 
 <style>
   .win {
     position: relative;
     height: 100%;
-    display: grid;
-    grid-template-columns: calc(var(--ui-tool-size) + 8px) minmax(0, 1fr) 260px;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'menu menu menu'
-      'opts opts opts'
-      'tools canvas side'
-      'status status status';
-  }
-  .menu {
-    grid-area: menu;
-  }
-  .opts {
-    grid-area: opts;
-    position: relative;
-    z-index: 5;
-  }
-  .tools {
-    grid-area: tools;
-    min-height: 0;
-  }
-  .canvas {
-    grid-area: canvas;
-    min-width: 0;
-    min-height: 0;
-  }
-  .side {
-    grid-area: side;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    background: var(--ui-panel);
-    border-left: 1px solid var(--ui-border);
-    overflow: hidden;
   }
-  .status {
-    grid-area: status;
+  .homewrap {
+    flex: 1;
+    min-height: 0;
+  }
+  .main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .center {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .canvas {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .tools {
+    flex: none;
+    background: var(--ui-panel);
+  }
+  .tools.v {
+    width: calc(var(--ui-tool-size) + 8px);
+  }
+  .tools.l {
+    border-right: 1px solid var(--ui-border);
+  }
+  .tools.r {
+    border-left: 1px solid var(--ui-border);
+  }
+  .tools.t {
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .tools.b {
+    border-top: 1px solid var(--ui-border);
   }
   .toast {
     position: absolute;
@@ -292,6 +450,19 @@
     border-radius: var(--ui-radius);
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
     pointer-events: none;
-    z-index: 20;
+    z-index: 120;
+    max-width: 80%;
+  }
+  .drop {
+    position: absolute;
+    inset: 8px;
+    z-index: 130;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--ui-accent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--ui-bg) 70%, transparent);
+    pointer-events: none;
+    font-size: 1.2em;
   }
 </style>

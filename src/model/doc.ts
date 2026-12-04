@@ -1,11 +1,13 @@
 // Document model (ARCHITECTURE 3): layer tree x frames. A cel is one layer's pixels in one frame.
 import { TileGrid } from './tiles';
+import type { Blend } from './blend';
+import type { Selection } from './selection';
 
 let seq = 0;
 export const newId = (prefix: string): string =>
   `${prefix}_${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-export type BlendMode = 'normal';
+export type BlendMode = Blend;
 
 export type Cel = { id: string; grid: TileGrid };
 export type Frame = { id: string; durationMs: number };
@@ -35,7 +37,12 @@ export type Doc = {
   activeFrame: number;
   root: GroupNode;
   activeLayerId: string;
+  /** null = nothing selected (tools work on the whole layer) */
+  selection: Selection | null;
+  guides: Guide[];
 };
+
+export type Guide = { id: string; axis: 'x' | 'y'; pos: number };
 
 export function newPixelLayer(name: string, frames: Frame[], width: number, height: number): PixelLayer {
   const cels = new Map<string, Cel>();
@@ -51,7 +58,7 @@ export function createDoc(name: string, width: number, height: number, layerName
   const frames: Frame[] = [{ id: newId('frame'), durationMs: 100 }];
   const layer = newPixelLayer(layerName, frames, width, height);
   const root = newGroup('root', [layer]);
-  return { id: newId('doc'), name, width, height, mode: 'image', frames, activeFrame: 0, root, activeLayerId: layer.id };
+  return { id: newId('doc'), name, width, height, mode: 'image', frames, activeFrame: 0, root, activeLayerId: layer.id, selection: null, guides: [] };
 }
 
 export const currentFrame = (doc: Doc): Frame => doc.frames[doc.activeFrame];
@@ -106,7 +113,7 @@ export function isEffectivelyLocked(doc: Doc, node: LayerNode): boolean {
   return node.locked || ancestors(doc, node.id).some((g) => g.locked);
 }
 
-/** Visible pixel layers bottom-to-top with their effective opacity (groups multiply). */
+/** Visible pixel layers bottom-to-top with their effective opacity (groups multiply). Normal blending only. */
 export function renderList(doc: Doc): { layer: PixelLayer; opacity: number }[] {
   const out: { layer: PixelLayer; opacity: number }[] = [];
   const visit = (g: GroupNode, opacity: number) => {
@@ -138,4 +145,29 @@ export function cloneStructure(g: GroupNode): GroupNode {
     ...g,
     children: g.children.map((c) => (c.kind === 'group' ? cloneStructure(c) : { ...c, cels: new Map(c.cels) }))
   };
+}
+
+/** Every node of a subtree (the node itself included). */
+export function subtree(n: LayerNode): LayerNode[] {
+  const out: LayerNode[] = [n];
+  if (n.kind === 'group') for (const c of n.children) out.push(...subtree(c));
+  return out;
+}
+
+/** Top-to-bottom order of nodes as shown in the layer panel (expanded or not). */
+export function displayOrder(root: GroupNode): LayerNode[] {
+  const out: LayerNode[] = [];
+  const visit = (g: GroupNode) => {
+    for (let i = g.children.length - 1; i >= 0; i--) {
+      const c = g.children[i];
+      out.push(c);
+      if (c.kind === 'group') visit(c);
+    }
+  };
+  visit(root);
+  return out;
+}
+
+export function isAncestor(doc: Doc, maybeAncestorId: string, id: string): boolean {
+  return ancestors(doc, id).some((g) => g.id === maybeAncestorId);
 }

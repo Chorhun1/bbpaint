@@ -1,37 +1,64 @@
-<script lang="ts">
-  // Top menu (SPEC 4.2). Opened by click or F10, never by Alt + letter.
-  import { t } from '../i18n';
-
+<script lang="ts" module>
   export type MenuItem =
     | { kind: 'sep' }
-    | {
-        kind?: 'item';
-        key: string; // i18n key
-        shortcut?: string;
-        action?: () => void;
-        checked?: () => boolean;
-        stage?: string; // shown as a badge when the item is not ready yet
-      };
+    | { kind: 'cmd'; id: string }
+    | { kind: 'item'; label: string; action?: () => void; checked?: boolean; disabled?: boolean; note?: string; shortcut?: string }
+    | { kind: 'sub'; label: string; items: () => MenuItem[]; disabled?: boolean };
+  export type Menu = { key: string; items: () => MenuItem[] };
+</script>
 
-  let { menus, onopen }: { menus: { key: string; items: MenuItem[] }[]; onopen?: (open: boolean) => void } = $props();
+<script lang="ts">
+  // Top menu (SPEC 4.2). Opened by click or F10, never by Alt + letter. Items can open sub-menus.
+  import { t } from '../i18n';
+  import { commandById, shortcutText } from './commands';
+  import logo from '../assets/logo.png';
+
+  let { menus }: { menus: Menu[] } = $props();
 
   let open = $state<number | null>(null);
+  let sub = $state<number | null>(null);
   let bar: HTMLElement;
 
   export function focusFirst(): void {
     open = 0;
-    onopen?.(true);
+    sub = null;
   }
 
   function close() {
     open = null;
-    onopen?.(false);
+    sub = null;
   }
 
-  function run(item: MenuItem) {
-    if (item.kind === 'sep' || !item.action) return;
+  type Resolved =
+    | { kind: 'sep' }
+    | { kind: 'item'; label: string; action?: () => void; checked?: boolean; disabled: boolean; note?: string; shortcut?: string; checkable: boolean }
+    | { kind: 'sub'; label: string; items: () => MenuItem[]; disabled: boolean };
+
+  function resolve(items: MenuItem[]): Resolved[] {
+    return items.map((it) => {
+      if (it.kind === 'sep') return it;
+      if (it.kind === 'sub') return { ...it, disabled: !!it.disabled };
+      if (it.kind === 'cmd') {
+        const c = commandById(it.id);
+        if (!c) return { kind: 'item', label: it.id, disabled: true, checkable: false };
+        return {
+          kind: 'item',
+          label: t(c.label),
+          action: c.run,
+          checked: c.checked?.(),
+          checkable: !!c.checked,
+          disabled: c.enabled ? !c.enabled() : false,
+          shortcut: shortcutText(c.id)
+        };
+      }
+      return { ...it, disabled: !!it.disabled || !it.action, checkable: it.checked !== undefined };
+    });
+  }
+
+  function run(action?: () => void) {
+    if (!action) return;
     close();
-    item.action();
+    action();
   }
 </script>
 
@@ -44,7 +71,7 @@
   }} />
 
 <nav class="menubar" bind:this={bar} aria-label={t('menu.label')}>
-  <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+  <img class="mark" src={logo} alt="" aria-hidden="true" />
   {#each menus as m, i (m.key)}
     <div class="mi" class:open={open === i}>
       <button
@@ -52,30 +79,62 @@
         aria-haspopup="menu"
         aria-expanded={open === i}
         onclick={() => {
-          if (open === i) close();
-          else {
-            open = i;
-            onopen?.(true);
-          }
+          sub = null;
+          open = open === i ? null : i;
         }}
         onpointerenter={() => {
-          if (open !== null) open = i;
+          if (open !== null && open !== i) {
+            open = i;
+            sub = null;
+          }
         }}>{t(m.key)}</button>
       {#if open === i}
         <div class="dd" role="menu">
-          {#each m.items as item, j (j)}
+          {#each resolve(m.items()) as item, j (j)}
             {#if item.kind === 'sep'}
               <hr />
+            {:else if item.kind === 'sub'}
+              <div class="subwrap" role="none" onpointerenter={() => (sub = j)}>
+                <button role="menuitem" aria-haspopup="menu" aria-expanded={sub === j} class:dis={item.disabled} disabled={item.disabled} onclick={() => (sub = j)}>
+                  <span class="ck"></span>
+                  <span class="label">{item.label}</span>
+                  <span class="arrow" aria-hidden="true">
+                    <svg viewBox="0 0 8 8" width="8" height="8"><path d="M2.5 1l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
+                  </span>
+                </button>
+                {#if sub === j && !item.disabled}
+                  <div class="dd subdd" role="menu">
+                    {#each resolve(item.items()) as s, k (k)}
+                      {#if s.kind === 'sep'}
+                        <hr />
+                      {:else if s.kind === 'item'}
+                        <button
+                          role={s.checkable ? 'menuitemcheckbox' : 'menuitem'}
+                          aria-checked={s.checkable ? !!s.checked : undefined}
+                          class:dis={s.disabled}
+                          disabled={s.disabled}
+                          onclick={() => run(s.action)}>
+                          <span class="ck" class:show={s.checkable} class:y={s.checked}></span>
+                          <span class="label">{s.label}</span>
+                          {#if s.note}<em>{s.note}</em>{/if}
+                          {#if s.shortcut}<kbd>{s.shortcut}</kbd>{/if}
+                        </button>
+                      {/if}
+                    {/each}
+                  </div>
+                {/if}
+              </div>
             {:else}
               <button
-                role={item.checked ? 'menuitemcheckbox' : 'menuitem'}
-                aria-checked={item.checked ? item.checked() : undefined}
-                class:dis={!item.action}
-                disabled={!item.action}
-                onclick={() => run(item)}>
-                <span class="ck" class:show={!!item.checked} class:y={item.checked?.()}></span>
-                <span class="label">{t(item.key)}</span>
-                {#if item.stage}<em>{t(item.stage)}</em>{/if}
+                role={item.checkable ? 'menuitemcheckbox' : 'menuitem'}
+                aria-checked={item.checkable ? !!item.checked : undefined}
+                class:dis={item.disabled}
+                disabled={item.disabled}
+                onpointerenter={() => (sub = null)}
+                onclick={() => run(item.action)}>
+                <span class="ck" class:show={item.checkable} class:y={item.checked}></span>
+                <span class="label">{item.label}</span>
+                {#if item.note}<em>{item.note}</em>{/if}
                 {#if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
               </button>
             {/if}
@@ -95,21 +154,14 @@
     padding: 0 6px;
     background: var(--ui-panel-head);
     border-bottom: 1px solid var(--ui-border);
+    position: relative;
+    z-index: 50;
   }
   .mark {
-    display: grid;
-    grid-template-columns: repeat(2, 5px);
-    gap: 1px;
-    margin: 0 8px 0 4px;
-  }
-  .mark i {
-    width: 5px;
-    height: 5px;
-    background: var(--ui-accent);
-  }
-  .mark i:nth-child(2),
-  .mark i:nth-child(3) {
-    background: var(--ui-text);
+    width: 18px;
+    height: 18px;
+    margin: 0 8px 0 3px;
+    border-radius: 4px;
   }
   .mi {
     position: relative;
@@ -131,12 +183,22 @@
     left: 0;
     top: 27px;
     z-index: 50;
-    min-width: 260px;
+    min-width: 270px;
+    max-height: calc(100vh - 60px);
+    overflow-y: auto;
     padding: 4px;
     background: var(--ui-panel);
     border: 1px solid var(--ui-border);
     border-radius: var(--ui-radius);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  }
+  .subwrap {
+    position: relative;
+  }
+  .subdd {
+    left: calc(100% + 2px);
+    top: -5px;
+    overflow: visible;
   }
   .dd button {
     display: flex;
@@ -152,15 +214,23 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .dd button:hover:not(:disabled) {
+  .dd button:hover:not(:disabled),
+  .subwrap button[aria-expanded='true'] {
     background: var(--ui-selection);
   }
   .dd button.dis {
     color: var(--ui-text-dim);
+    opacity: 0.6;
     cursor: default;
   }
   .label {
     flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .arrow {
+    color: var(--ui-text-dim);
+    display: grid;
   }
   .ck {
     width: 12px;

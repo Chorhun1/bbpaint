@@ -1,9 +1,12 @@
 // WebGL2 canvas (ARCHITECTURE 4): one texture per cel, only changed rectangles are uploaded,
-// layers are composited into an offscreen texture, then drawn on screen with nearest sampling.
-import { celOf, renderList, type Doc } from '../model/doc';
+// layers are blended into offscreen textures (groups isolated, blend modes like model/blend.ts),
+// then drawn on screen with nearest sampling.
+import { celOf, type Doc, type GroupNode } from '../model/doc';
+import { blendIndex, type Blend } from '../model/blend';
 import { clipRect, unionRect, type Rect, type TileGrid } from '../model/tiles';
 
 export type View = { zoom: number; panX: number; panY: number };
+export type ViewFx = { tile: 'off' | 'x' | 'y' | 'both'; gray: boolean; flipX: boolean };
 export type Background = { mode: 'checker' | 'solid'; color: [number, number, number]; checkerA: [number, number, number]; checkerB: [number, number, number]; checkerSize: number };
 
 const QUAD_VS = `#version 300 es
@@ -17,12 +20,34 @@ void main() {
 const LAYER_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uTex;
+uniform sampler2D uDst;   // accumulated result, premultiplied
+uniform sampler2D uSrc;   // layer (straight alpha) or group result (premultiplied)
+uniform bool uSrcPremul;
 uniform float uOpacity;
+uniform int uMode;
 out vec4 outColor;
+float bl(int m, float cb, float cs) {
+  if (m == 1) return cb * cs;
+  if (m == 2) return cb + cs - cb * cs;
+  if (m == 3) return cb <= 0.5 ? 2.0 * cb * cs : 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs);
+  if (m == 4) return min(1.0, cb + cs);
+  if (m == 5) return max(0.0, cb - cs);
+  if (m == 6) return max(cb, cs);
+  if (m == 7) return min(cb, cs);
+  return cs;
+}
 void main() {
-  vec4 c = texture(uTex, vUv);
-  outColor = vec4(c.rgb * c.a, c.a) * uOpacity;
+  vec4 d = texture(uDst, vUv);
+  vec4 s = texture(uSrc, vUv);
+  vec3 cs = uSrcPremul ? (s.a > 0.0 ? s.rgb / s.a : vec3(0.0)) : s.rgb;
+  float as = s.a * uOpacity;
+  float ab = d.a;
+  vec3 cb = ab > 0.0 ? d.rgb / ab : vec3(0.0);
+  vec3 mixed = vec3(
+    (1.0 - ab) * cs.r + ab * bl(uMode, cb.r, cs.r),
+    (1.0 - ab) * cs.g + ab * bl(uMode, cb.g, cs.g),
+    (1.0 - ab) * cs.b + ab * bl(uMode, cb.b, cs.b));
+  outColor = vec4(mixed * as + d.rgb * (1.0 - as), as + ab * (1.0 - as));
 }`;
 
 const PRESENT_FS = `#version 300 es
@@ -37,21 +62,34 @@ uniform vec3 uBg;
 uniform vec3 uCheckA;
 uniform vec3 uCheckB;
 uniform float uCheckSize; // CSS px
+uniform int uTile;        // 0 off, 1 x, 2 y, 3 both
+uniform bool uGray;
+uniform bool uFlipX;
 out vec4 outColor;
 void main() {
   vec2 css = vec2(gl_FragCoord.x, uCanvasH - gl_FragCoord.y) / uDpr;
   vec2 doc = (css - uView.yz) / uView.x;
-  if (doc.x < 0.0 || doc.y < 0.0 || doc.x >= uDocSize.x || doc.y >= uDocSize.y) discard;
+  bool tx = uTile == 1 || uTile == 3;
+  bool ty = uTile == 2 || uTile == 3;
+  bool outside = doc.x < 0.0 || doc.y < 0.0 || doc.x >= uDocSize.x || doc.y >= uDocSize.y;
+  if ((!tx && (doc.x < 0.0 || doc.x >= uDocSize.x)) || (!ty && (doc.y < 0.0 || doc.y >= uDocSize.y))) discard;
+  if (tx) doc.x = mod(doc.x, uDocSize.x);
+  if (ty) doc.y = mod(doc.y, uDocSize.y);
+  if (uFlipX) doc.x = uDocSize.x - doc.x - 0.0001;
   vec3 bg = uBg;
   if (uBgMode == 0) {
     vec2 cell = floor((css - uView.yz) / uCheckSize);
     bg = mod(cell.x + cell.y, 2.0) < 1.0 ? uCheckA : uCheckB;
   }
   vec4 c = texelFetch(uComp, ivec2(floor(doc)), 0);
-  outColor = vec4(c.rgb + bg * (1.0 - c.a), 1.0);
+  vec3 rgb = c.rgb + bg * (1.0 - c.a);
+  if (uGray) rgb = vec3(dot(rgb, vec3(0.299, 0.587, 0.114)));
+  if (outside) rgb *= 0.82;
+  outColor = vec4(rgb, 1.0);
 }`;
 
 type CelTex = { tex: WebGLTexture; w: number; h: number; dirty: Rect | null };
+type Target = { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number };
 
 export class Renderer {
   private gl: WebGL2RenderingContext;
@@ -61,6 +99,8 @@ export class Renderer {
   private celTex = new WeakMap<TileGrid, CelTex>();
   private allTex = new Set<WebGLTexture>();
   private comp: { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number } | null = null;
+  /** Two render targets per group depth, used in turn while blending layers. */
+  private levels: { a: Target; b: Target }[] = [];
   private loc = new Map<string, WebGLUniformLocation | null>();
   compositeDirty = true;
 
@@ -127,6 +167,11 @@ export class Renderer {
     this.celTex = new WeakMap();
     if (this.comp) this.gl.deleteFramebuffer(this.comp.fbo);
     this.comp = null;
+    for (const l of this.levels) {
+      this.gl.deleteFramebuffer(l.a.fbo);
+      this.gl.deleteFramebuffer(l.b.fbo);
+    }
+    this.levels = [];
     this.compositeDirty = true;
   }
 
@@ -157,41 +202,119 @@ export class Renderer {
     return ct.tex;
   }
 
+  private target(w: number, h: number): Target {
+    const gl = this.gl;
+    const tex = this.newTexture(w, h, null);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fbo, w, h };
+  }
+
+  private level(depth: number, w: number, h: number): { a: Target; b: Target } {
+    let l = this.levels[depth];
+    if (!l || l.a.w !== w || l.a.h !== h) {
+      l = { a: this.target(w, h), b: this.target(w, h) };
+      this.levels[depth] = l;
+    }
+    return l;
+  }
+
+  private clear(t: Target) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+    gl.viewport(0, 0, t.w, t.h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  /** dst = blend(src over read) */
+  private blendInto(read: Target, write: Target, src: WebGLTexture, premul: boolean, opacity: number, mode: Blend) {
+    const gl = this.gl;
+    const p = this.layerProg;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, write.fbo);
+    gl.viewport(0, 0, write.w, write.h);
+    gl.useProgram(p);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, read.tex);
+    gl.uniform1i(this.u(p, 'uDst'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, src);
+    gl.uniform1i(this.u(p, 'uSrc'), 1);
+    gl.uniform1i(this.u(p, 'uSrcPremul'), premul ? 1 : 0);
+    gl.uniform1f(this.u(p, 'uOpacity'), opacity);
+    gl.uniform1i(this.u(p, 'uMode'), blendIndex(mode));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  /** Renders a group into its level's targets and returns the one holding the result. */
+  private renderGroup(doc: Doc, g: GroupNode, depth: number): Target {
+    const { a, b } = this.level(depth, doc.width, doc.height);
+    let read = a, write = b;
+    this.clear(read);
+    for (const child of g.children) {
+      if (!child.visible) continue;
+      let src: WebGLTexture;
+      let premul: boolean;
+      if (child.kind === 'group') {
+        if (depth > 24) continue;
+        src = this.renderGroup(doc, child, depth + 1).tex;
+        premul = true;
+      } else {
+        src = this.textureFor(celOf(doc, child).grid);
+        premul = false;
+      }
+      this.blendInto(read, write, src, premul, child.opacity, child.blendMode as Blend);
+      [read, write] = [write, read];
+    }
+    return read;
+  }
+
   private composite(doc: Doc): WebGLTexture {
     const gl = this.gl;
     if (!this.comp || this.comp.w !== doc.width || this.comp.h !== doc.height) {
-      const tex = this.newTexture(doc.width, doc.height, null);
-      const fbo = gl.createFramebuffer()!;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      this.comp = { tex, fbo, w: doc.width, h: doc.height };
+      this.comp = this.target(doc.width, doc.height);
       this.compositeDirty = true;
     }
     if (!this.compositeDirty) return this.comp.tex;
-    const list = renderList(doc);
-    const textures = list.map(({ layer }) => this.textureFor(celOf(doc, layer).grid));
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.comp.fbo);
-    gl.viewport(0, 0, doc.width, doc.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(this.layerProg);
-    gl.bindVertexArray(this.vao);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(this.u(this.layerProg, 'uTex'), 0);
-    list.forEach(({ opacity }, i) => {
-      gl.bindTexture(gl.TEXTURE_2D, textures[i]);
-      gl.uniform1f(this.u(this.layerProg, 'uOpacity'), opacity);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    });
     gl.disable(gl.BLEND);
+    const result = this.renderGroup(doc, doc.root, 0);
+    // copy the result into the stable composite texture
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, result.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.comp.fbo);
+    gl.blitFramebuffer(0, 0, doc.width, doc.height, 0, 0, doc.width, doc.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.compositeDirty = false;
     return this.comp.tex;
   }
 
-  render(doc: Doc, view: View, dpr: number, bg: Background, stage: [number, number, number]): void {
+  /** The composite as straight-alpha RGBA, top row first (navigator, thumbnails). */
+  readComposite(doc: Doc): Uint8ClampedArray | null {
+    if (!this.comp || this.comp.w !== doc.width || this.comp.h !== doc.height) return null;
+    const gl = this.gl;
+    const W = doc.width, H = doc.height;
+    const buf = new Uint8Array(W * H * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.comp.fbo);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // The composite texture's row 0 is doc row 0 (uploads are not flipped), so rows match.
+    const out = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H; i++) {
+      const a = buf[i * 4 + 3];
+      if (!a) continue;
+      out[i * 4] = (buf[i * 4] * 255) / a;
+      out[i * 4 + 1] = (buf[i * 4 + 1] * 255) / a;
+      out[i * 4 + 2] = (buf[i * 4 + 2] * 255) / a;
+      out[i * 4 + 3] = a;
+    }
+    return out;
+  }
+
+  render(doc: Doc, view: View, dpr: number, bg: Background, stage: [number, number, number], fx: ViewFx = { tile: 'off', gray: false, flipX: false }): void {
     const gl = this.gl;
     const comp = this.composite(doc);
     const W = this.canvas.width, H = this.canvas.height;
@@ -214,6 +337,9 @@ export class Renderer {
     gl.uniform3f(this.u(p, 'uCheckA'), ...n(bg.checkerA));
     gl.uniform3f(this.u(p, 'uCheckB'), ...n(bg.checkerB));
     gl.uniform1f(this.u(p, 'uCheckSize'), bg.checkerSize);
+    gl.uniform1i(this.u(p, 'uTile'), { off: 0, x: 1, y: 2, both: 3 }[fx.tile]);
+    gl.uniform1i(this.u(p, 'uGray'), fx.gray ? 1 : 0);
+    gl.uniform1i(this.u(p, 'uFlipX'), fx.flipX ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

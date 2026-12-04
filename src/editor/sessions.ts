@@ -1,11 +1,11 @@
 // What happens between pointer down and pointer up for each tool.
 import { Transaction } from '../model/history';
-import { celOf } from '../model/doc';
+import { allPixelLayers, celOf, isEffectivelyLocked, type PixelLayer } from '../model/doc';
 import type { RGBA } from '../model/color';
 import { Painter, type Brush } from '../tools/painter';
 import { Stroke } from '../tools/stroke';
 import { anyMirror } from '../tools/mirror';
-import { floodFill, replaceExact } from '../tools/fill';
+import { floodFill, replaceColor } from '../tools/fill';
 import { pickComposite, pickLayer } from '../tools/pick';
 import {
   dragBox,
@@ -17,9 +17,14 @@ import {
   rectFill,
   rectOutline,
   shapeVertices,
+  type Box,
   type Pt
 } from '../tools/raster';
+import { ellipseShape, polygonShape, rectShape, wandShape, type Selection, type SelMode } from '../model/selection';
+import { clearArea, extract, stamp } from '../model/pixels';
+import type { Rect } from '../model/tiles';
 import type { Editor, Side } from './state.svelte';
+import { settings } from './settings.svelte';
 
 export type Mods = { shift: boolean; ctrl: boolean; alt: boolean };
 
@@ -28,14 +33,19 @@ export interface Session {
   up(p: Pt, mods: Mods): void;
   wheel?(deltaY: number): boolean;
   cancel(): void;
+  /** true = wants every coalesced pointer sample (freehand); otherwise only the latest. */
+  allPoints?: boolean;
 }
+
+/** What the overlay shows while a selection is being drawn. */
+export type SelPreview = { kind: 'rect' | 'ellipse'; box: Box } | { kind: 'poly'; pts: Pt[]; open: boolean } | null;
+let preview: SelPreview = null;
+export const selPreview = (): SelPreview => preview;
 
 /** Last point drawn by brush/eraser, for Shift+click straight lines. */
 let lastStrokeEnd: { layerId: string; p: Pt } | null = null;
 
-function other(side: Side): Side {
-  return side === 'left' ? 'right' : 'left';
-}
+const other = (side: Side): Side => (side === 'left' ? 'right' : 'left');
 
 export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods: Mods): Session | null {
   const layer = ed.drawableLayer();
@@ -44,8 +54,9 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   const brush: Brush = { ...ed.brushFor(side) };
   const color = ed.colorFor(side);
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
+  const clip = ed.doc.selection;
   const tx = new Transaction(erase ? 'history.eraser' : 'history.brush');
-  const newPainter = () => new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror);
+  const newPainter = () => new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip);
   let painter = newPainter();
   const flush = () => {
     const d = painter.takeDirty();
@@ -62,6 +73,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   flush();
 
   return {
+    allPoints: !lineMode,
     move(q) {
       end = q;
       if (lineMode) {
@@ -75,6 +87,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
     up() {
       flush();
       ed.commit(tx);
+      if (!erase) ed.rememberColor(color);
       lastStrokeEnd = { layerId: layer.id, p: end };
     },
     cancel() {
@@ -84,23 +97,67 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
 }
 
 export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Session | null {
+  const o = ed.opts(side);
+  const color = ed.colorFor(side);
+  const clip = ed.doc.selection;
+  if (mods.ctrl) {
+    // Ctrl+click: every pixel with exactly the clicked colour, in the chosen scope
+    const active = ed.activeNode;
+    let layers: PixelLayer[];
+    if (o.replaceScope === 'layer') layers = active?.kind === 'pixel' ? [active] : [];
+    else if (o.replaceScope === 'selected') layers = ed.editableSelectedLayers();
+    else layers = allPixelLayers(ed.doc);
+    layers = layers.filter((l) => !isEffectivelyLocked(ed.doc, l));
+    if (!layers.length) {
+      ed.toast('layers.lockedCannotDraw');
+      return null;
+    }
+    // the colour under the cursor: the active layer's, or the first layer from the top that has one
+    let target: RGBA = [0, 0, 0, 0];
+    const order = o.replaceScope === 'layer' ? layers : [...allPixelLayers(ed.doc)].reverse().filter((l) => layers.includes(l));
+    for (const l of order) {
+      const c = celOf(ed.doc, l).grid.read(p.x, p.y, [0, 0, 0, 0]) as RGBA;
+      if (c[3] || o.replaceScope === 'layer') {
+        target = c;
+        break;
+      }
+    }
+    const tx = new Transaction('history.replaceColor');
+    for (const l of layers) {
+      const g = celOf(ed.doc, l).grid;
+      const r = replaceColor(g, tx, target, color, clip);
+      if (r) ed.markDirty(g, r);
+    }
+    ed.commit(tx);
+    ed.rememberColor(color);
+    return null;
+  }
   const layer = ed.drawableLayer();
   if (!layer) return null;
   const grid = celOf(ed.doc, layer).grid;
-  const tx = new Transaction(mods.ctrl ? 'history.replaceColor' : 'history.fill');
-  const color = ed.colorFor(side);
-  const rect = mods.ctrl ? replaceExact(grid, tx, p.x, p.y, color) : floodFill(grid, tx, p.x, p.y, color, ed.fillTolerance);
+  const tx = new Transaction('history.fill');
+  let rect: Rect | null;
+  if (o.fillContiguous) rect = floodFill(grid, tx, p.x, p.y, color, o.fillTolerance, clip);
+  else {
+    const mask = wandShape(grid, p.x, p.y, o.fillTolerance, false);
+    const b = mask.bounds;
+    if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (mask.mask[y * mask.width + x]) {
+      tx.touchPixel(grid, x, y);
+      if (!clip || clip.has(x, y)) grid.write(x, y, color);
+    }
+    rect = b;
+  }
   if (rect) ed.markDirty(grid, rect);
   ed.commit(tx);
+  ed.rememberColor(color);
   return null;
 }
 
-export function eyedropperSession(ed: Editor, side: Side, p: Pt): Session {
+export function eyedropperSession(ed: Editor, side: Side, p: Pt, source = ed.opts(side).eyedropperSource): Session {
   const pick = (q: Pt) => {
     if (q.x < 0 || q.y < 0 || q.x >= ed.doc.width || q.y >= ed.doc.height) return;
     const n = ed.activeNode;
-    const c: RGBA =
-      ed.eyedropperSource === 'layer' && n?.kind === 'pixel' ? pickLayer(ed.doc, n, q.x, q.y) : pickComposite(ed.doc, q.x, q.y);
+    const c: RGBA = source === 'layer' && n?.kind === 'pixel' ? pickLayer(ed.doc, n, q.x, q.y) : pickComposite(ed.doc, q.x, q.y);
     ed.setColor(side, c); // only the colour of the pressed button; the picker target stays as it is
   };
   pick(p);
@@ -111,11 +168,13 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
   const layer = ed.drawableLayer();
   if (!layer) return null;
   const grid = celOf(ed.doc, layer).grid;
-  const kind = ed.shapeKind;
+  const o = () => ed.opts(side);
+  const kind = o().shapeKind;
   const brush: Brush = { ...ed.brushFor(side), hardness: 1 };
   const strokeColor = ed.colorFor(side);
-  const fillColor = ed.shapeFill === 'both' ? ed.colorFor(other(side)) : strokeColor;
+  const fillColor = o().shapeFill === 'both' ? ed.colorFor(other(side)) : strokeColor;
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
+  const clip = ed.doc.selection;
   const tx = new Transaction('history.shape');
   let start = p;
   let last = p;
@@ -135,19 +194,19 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
       ellipseOutline(box.x0, box.y0, box.x1, box.y1, push);
       fillFn = (plot) => fillRows(outline, plot);
     } else {
-      const v = shapeVertices(box, kind, kind === 'star' ? ed.starPoints : ed.polygonSides, ed.starInner / 100);
+      const v = shapeVertices(box, kind, kind === 'star' ? o().starPoints : o().polygonSides, o().starInner / 100);
       polygonOutline(v, push);
       fillFn = (plot) => polygonFill(v, plot);
     }
-    const mode = kind === 'line' ? 'outline' : ed.shapeFill;
+    const mode = kind === 'line' ? 'outline' : o().shapeFill;
     if (mode !== 'outline' && fillFn) {
-      const fp = new Painter(grid, tx, fillColor, 'paint', ed.alphaLock, mirror);
+      const fp = new Painter(grid, tx, fillColor, 'paint', ed.alphaLock, mirror, clip);
       fillFn((x, y) => fp.plot(x, y));
       const d = fp.takeDirty();
       if (d) ed.markDirty(grid, d);
     }
     if (mode !== 'fill') {
-      const op = new Painter(grid, tx, strokeColor, 'paint', ed.alphaLock, mirror);
+      const op = new Painter(grid, tx, strokeColor, 'paint', ed.alphaLock, mirror, clip);
       for (const q of outline) op.dab(q.x, q.y, brush);
       const d = op.takeDirty();
       if (d) ed.markDirty(grid, d);
@@ -157,10 +216,7 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
 
   return {
     move(q, mods) {
-      if (mods.alt) {
-        // Alt: move the whole shape instead of resizing it
-        start = { x: start.x + (q.x - last.x), y: start.y + (q.y - last.y) };
-      }
+      if (mods.alt) start = { x: start.x + (q.x - last.x), y: start.y + (q.y - last.y) }; // Alt: move the shape
       last = q;
       lastMods = mods;
       draw();
@@ -172,16 +228,223 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
         draw();
       }
       ed.commit(tx);
+      ed.rememberColor(strokeColor);
     },
     wheel(deltaY) {
-      if (kind === 'polygon') ed.polygonSides = Math.max(3, Math.min(12, ed.polygonSides + (deltaY < 0 ? 1 : -1)));
-      else if (kind === 'star') ed.starPoints = Math.max(4, Math.min(12, ed.starPoints + (deltaY < 0 ? 1 : -1)));
+      const step = deltaY < 0 ? 1 : -1;
+      if (kind === 'polygon') ed.setOpts(side, { polygonSides: Math.max(3, Math.min(12, o().polygonSides + step)) });
+      else if (kind === 'star') ed.setOpts(side, { starPoints: Math.max(4, Math.min(12, o().starPoints + step)) });
       else return false;
       draw();
       return true;
     },
     cancel() {
       tx.revert(ed.markDirty);
+    }
+  };
+}
+
+/** Selection mode from the keys held when the press starts (SPEC 4.5). */
+export function selModeFor(ed: Editor, side: Side, mods: Mods): SelMode {
+  if (mods.shift && mods.ctrl) return 'intersect';
+  if (mods.shift) return 'add';
+  if (mods.ctrl) return 'subtract';
+  return ed.opts(side).selMode;
+}
+
+/** Snaps a point to grid lines / guides when those options are on. `end` = the point is a box end. */
+function snap(ed: Editor, p: Pt, end: boolean): Pt {
+  let { x, y } = p;
+  const s = ed.snapGrid ? { w: settings.v.gridW, h: settings.v.gridH } : null;
+  if (s) {
+    x = end ? Math.round((x + 1) / s.w) * s.w - 1 : Math.round(x / s.w) * s.w;
+    y = end ? Math.round((y + 1) / s.h) * s.h - 1 : Math.round(y / s.h) * s.h;
+  }
+  if (ed.snapGuides && ed.showGuides) {
+    const tol = Math.max(1, 6 / ed.view.zoom);
+    for (const g of ed.doc.guides) {
+      const edge = end ? (g.axis === 'x' ? x + 1 : y + 1) : g.axis === 'x' ? x : y;
+      if (Math.abs(edge - g.pos) <= tol) {
+        if (g.axis === 'x') x = end ? g.pos - 1 : g.pos;
+        else y = end ? g.pos - 1 : g.pos;
+      }
+    }
+  }
+  return { x, y };
+}
+
+/**
+ * Rectangle / ellipse selection. Keys held at the press pick the mode; keys pressed during the
+ * drag shape it: Shift = 1:1, Ctrl = from the centre, Alt = move the box.
+ */
+export function selectSession(ed: Editor, side: Side, p: Pt, mods: Mods): Session {
+  const mode = selModeFor(ed, side, mods);
+  const kind = ed.opts(side).selectShape;
+  const held = { shift: mods.shift, ctrl: mods.ctrl, alt: mods.alt };
+  let start = snap(ed, p, false);
+  let last = p;
+  let moved = false;
+  let shapeMods = { shift: false, ctrl: false };
+  const box = () => {
+    const end = snap(ed, last, true);
+    return dragBox(start, end, shapeMods).box;
+  };
+  preview = { kind, box: box() };
+  return {
+    move(q, m) {
+      if (!m.shift) held.shift = false;
+      if (!m.ctrl) held.ctrl = false;
+      if (!m.alt) held.alt = false;
+      if (m.alt && !held.alt) start = { x: start.x + (q.x - last.x), y: start.y + (q.y - last.y) };
+      if (q.x !== p.x || q.y !== p.y) moved = true;
+      last = q;
+      shapeMods = { shift: m.shift && !held.shift, ctrl: m.ctrl && !held.ctrl };
+      preview = { kind, box: box() };
+      ed.overlayRev++;
+    },
+    up() {
+      preview = null;
+      ed.overlayRev++;
+      if (!moved) {
+        if (mode === 'replace') ed.deselect();
+        return;
+      }
+      const b = box();
+      const shape = kind === 'ellipse' ? ellipseShape(ed.doc.width, ed.doc.height, b) : rectShape(ed.doc.width, ed.doc.height, b);
+      ed.combineSelection(shape, mode);
+    },
+    cancel() {
+      preview = null;
+      ed.overlayRev++;
+    }
+  };
+}
+
+/** Freehand lasso: the path closes itself on release. */
+export function lassoSession(ed: Editor, side: Side, p: Pt, mods: Mods): Session {
+  const mode = selModeFor(ed, side, mods);
+  const pts: Pt[] = [p];
+  preview = { kind: 'poly', pts, open: true };
+  return {
+    allPoints: true,
+    move(q) {
+      const l = pts[pts.length - 1];
+      if (l.x !== q.x || l.y !== q.y) pts.push(q);
+      ed.overlayRev++;
+    },
+    up() {
+      preview = null;
+      ed.overlayRev++;
+      if (pts.length < 3) {
+        if (mode === 'replace') ed.deselect();
+        return;
+      }
+      ed.combineSelection(polygonShape(ed.doc.width, ed.doc.height, pts), mode);
+    },
+    cancel() {
+      preview = null;
+      ed.overlayRev++;
+    }
+  };
+}
+
+/** Polygon lasso: each click adds a corner; double-click, Enter or clicking the first corner closes it. */
+export class PolygonLasso {
+  pts: Pt[] = [];
+  mode: SelMode = 'replace';
+  constructor(private ed: Editor) {}
+  get active(): boolean {
+    return this.pts.length > 0;
+  }
+  click(p: Pt, side: Side, mods: Mods, zoom: number): void {
+    if (!this.active) {
+      this.mode = selModeFor(this.ed, side, mods);
+      this.pts = [p];
+    } else {
+      const f = this.pts[0];
+      if (this.pts.length >= 3 && Math.abs(f.x - p.x) * zoom <= 8 && Math.abs(f.y - p.y) * zoom <= 8) return this.close();
+      this.pts.push(p);
+    }
+    this.hover(p);
+  }
+  hover(p: Pt | null): void {
+    if (!this.active) return;
+    preview = { kind: 'poly', pts: p ? [...this.pts, p] : this.pts, open: true };
+    this.ed.overlayRev++;
+  }
+  close(): void {
+    const pts = this.pts;
+    this.pts = [];
+    preview = null;
+    this.ed.overlayRev++;
+    if (pts.length >= 3) this.ed.combineSelection(polygonShape(this.ed.doc.width, this.ed.doc.height, pts), this.mode);
+  }
+  cancel(): void {
+    this.pts = [];
+    preview = null;
+    this.ed.overlayRev++;
+  }
+}
+
+export function wandClick(ed: Editor, side: Side, p: Pt, mods: Mods): void {
+  if (p.x < 0 || p.y < 0 || p.x >= ed.doc.width || p.y >= ed.doc.height) {
+    if (selModeFor(ed, side, mods) === 'replace') ed.deselect();
+    return;
+  }
+  ed.wandSelect(side, p.x, p.y, selModeFor(ed, side, mods));
+}
+
+/** Move tool: drags the selected pixels, or whole layers when nothing is selected. Shift keeps one axis. */
+export function moveSession(ed: Editor, p: Pt): Session | null {
+  const layers = ed.editableSelectedLayers();
+  if (!layers.length) {
+    ed.toast('layers.lockedCannotDraw');
+    return null;
+  }
+  const doc = ed.doc;
+  const sel: Selection | null = doc.selection;
+  const grids = layers.map((l) => celOf(doc, l).grid);
+  const imgs = grids.map((g) => extract(g, sel));
+  const tx = new Transaction('history.move');
+  let dx = 0, dy = 0;
+  const full = { x: 0, y: 0, w: doc.width, h: doc.height };
+  const apply = () => {
+    tx.revert(ed.markDirty);
+    grids.forEach((g, i) => {
+      const img = imgs[i];
+      if (!img) return;
+      clearArea(g, tx, sel);
+      stamp(g, tx, img, img.x + dx, img.y + dy);
+      ed.markDirty(g, full);
+    });
+    if (sel) doc.selection = dx || dy ? sel.translated(dx, dy) : sel;
+    ed.overlayRev++;
+  };
+  return {
+    move(q, m) {
+      let nx = q.x - p.x, ny = q.y - p.y;
+      if (m.shift) {
+        if (Math.abs(nx) > Math.abs(ny)) ny = 0;
+        else nx = 0;
+      }
+      if (nx === dx && ny === dy) return;
+      dx = nx;
+      dy = ny;
+      apply();
+    },
+    up() {
+      if (!dx && !dy) {
+        tx.revert(ed.markDirty);
+        return;
+      }
+      const after = doc.selection;
+      ed.commit(tx, sel ? { before: sel, after: after && !after.isEmpty() ? after : null } : undefined);
+      if (after?.isEmpty()) doc.selection = null;
+    },
+    cancel() {
+      tx.revert(ed.markDirty);
+      doc.selection = sel;
+      ed.overlayRev++;
     }
   };
 }

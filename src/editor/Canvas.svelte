@@ -1,35 +1,50 @@
 <script lang="ts">
-  // The drawing surface: WebGL canvas for pixels, a 2D canvas on top for the pixel grid,
-  // brush preview, mirror axes and handles. Routes pointer input to tool sessions.
+  // The drawing surface: WebGL canvas for pixels, a 2D canvas on top for grids, selection,
+  // brush preview, mirror axes, guides and rulers. Routes pointer input to tool sessions.
   import { onMount } from 'svelte';
-  import { editor as ed, toolDef, type Side } from './state.svelte';
+  import { editor as ed, toolDef, type Side, type ToolId } from './state.svelte';
+  import { settings } from './settings.svelte';
   import { Renderer } from '../render/renderer';
   import { footprint } from '../tools/painter';
   import { anyMirror, mirrorPixels } from '../tools/mirror';
   import { cssColor } from '../model/color';
+  import type { Selection } from '../model/selection';
   import {
     brushAdjustSession,
     brushSession,
     bucketSession,
     eyedropperSession,
+    lassoSession,
+    moveSession,
     panSession,
+    PolygonLasso,
+    selectSession,
+    selPreview,
     shapeSession,
+    wandClick,
     type Mods,
     type Session
   } from './sessions';
+  import { toolCursor } from './cursors';
   import { t } from '../i18n';
 
-  let { spaceDown = false, altDown = false }: { spaceDown?: boolean; altDown?: boolean } = $props();
+  let { spaceDown = false, altDown = false, shiftDown = false, ctrlDown = false }: { spaceDown?: boolean; altDown?: boolean; shiftDown?: boolean; ctrlDown?: boolean } = $props();
 
+  const RULER = 18;
   let host: HTMLDivElement;
   let glCanvas: HTMLCanvasElement;
   let overlay: HTMLCanvasElement;
+  let rulerX: HTMLCanvasElement | undefined = $state();
+  let rulerY: HTMLCanvasElement | undefined = $state();
   let renderer: Renderer | null = null;
   let glError = $state('');
   let dpr = 1;
   let raf = 0;
   let session: Session | null = null;
-  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | null>(null);
+  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | null>(null);
+  let antsPhase = 0;
+  const poly = new PolygonLasso(ed);
+  let nearGuide = $state<string | null>(null);
 
   function cssVarRgb(name: string, fallback: [number, number, number]): [number, number, number] {
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -41,12 +56,14 @@
 
   function frame() {
     raf = 0;
-    if (renderer) {
+    if (renderer && ed.tabs.length) {
       const stage = cssVarRgb('--ui-bg', [22, 21, 26]);
       const darker: [number, number, number] = [Math.round(stage[0] * 0.8), Math.round(stage[1] * 0.8), Math.round(stage[2] * 0.8)];
-      renderer.render(ed.doc, ed.view, dpr, ed.background, darker);
+      renderer.render(ed.doc, ed.view, dpr, ed.background, darker, { tile: ed.tileMode, gray: ed.grayView, flipX: ed.flipView });
     }
     drawOverlay();
+    drawRulers();
+    ed.afterFrame();
   }
   const schedule = () => {
     if (!raf) raf = requestAnimationFrame(frame);
@@ -63,6 +80,7 @@
       (g, r) => renderer?.markDirty(g, r),
       () => renderer?.reset()
     );
+    ed.readComposite = () => (renderer && ed.tabs.length ? renderer.readComposite(ed.doc) : null);
     const ro = new ResizeObserver(() => {
       dpr = window.devicePixelRatio || 1;
       const w = host.clientWidth, h = host.clientHeight;
@@ -72,45 +90,82 @@
       }
       const first = ed.stageSize.w === 800 && ed.stageSize.h === 600;
       ed.stageSize = { w, h };
-      if (first) ed.fit();
+      if (first && ed.tabs.length) ed.fit();
       schedule();
     });
     ro.observe(host);
-    // Svelte attaches wheel listeners as passive; zooming needs preventDefault.
-    host.addEventListener('wheel', onWheel, { passive: false });
+    host.addEventListener('wheel', onWheel, { passive: false }); // Svelte's wheel listeners are passive
+    const ants = window.setInterval(() => {
+      if (ed.tabs.length && (ed.doc.selection || selPreview())) {
+        antsPhase = (antsPhase + 1) % 8;
+        schedule();
+      }
+    }, 120);
     return () => {
       ro.disconnect();
       host.removeEventListener('wheel', onWheel);
+      clearInterval(ants);
     };
   });
 
   $effect(() => {
-    // redraw the overlay when anything it shows changes
+    // redraw when anything shown changes
     void ed.overlayRev;
     void ed.hover;
     void ed.mirror;
     void ed.showPixelGrid;
+    void ed.showGrid;
+    void ed.showRulers;
+    void ed.showGuides;
+    void ed.mouseGuide;
+    void ed.tileMode;
+    void ed.grayView;
+    void ed.flipView;
     void ed.brushAdjust;
     void ed.leftBrush;
     void ed.rightBrush;
     void ed.leftColor;
     void ed.leftTool;
-    void ed.background;
+    void ed.selRev;
+    void ed.active;
+    void settings.v;
     schedule();
   });
 
   // ---------- overlay ----------
+  const outlineCache = new WeakMap<Selection, [number, number, number, number][]>();
+  function outlineOf(s: Selection) {
+    let o = outlineCache.get(s);
+    if (!o) {
+      o = s.outline();
+      outlineCache.set(s, o);
+    }
+    return o;
+  }
+
+  function accent(): string {
+    return getComputedStyle(document.documentElement).getPropertyValue('--ui-accent').trim() || '#ff5c39';
+  }
+
+  /** Screen rectangle of a document rectangle (handles the flipped view). */
+  function rectOf(x: number, y: number, w: number, h: number): [number, number, number, number] {
+    const a = ed.docX(x), b = ed.docX(x + w);
+    return [Math.min(a, b), ed.docY(y), Math.abs(b - a), h * ed.view.zoom];
+  }
+
   function drawOverlay() {
     const ctx = overlay?.getContext('2d');
     if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const vw = overlay.width / dpr, vh = overlay.height / dpr;
+    ctx.clearRect(0, 0, vw, vh);
+    if (!ed.tabs.length) return;
     const { zoom: z, panX, panY } = ed.view;
     const W = ed.doc.width, H = ed.doc.height;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, overlay.width / dpr, overlay.height / dpr);
-    const vw = overlay.width / dpr, vh = overlay.height / dpr;
+    const s = settings.v;
 
     // pixel grid (only the visible part)
-    if (ed.showPixelGrid && z >= ed.pixelGridMinZoom) {
+    if (ed.showPixelGrid && z >= s.pixelGridMinZoom) {
       const x0 = Math.max(0, Math.floor(-panX / z)), x1 = Math.min(W, Math.ceil((vw - panX) / z));
       const y0 = Math.max(0, Math.floor(-panY / z)), y1 = Math.min(H, Math.ceil((vh - panY) / z));
       ctx.beginPath();
@@ -124,21 +179,100 @@
         ctx.moveTo(Math.max(panX, 0), Y);
         ctx.lineTo(Math.min(panX + W * z, vw), Y);
       }
-      ctx.strokeStyle = 'rgba(40, 38, 48, 0.22)';
+      ctx.strokeStyle = s.pixelGridColor;
       ctx.lineWidth = 1;
       ctx.stroke();
+    }
+    // grid (Ctrl+')
+    if (ed.showGrid && s.gridW > 0 && s.gridH > 0) {
+      ctx.beginPath();
+      for (let x = s.gridW; x < W; x += s.gridW) {
+        const X = Math.round(ed.docX(x)) + 0.5;
+        ctx.moveTo(X, panY);
+        ctx.lineTo(X, panY + H * z);
+      }
+      for (let y = s.gridH; y < H; y += s.gridH) {
+        const Y = Math.round(panY + y * z) + 0.5;
+        ctx.moveTo(panX, Y);
+        ctx.lineTo(panX + W * z, Y);
+      }
+      ctx.strokeStyle = s.gridColor;
+      ctx.globalAlpha = 0.75;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
     // canvas border
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.strokeRect(Math.round(panX) - 0.5, Math.round(panY) - 0.5, Math.round(W * z) + 1, Math.round(H * z) + 1);
 
+    // guides
+    if (ed.showGuides) {
+      for (const g of ed.doc.guides) {
+        ctx.strokeStyle = g.id === nearGuide ? '#ffffff' : '#36c0ff';
+        ctx.beginPath();
+        if (g.axis === 'x') {
+          const X = Math.round(ed.docX(g.pos)) + 0.5;
+          ctx.moveTo(X, 0);
+          ctx.lineTo(X, vh);
+        } else {
+          const Y = Math.round(ed.docY(g.pos)) + 0.5;
+          ctx.moveTo(0, Y);
+          ctx.lineTo(vw, Y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // selection: marching ants
+    const sel = ed.doc.selection;
+    if (sel) {
+      const segs = outlineOf(sel);
+      ctx.save();
+      ctx.lineWidth = 1;
+      const path = new Path2D();
+      for (const [ax, ay, bx, by] of segs) {
+        path.moveTo(Math.round(ed.docX(ax)) + 0.5, Math.round(ed.docY(ay)) + 0.5);
+        path.lineTo(Math.round(ed.docX(bx)) + 0.5, Math.round(ed.docY(by)) + 0.5);
+      }
+      ctx.strokeStyle = '#000';
+      ctx.stroke(path);
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -antsPhase;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke(path);
+      ctx.restore();
+    }
+    // selection being drawn
+    const pv = selPreview();
+    if (pv) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -antsPhase;
+      ctx.strokeStyle = accent();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (pv.kind === 'poly') {
+        pv.pts.forEach((p, i) => {
+          const X = ed.docX(p.x + 0.5), Y = ed.docY(p.y + 0.5);
+          if (i) ctx.lineTo(X, Y);
+          else ctx.moveTo(X, Y);
+        });
+        if (!pv.open) ctx.closePath();
+      } else {
+        const [x, y, w, h] = rectOf(pv.box.x0, pv.box.y0, pv.box.x1 - pv.box.x0 + 1, pv.box.y1 - pv.box.y0 + 1);
+        if (pv.kind === 'rect') ctx.rect(x, y, w, h);
+        else ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // mirror axes
     const m = ed.mirror;
     if (anyMirror(m) && m.showAxes) {
-      const ax = panX + (m.ax2 / 2) * z, ay = panY + (m.ay2 / 2) * z;
-      const accent = getComputedStyle(document.documentElement).getPropertyValue('--ui-accent').trim() || '#ff5c39';
+      const ax = ed.docX(m.ax2 / 2), ay = panY + (m.ay2 / 2) * z;
       ctx.save();
-      ctx.strokeStyle = accent;
+      ctx.strokeStyle = accent();
       ctx.setLineDash([6, 4]);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -151,17 +285,18 @@
         ctx.lineTo(panX + W * z, ay);
       }
       const L = Math.max(W, H) * z;
+      const flip = ed.flipView ? -1 : 1;
       if (m.diagDown) {
-        ctx.moveTo(ax - L, ay - L);
-        ctx.lineTo(ax + L, ay + L);
+        ctx.moveTo(ax - L * flip, ay - L);
+        ctx.lineTo(ax + L * flip, ay + L);
       }
       if (m.diagUp) {
-        ctx.moveTo(ax - L, ay + L);
-        ctx.lineTo(ax + L, ay - L);
+        ctx.moveTo(ax - L * flip, ay + L);
+        ctx.lineTo(ax + L * flip, ay - L);
       }
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = accent;
+      ctx.fillStyle = accent();
       ctx.fillRect(ax - 5, ay - 5, 10, 10);
       ctx.strokeStyle = '#000';
       ctx.strokeRect(ax - 5.5, ay - 5.5, 11, 11);
@@ -170,27 +305,42 @@
 
     // brush preview at the cursor (and its mirror images)
     const hv = ed.hover;
-    const tool = altDown && toolDef(ed.leftTool).drawing ? 'eyedropper' : ed.leftTool;
-    if (hv && !sessionKind?.match(/pan|axis/) && !spaceDown && (tool === 'brush' || tool === 'eraser' || tool === 'shape')) {
+    const tool = effectiveTool('left');
+    if (hv && !sessionKind?.match(/pan|axis|guide/) && !spaceDown && (tool === 'brush' || tool === 'eraser' || tool === 'shape')) {
       const brush = tool === 'shape' ? { ...ed.leftBrush, hardness: 1 } : ed.leftBrush;
       const fp = footprint(brush);
       const centres = anyMirror(m) ? mirrorPixels(m, hv.x, hv.y) : [[hv.x, hv.y] as [number, number]];
       ctx.save();
       ctx.fillStyle = tool === 'eraser' ? 'rgba(255,255,255,0.35)' : cssColor([ed.leftColor[0], ed.leftColor[1], ed.leftColor[2], Math.min(200, ed.leftColor[3])]);
-      for (const [cx, cy] of centres) {
-        for (const p of fp) ctx.fillRect(panX + (cx + p.dx) * z, panY + (cy + p.dy) * z, z, z);
-      }
-      // outline of the main footprint box
+      for (const [cx, cy] of centres) for (const p of fp) ctx.fillRect(...rectOf(cx + p.dx, cy + p.dy, 1, 1));
       const off = Math.floor((brush.size - 1) / 2);
-      const bx = panX + (hv.x - off) * z, by = panY + (hv.y - off) * z, bs = brush.size * z;
+      const [bx, by, bw, bh] = rectOf(hv.x - off, hv.y - off, brush.size, brush.size);
       ctx.strokeStyle = '#000';
-      ctx.strokeRect(Math.round(bx) - 0.5, Math.round(by) - 0.5, Math.round(bs) + 1, Math.round(bs) + 1);
+      ctx.strokeRect(Math.round(bx) - 0.5, Math.round(by) - 0.5, Math.round(bw) + 1, Math.round(bh) + 1);
       ctx.strokeStyle = '#fff';
-      ctx.strokeRect(Math.round(bx) + 0.5, Math.round(by) + 0.5, Math.round(bs) - 1, Math.round(bs) - 1);
+      ctx.strokeRect(Math.round(bx) + 0.5, Math.round(by) + 0.5, Math.round(bw) - 1, Math.round(bh) - 1);
       ctx.restore();
-    } else if (hv && tool === 'eyedropper' && !spaceDown) {
+    } else if (hv && (tool === 'eyedropper' || tool === 'bucket' || tool === 'wand') && !spaceDown) {
+      const [x, y, w, h] = rectOf(hv.x, hv.y, 1, 1);
+      ctx.strokeStyle = '#000';
+      ctx.strokeRect(Math.round(x) - 0.5, Math.round(y) - 0.5, Math.max(1, w) + 1, Math.max(1, h) + 1);
       ctx.strokeStyle = '#fff';
-      ctx.strokeRect(Math.round(panX + hv.x * z) + 0.5, Math.round(panY + hv.y * z) + 0.5, Math.max(1, z - 1), Math.max(1, z - 1));
+      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
+    }
+
+    // mouse guide: lines through the pointer
+    if (ed.mouseGuide && hv) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      const X = Math.round(ed.docX(hv.x + 0.5)) + 0.5, Y = Math.round(ed.docY(hv.y + 0.5)) + 0.5;
+      ctx.moveTo(X, 0);
+      ctx.lineTo(X, vh);
+      ctx.moveTo(0, Y);
+      ctx.lineTo(vw, Y);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Alt + right drag readout
@@ -215,49 +365,156 @@
     }
   }
 
+  // ---------- rulers ----------
+  function drawRulers() {
+    if (!ed.showRulers || !ed.tabs.length) return;
+    for (const [c, axis] of [
+      [rulerX, 'x'],
+      [rulerY, 'y']
+    ] as const) {
+      if (!c) continue;
+      const w = c.clientWidth, h = c.clientHeight;
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      const ctx = c.getContext('2d')!;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const style = getComputedStyle(document.documentElement);
+      ctx.fillStyle = style.getPropertyValue('--ui-panel').trim();
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = ctx.strokeStyle = style.getPropertyValue('--ui-text-dim').trim();
+      ctx.font = '9px sans-serif';
+      const z = ed.view.zoom;
+      const steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
+      const major = steps.find((s) => s * z >= 48) ?? 1024;
+      const minor = steps.find((s) => s * z >= 6) ?? major;
+      const len = axis === 'x' ? w : h;
+      const a = axis === 'x' ? ed.toDoc(0, 0).fx : -ed.view.panY / z;
+      const b = axis === 'x' ? ed.toDoc(len, 0).fx : (len - ed.view.panY) / z;
+      const lo = Math.floor(Math.min(a, b) / minor) * minor, hi = Math.max(a, b);
+      ctx.beginPath();
+      for (let d = lo; d <= hi; d += minor) {
+        const p = Math.round(axis === 'x' ? ed.docX(d) : ed.docY(d)) + 0.5;
+        const isMajor = d % major === 0;
+        const tick = isMajor ? RULER : RULER / 3;
+        if (axis === 'x') {
+          ctx.moveTo(p, RULER);
+          ctx.lineTo(p, RULER - tick);
+          if (isMajor) ctx.fillText(String(d), p + 2, 9);
+        } else {
+          ctx.moveTo(RULER, p);
+          ctx.lineTo(RULER - tick, p);
+          if (isMajor) {
+            ctx.save();
+            ctx.translate(9, p + 2);
+            ctx.rotate(Math.PI / 2);
+            ctx.fillText(String(d), 0, 0);
+            ctx.restore();
+          }
+        }
+      }
+      ctx.stroke();
+      // pointer position
+      const hv = ed.hover;
+      if (hv) {
+        ctx.fillStyle = accent();
+        if (axis === 'x') ctx.fillRect(Math.min(ed.docX(hv.x), ed.docX(hv.x + 1)), RULER - 4, Math.max(2, z), 4);
+        else ctx.fillRect(RULER - 4, ed.docY(hv.y), 4, Math.max(2, z));
+      }
+    }
+  }
+
+  /** Dragging out of a ruler makes a guide; dropping it back on the ruler removes it. */
+  function rulerDown(e: PointerEvent, axis: 'x' | 'y') {
+    if (e.button !== 0 || !ed.tabs.length) return;
+    e.preventDefault();
+    ed.showGuides = true;
+    ed.addGuide(axis, 0);
+    const g = ed.doc.guides[ed.doc.guides.length - 1];
+    dragGuide(g.id, axis, e);
+  }
+
+  function dragGuide(id: string, axis: 'x' | 'y', e: PointerEvent) {
+    sessionKind = 'guide';
+    const move = (ev: PointerEvent) => {
+      const r = host.getBoundingClientRect();
+      const d = ed.toDoc(ev.clientX - r.left, ev.clientY - r.top);
+      const pos = Math.round(axis === 'x' ? d.fx : d.fy);
+      ed.moveGuide(id, Math.max(0, Math.min(axis === 'x' ? ed.doc.width : ed.doc.height, pos)));
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      sessionKind = null;
+      const r = host.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientY < r.top || ev.clientX > r.right || ev.clientY > r.bottom) ed.moveGuide(id, null);
+    };
+    move(e);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
   // ---------- input ----------
-  function local(e: PointerEvent | WheelEvent) {
+  function local(e: PointerEvent | WheelEvent | MouseEvent) {
     const r = host.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
   const mods = (e: PointerEvent | WheelEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey });
 
+  /** Tool a button would use right now (Alt turns the left drawing tools into the eyedropper). */
+  function effectiveTool(side: Side): ToolId {
+    const tool = ed.toolFor(side);
+    if (side === 'left' && altDown && toolDef(tool).drawing) return 'eyedropper';
+    return tool;
+  }
+
   function nearAxisHandle(s: { x: number; y: number }): boolean {
     const m = ed.mirror;
     if (!anyMirror(m) || !m.showAxes) return false;
-    const ax = ed.view.panX + (m.ax2 / 2) * ed.view.zoom, ay = ed.view.panY + (m.ay2 / 2) * ed.view.zoom;
+    const ax = ed.docX(m.ax2 / 2), ay = ed.view.panY + (m.ay2 / 2) * ed.view.zoom;
     return Math.abs(s.x - ax) <= 8 && Math.abs(s.y - ay) <= 8;
   }
 
+  function guideAt(s: { x: number; y: number }): string | null {
+    if (!ed.showGuides) return null;
+    for (const g of ed.doc.guides) {
+      const d = g.axis === 'x' ? Math.abs(ed.docX(g.pos) - s.x) : Math.abs(ed.docY(g.pos) - s.y);
+      if (d <= 3) return g.id;
+    }
+    return null;
+  }
+
   function onDown(e: PointerEvent) {
-    if (session || e.button > 2) return;
+    if (session || e.button > 2 || !ed.tabs.length) return;
     host.focus();
     const s = local(e);
     const d = ed.toDoc(s.x, s.y);
     const p = { x: d.x, y: d.y };
     const md = mods(e);
-    host.setPointerCapture(e.pointerId);
 
-    if (e.button === 1 || spaceDown || (e.button === 0 ? ed.leftTool : ed.rightTool) === 'hand') {
+    if (e.button === 1 || spaceDown || effectiveTool(e.button === 2 ? 'right' : 'left') === 'hand') {
       e.preventDefault();
+      host.setPointerCapture(e.pointerId);
       session = panSession(ed, s);
       sessionKind = 'pan';
       return;
     }
     if (e.button === 2 && md.alt) {
+      host.setPointerCapture(e.pointerId);
       session = brushAdjustSession(ed, s, md.shift ? 'right' : 'left');
       sessionKind = 'adjust';
       return;
     }
     if (e.button === 0 && nearAxisHandle(s)) {
+      host.setPointerCapture(e.pointerId);
       const start = { ...ed.mirror };
       const s0 = s;
+      const flip = ed.flipView ? -1 : 1;
       session = {
         move(_q, _m, sc) {
           const z = ed.view.zoom;
           ed.mirror = {
             ...ed.mirror,
-            ax2: Math.max(0, Math.min(ed.doc.width * 2, start.ax2 + Math.round(((sc.x - s0.x) / z) * 2))),
+            ax2: Math.max(0, Math.min(ed.doc.width * 2, start.ax2 + Math.round(((sc.x - s0.x) / z) * 2 * flip))),
             ay2: Math.max(0, Math.min(ed.doc.height * 2, start.ay2 + Math.round(((sc.y - s0.y) / z) * 2)))
           };
         },
@@ -267,10 +524,20 @@
       sessionKind = 'axis';
       return;
     }
+    const g = e.button === 0 ? guideAt(s) : null;
+    if (g && (ed.leftTool === 'move' || md.ctrl)) {
+      const guide = ed.doc.guides.find((x) => x.id === g)!;
+      dragGuide(g, guide.axis, e);
+      return;
+    }
 
     const side: Side = e.button === 2 ? 'right' : 'left';
-    let tool = ed.toolFor(side);
-    if (side === 'left' && md.alt && toolDef(tool).drawing) tool = 'eyedropper';
+    const tool = effectiveTool(side);
+    if (tool === 'lasso' && ed.opts(side).lassoMode === 'polygon') {
+      poly.click(p, side, md, ed.view.zoom);
+      return;
+    }
+    host.setPointerCapture(e.pointerId);
     let next: Session | null = null;
     switch (tool) {
       case 'brush':
@@ -284,7 +551,20 @@
         next = shapeSession(ed, side, p);
         break;
       case 'eyedropper':
-        next = eyedropperSession(ed, side, p);
+        // Alt+left click picks into the left colour from what is visible
+        next = eyedropperSession(ed, side, p, altDown && ed.toolFor(side) !== 'eyedropper' ? 'composite' : undefined);
+        break;
+      case 'select':
+        next = selectSession(ed, side, p, md);
+        break;
+      case 'lasso':
+        next = lassoSession(ed, side, p, md);
+        break;
+      case 'wand':
+        wandClick(ed, side, p, md);
+        break;
+      case 'move':
+        next = moveSession(ed, p);
         break;
       default:
         ed.toast('tools.notReady', { name: t(`tools.${tool}`) });
@@ -294,14 +574,23 @@
   }
 
   function onMove(e: PointerEvent) {
+    if (!ed.tabs.length) return;
     const s = local(e);
     const d = ed.toDoc(s.x, s.y);
     const inside = d.x >= 0 && d.y >= 0 && d.x < ed.doc.width && d.y < ed.doc.height;
     const prev = ed.hover;
     if (!prev || prev.x !== d.x || prev.y !== d.y || !inside) ed.hover = inside || session ? { x: d.x, y: d.y } : null;
-    if (!session) return;
-    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
-    for (const ev of events.length ? events : [e]) {
+    if (poly.active) poly.hover({ x: d.x, y: d.y });
+    if (!session) {
+      const g = guideAt(s);
+      if (g !== nearGuide) {
+        nearGuide = g;
+        schedule();
+      }
+      return;
+    }
+    const all = session.allPoints && typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+    for (const ev of all.length ? all : [e]) {
       const sc = local(ev);
       const dd = ed.toDoc(sc.x, sc.y);
       session.move({ x: dd.x, y: dd.y }, mods(ev), sc);
@@ -326,51 +615,145 @@
 
   function onWheel(e: WheelEvent) {
     e.preventDefault();
+    if (!ed.tabs.length) return;
     if (session?.wheel?.(e.deltaY)) return;
     const s = local(e);
-    ed.zoomStep(e.deltaY < 0 ? 1 : -1, s.x, s.y);
+    const zoomWheel = settings.v.wheel === 'zoom' ? !e.ctrlKey : e.ctrlKey;
+    if (zoomWheel) ed.zoomStep(e.deltaY < 0 ? 1 : -1, s.x, s.y);
+    else if (e.shiftKey) ed.pan(-e.deltaY, 0);
+    else ed.pan(-e.deltaX, -e.deltaY);
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (!poly.active) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      poly.cancel();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      poly.close();
+    }
   }
 
   const cursor = $derived.by(() => {
+    void ed.overlayRev;
+    if (!ed.tabs.length) return 'default';
     if (sessionKind === 'pan') return 'grabbing';
-    if (spaceDown || ed.leftTool === 'hand') return 'grab';
+    if (sessionKind === 'guide' || nearGuide) return 'move';
+    if (spaceDown) return 'grab';
     if (sessionKind === 'axis') return 'move';
-    return 'crosshair';
+    const tool = effectiveTool('left');
+    const o = ed.opts('left');
+    const badge = shiftDown && ctrlDown ? 'intersect' : shiftDown ? 'add' : ctrlDown ? 'subtract' : o.selMode === 'replace' ? '' : o.selMode;
+    switch (tool) {
+      case 'hand':
+        return 'grab';
+      case 'eyedropper':
+        return toolCursor('eyedropper');
+      case 'bucket':
+        return toolCursor('bucket', ctrlDown ? ['add'] : []);
+      case 'wand':
+        return toolCursor('wand', badge ? [badge] : []);
+      case 'select':
+        return toolCursor('cross', [o.selectShape, ...(badge ? [badge] : [])]);
+      case 'lasso':
+        return toolCursor('lasso', badge ? [badge] : []);
+      case 'move':
+        return toolCursor('move', [], 'move');
+      case 'text':
+        return 'text';
+      default:
+        return toolCursor('cross');
+    }
   });
 </script>
 
-<div
-  class="stage"
-  bind:this={host}
-  tabindex="-1"
-  role="application"
-  aria-label={t('canvas.label')}
-  style:cursor
-  onpointerdown={onDown}
-  onpointermove={onMove}
-  onpointerup={onUp}
-  onpointercancel={onCancel}
-  onpointerleave={() => {
-    if (!session) ed.hover = null;
-  }}
-  oncontextmenu={(e) => e.preventDefault()}>
-  <canvas bind:this={glCanvas}></canvas>
-  <canvas bind:this={overlay} class="overlay"></canvas>
-  {#if glError}
-    <div class="glerr">{t('canvas.webglError', { message: glError })}</div>
+<svelte:window onkeydown={onKey} />
+
+<div class="wrap" class:rulers={ed.showRulers}>
+  {#if ed.showRulers}
+    <div class="corner"></div>
+    <canvas class="ruler x" bind:this={rulerX} onpointerdown={(e) => rulerDown(e, 'y')} title={t('canvas.rulerTip')}></canvas>
+    <canvas class="ruler y" bind:this={rulerY} onpointerdown={(e) => rulerDown(e, 'x')} title={t('canvas.rulerTip')}></canvas>
   {/if}
+  <div
+    class="stage"
+    bind:this={host}
+    tabindex="-1"
+    role="application"
+    aria-label={t('canvas.label')}
+    style:cursor
+    onpointerdown={onDown}
+    onpointermove={onMove}
+    onpointerup={onUp}
+    onpointercancel={onCancel}
+    ondblclick={() => {
+      if (poly.active) poly.close();
+    }}
+    onpointerleave={() => {
+      if (!session) ed.hover = null;
+    }}
+    oncontextmenu={(e) => e.preventDefault()}>
+    <canvas bind:this={glCanvas}></canvas>
+    <canvas bind:this={overlay} class="overlay"></canvas>
+    {#if glError}
+      <div class="glerr">{t('canvas.webglError', { message: glError })}</div>
+    {/if}
+  </div>
 </div>
 
 <style>
-  .stage {
+  .wrap {
     position: relative;
     width: 100%;
     height: 100%;
+  }
+  .stage {
+    position: absolute;
+    inset: 0;
     overflow: hidden;
     outline: none;
     touch-action: none;
   }
-  canvas {
+  .rulers .stage {
+    left: 18px;
+    top: 18px;
+  }
+  .ruler,
+  .corner {
+    position: absolute;
+    background: var(--ui-panel);
+    z-index: 2;
+  }
+  .corner {
+    left: 0;
+    top: 0;
+    width: 18px;
+    height: 18px;
+    border-right: 1px solid var(--ui-border);
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .ruler.x {
+    left: 18px;
+    right: 0;
+    top: 0;
+    height: 18px;
+    width: calc(100% - 18px);
+    border-bottom: 1px solid var(--ui-border);
+    cursor: row-resize;
+  }
+  .ruler.y {
+    left: 0;
+    top: 18px;
+    bottom: 0;
+    width: 18px;
+    height: calc(100% - 18px);
+    border-right: 1px solid var(--ui-border);
+    cursor: col-resize;
+  }
+  .stage canvas {
     position: absolute;
     inset: 0;
     width: 100%;

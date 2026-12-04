@@ -49,7 +49,6 @@ pub fn read_bootstrap(file: &Path) -> Bootstrap {
 }
 
 /// Used when the user moves the data folder (settings, M9).
-#[allow(dead_code)]
 pub fn write_bootstrap(file: &Path, b: &Bootstrap) -> Result<(), String> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -126,5 +125,56 @@ mod tests {
         write_atomic(&f, b"two").unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "two");
         assert!(!tmp.path().join("a.json.tmp").exists());
+    }
+}
+
+/// Copies the data folder to `target`. The database is copied with VACUUM INTO, which is safe
+/// while the connection is open; every other file is copied as-is.
+pub fn copy_data_dir(from: &Path, target: &Path, conn: &rusqlite::Connection) -> Result<(), String> {
+    if target == from {
+        return Ok(());
+    }
+    fs::create_dir_all(target).map_err(|e| e.to_string())?;
+    let db_target = target.join("library.db");
+    if db_target.exists() {
+        return Err("target already has a library.db".into());
+    }
+    conn.execute("VACUUM INTO ?1", [db_target.display().to_string()]).map_err(|e| e.to_string())?;
+    fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+        for entry in fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+            let p = entry.path();
+            let name = entry.file_name();
+            if name == "library.db" || name.to_string_lossy().starts_with("library.db-") {
+                continue;
+            }
+            let to = dst.join(&name);
+            if p.is_dir() {
+                fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+                copy_tree(&p, &to)?;
+            } else {
+                fs::copy(&p, &to).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+    copy_tree(from, target)
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+
+    #[test]
+    fn copies_db_and_files() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let paths = prepare(&a.path().join("none.json"), a.path()).unwrap();
+        fs::write(paths.icons.join("tool-brush.svg"), "<svg/>").unwrap();
+        let conn = crate::db::open(&paths.db).unwrap();
+        let dst = b.path().join("새 폴더");
+        copy_data_dir(a.path(), &dst, &conn).unwrap();
+        assert!(dst.join("library.db").exists());
+        assert!(dst.join("icons").join("tool-brush.svg").exists());
+        assert!(copy_data_dir(a.path(), &dst, &conn).is_err());
     }
 }

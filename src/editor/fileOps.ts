@@ -1,0 +1,329 @@
+// Files (SPEC 4.12): open, save, export, recent files, recovery, close and quit questions, clipboard.
+import { t } from '../i18n';
+import {
+  dirOf,
+  fileName,
+  pickFile,
+  pickSavePath,
+  quitApp,
+  readFile,
+  recentAdd,
+  recentRemove,
+  recoveryDelete,
+  recoveryList,
+  recoveryWrite,
+  setWindowTitle,
+  stripExt,
+  writeFile,
+  type PickedFile,
+  type RecoveryRow
+} from '../lib/ipc';
+import { BbpError, docFromImage, readBbp, thumbnail, writeBbp } from '../io/bbp';
+import { decodeImage, encodePng, pngDataUrl, type Image } from '../io/png';
+import { cropImage, opaqueBounds } from '../model/pixels';
+import { scaleInt } from '../model/resample';
+import { colorsFromImage, parsePalette, rgbaToU32 } from '../io/paletteFiles';
+import { editor as ed, type DocTab, type ExportCfg } from './state.svelte';
+import { settings } from './settings.svelte';
+import { palettes } from './palette.svelte';
+import { ui } from './ui.svelte';
+
+const PROJECT_FILTER = { name: t('files.projectType'), extensions: ['bbp'] };
+const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
+const PALETTE_EXT = ['gpl', 'pal', 'hex'];
+
+const ext = (name: string) => name.toLowerCase().split('.').pop() ?? '';
+
+function failed(e: unknown, key = 'files.readFailed') {
+  console.error(e);
+  ed.toast(e instanceof BbpError ? e.message : key);
+}
+
+// ---------- open ----------
+export async function openDialog(): Promise<void> {
+  const f = await pickFile(t('files.openTitle'), [
+    { name: t('files.openableType'), extensions: ['bbp', ...IMAGE_EXT] },
+    PROJECT_FILTER,
+    { name: t('files.imageType'), extensions: IMAGE_EXT }
+  ]);
+  if (f) await openPicked(f);
+}
+
+export async function openPicked(f: PickedFile): Promise<void> {
+  const already = ed.tabs.findIndex((tab) => tab.path === f.path);
+  if (already >= 0 && ext(f.name) === 'bbp') {
+    ed.switchTab(already);
+    return;
+  }
+  try {
+    const e = ext(f.name);
+    if (e === 'bbp') {
+      const { doc } = readBbp(f.bytes);
+      if (!doc.name) doc.name = stripExt(f.name);
+      const tab = ed.openTab(doc, f.path);
+      tab.savedId = tab.history.topId;
+      await remember(tab);
+    } else if (PALETTE_EXT.includes(e)) {
+      const p = parsePalette(new TextDecoder().decode(f.bytes), f.name);
+      if (!p.colors.length) return ed.toast('palette.noColorsInFile');
+      await palettes.create(p.name, p.colors.map(rgbaToU32));
+      ed.toast('palette.imported', { name: p.name, n: p.colors.length });
+      return;
+    } else {
+      const img = await decodeImage(f.bytes, f.name);
+      const doc = docFromImage(img, stripExt(f.name), t('layers.defaultName', { n: 1 }));
+      const tab = ed.openTab(doc, null);
+      tab.exportCfg = { path: f.path, scale: 1, trim: false };
+      tab.savedId = tab.history.topId;
+      await recentAdd({ path: f.path, name: f.name, width: img.width, height: img.height, mode: 'image', thumb: pngDataUrl(thumbnail(doc, 64)) });
+    }
+    settings.set({ lastFolder: dirOf(f.path) });
+  } catch (e) {
+    failed(e);
+  }
+}
+
+export async function openPath(path: string): Promise<void> {
+  try {
+    const bytes = await readFile(path);
+    await openPicked({ path, name: fileName(path), bytes });
+  } catch (e) {
+    console.error(e);
+    const r = await ui.question(t('files.missingTitle'), t('files.missingMessage', { name: fileName(path) }), [
+      { id: 'remove', label: t('files.removeFromRecent'), kind: 'primary' },
+      { id: 'cancel', label: t('common.cancel') }
+    ]);
+    if (r === 'remove') await recentRemove(path);
+  }
+}
+
+async function remember(tab: DocTab): Promise<void> {
+  if (!tab.path) return;
+  const d = tab.doc;
+  try {
+    await recentAdd({ path: tab.path, name: fileName(tab.path), width: d.width, height: d.height, mode: d.mode, thumb: pngDataUrl(thumbnail(d, 64)) });
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+// ---------- save ----------
+/** Ctrl+S (or Ctrl+Shift+S with `as`). Returns false when the user cancelled or writing failed. */
+export async function save(tab: DocTab = ed.tab, as = false): Promise<boolean> {
+  if (!ed.tabs.includes(tab)) return false;
+  let path = tab.path;
+  if (!path || as || ext(path) !== 'bbp') {
+    path = await pickSavePath(t('files.saveTitle'), `${safeName(tab.doc.name)}.bbp`, [PROJECT_FILTER], settings.v.lastFolder || (tab.path ? dirOf(tab.path) : ''));
+    if (!path) return false;
+    if (ext(path) !== 'bbp') path += '.bbp';
+  }
+  try {
+    const bytes = writeBbp(tab.doc);
+    await writeFile(path, bytes);
+  } catch (e) {
+    failed(e, 'files.writeFailed');
+    return false;
+  }
+  tab.path = path;
+  tab.savedId = tab.history.topId;
+  ed.histRev++;
+  settings.set({ lastFolder: dirOf(path) });
+  await recoveryDelete(tab.doc.id).catch(() => undefined);
+  if (tab.recoveredFrom) await recoveryDelete(tab.recoveredFrom).catch(() => undefined);
+  await remember(tab);
+  ed.toast('files.saved', { name: fileName(path) });
+  return true;
+}
+
+const safeName = (name: string) => (name || t('doc.untitled')).replace(/[\\/:*?"<>|]/g, '_');
+
+// ---------- export ----------
+/** Ctrl+E: repeats the last export of this project; the first time (or with `as`) opens the export dialog. */
+export async function quickExport(as = false): Promise<void> {
+  const tab = ed.tab;
+  if (!as && tab.exportCfg && ext(tab.exportCfg.path) === 'png') {
+    await doExport(tab.exportCfg);
+    return;
+  }
+  ed.dialog = 'export';
+}
+
+export function exportImage(cfg: Pick<ExportCfg, 'scale' | 'trim'>): Image {
+  let img = ed.composite();
+  if (cfg.trim) {
+    const b = opaqueBounds(img);
+    if (b) img = cropImage(img, b);
+  }
+  return scaleInt(img, Math.max(1, Math.min(20, Math.round(cfg.scale))));
+}
+
+export async function doExport(cfg: ExportCfg): Promise<boolean> {
+  try {
+    const bytes = encodePng(exportImage(cfg));
+    await writeFile(cfg.path, bytes);
+  } catch (e) {
+    failed(e, 'files.writeFailed');
+    return false;
+  }
+  ed.tab.exportCfg = { ...cfg };
+  settings.set({ lastExportFolder: dirOf(cfg.path) });
+  ed.toast('files.exported', { name: fileName(cfg.path), scale: cfg.scale });
+  return true;
+}
+
+export async function pickExportPath(current: string): Promise<string | null> {
+  const name = current ? fileName(current) : `${safeName(ed.doc.name)}.png`;
+  const p = await pickSavePath(t('files.exportTitle'), name, [{ name: 'PNG', extensions: ['png'] }], current ? dirOf(current) : settings.v.lastExportFolder || settings.v.lastFolder);
+  if (!p) return null;
+  return ext(p) === 'png' ? p : p + '.png';
+}
+
+// ---------- close and quit ----------
+async function askSave(names: string[], quitting: boolean): Promise<'save' | 'discard' | 'cancel'> {
+  const one = names.length === 1;
+  const r = await ui.question(
+    t(quitting ? 'files.quitTitle' : 'files.closeTitle'),
+    one ? t('files.unsavedOne', { name: names[0] }) : t('files.unsavedMany', { n: names.length, names: names.join(', ') }),
+    [
+      { id: 'save', label: t(quitting ? 'files.saveAndQuit' : 'files.saveAndClose'), kind: 'primary' },
+      { id: 'discard', label: t('files.dontSave'), kind: 'danger' },
+      { id: 'cancel', label: t('common.cancel') }
+    ]
+  );
+  return r as 'save' | 'discard' | 'cancel';
+}
+
+export async function closeTab(i = ed.active): Promise<boolean> {
+  const tab = ed.tabs[i];
+  if (!tab) return true;
+  if (tab.dirty && settings.v.confirmOnExit) {
+    const r = await askSave([tab.doc.name], false);
+    if (r === 'cancel') return false;
+    if (r === 'save' && !(await save(tab))) return false;
+  }
+  await recoveryDelete(tab.doc.id).catch(() => undefined);
+  ed.dropTab(ed.tabs.indexOf(tab));
+  return true;
+}
+
+/** Window close button / File > Quit. Returns true when the app may close. */
+export async function confirmQuit(): Promise<boolean> {
+  const dirty = ed.tabs.filter((tab) => tab.dirty);
+  if (dirty.length && settings.v.confirmOnExit) {
+    const r = await askSave(
+      dirty.map((d) => d.doc.name),
+      true
+    );
+    if (r === 'cancel') return false;
+    if (r === 'save') for (const tab of dirty) if (!(await save(tab))) return false;
+  }
+  for (const tab of ed.tabs) await recoveryDelete(tab.doc.id).catch(() => undefined);
+  await settings.flush();
+  return true;
+}
+
+export async function quit(): Promise<void> {
+  if (await confirmQuit()) await quitApp();
+}
+
+// ---------- recovery ----------
+let autosaveTimer = 0;
+export function startAutosave(): void {
+  clearInterval(autosaveTimer);
+  const minutes = settings.v.autosaveMinutes;
+  if (!minutes || minutes <= 0) return;
+  autosaveTimer = window.setInterval(() => void writeRecovery(), minutes * 60_000);
+}
+
+export async function writeRecovery(): Promise<void> {
+  for (const tab of ed.tabs) {
+    try {
+      if (tab.dirty) await recoveryWrite(tab.doc.id, writeBbp(tab.doc, { path: tab.path }));
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
+export const listRecovery = (): Promise<RecoveryRow[]> => recoveryList().catch(() => []);
+
+export async function openRecovery(row: RecoveryRow): Promise<void> {
+  try {
+    const { doc, extra } = readBbp(await readFile(row.path));
+    const tab = ed.openTab(doc, typeof extra.path === 'string' ? extra.path : null);
+    tab.savedId = -1; // recovered work counts as unsaved
+    tab.recoveredFrom = row.id;
+    ed.histRev++;
+  } catch (e) {
+    failed(e);
+  }
+}
+
+export const discardRecovery = (row: RecoveryRow): Promise<void> => recoveryDelete(row.id).catch(() => undefined);
+
+// ---------- clipboard ----------
+/** Also puts the copied pixels on the system clipboard as PNG (other programs can paste them). */
+export async function copyToSystem(cut = false): Promise<void> {
+  if (!ed.copy(cut) || !ed.clip) return;
+  try {
+    const blob = new Blob([encodePng(ed.clip.img, 1) as BlobPart], { type: 'image/png' });
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  } catch {
+    /* the internal clipboard still works */
+  }
+}
+
+/** Paste from the system clipboard when it holds an image copied elsewhere, otherwise from bbpaint's own. */
+export async function pasteFromSystem(asNewLayer: boolean, file?: File | null): Promise<void> {
+  if (!ed.clipFresh) {
+    try {
+      let blob: Blob | null = file ?? null;
+      if (!blob && navigator.clipboard?.read) {
+        for (const item of await navigator.clipboard.read()) {
+          const type = item.types.find((x) => x.startsWith('image/'));
+          if (type) {
+            blob = await item.getType(type);
+            break;
+          }
+        }
+      }
+      if (blob) {
+        const img = await decodeImage(new Uint8Array(await blob.arrayBuffer()), blob.type === 'image/png' ? 'x.png' : 'x.' + blob.type.split('/')[1]);
+        if (!ed.tabs.length) {
+          ed.openTab(docFromImage(img, t('files.pastedImage'), t('layers.defaultName', { n: 1 })));
+          return;
+        }
+        ed.paste({ img, x: -1, y: -1 }, asNewLayer);
+        return;
+      }
+    } catch {
+      /* no permission or no image: fall back to the internal clipboard */
+    }
+  }
+  ed.paste(ed.clip, asNewLayer);
+}
+
+/** bbpaint's own clipboard is newer than anything copied in other programs until the window loses focus. */
+export function onWindowBlur(): void {
+  ed.clipFresh = false;
+}
+
+// ---------- drop and title ----------
+export async function openDropped(files: PickedFile[]): Promise<void> {
+  for (const f of files) {
+    const e = ext(f.name);
+    if (e === 'bbp' || IMAGE_EXT.includes(e) || PALETTE_EXT.includes(e)) await openPicked(f);
+    else ed.toast('files.unknownType', { name: f.name });
+  }
+}
+
+export function updateTitle(): void {
+  const tab = ed.tabs[ed.active];
+  const title = tab ? `${tab.dirty ? '● ' : ''}${tab.doc.name} - bbpaint` : 'bbpaint';
+  void setWindowTitle(title);
+  (window as unknown as { __bbDirty?: boolean }).__bbDirty = ed.tabs.some((x) => x.dirty);
+}
+
+export function paletteFromImage(img: Image, name: string): void {
+  void palettes.create(name, colorsFromImage(img).map(rgbaToU32));
+}

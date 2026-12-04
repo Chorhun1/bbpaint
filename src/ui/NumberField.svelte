@@ -13,6 +13,7 @@
     step = 1,
     decimals = 0,
     width = 64,
+    labelWidth = 0,
     onchange
   }: {
     value?: number;
@@ -23,6 +24,7 @@
     step?: number;
     decimals?: number;
     width?: number;
+    labelWidth?: number;
     onchange?: (v: number) => void;
   } = $props();
 
@@ -102,6 +104,7 @@
   {#if label}
     <span
       class="label"
+      style:width={labelWidth ? `${labelWidth}px` : undefined}
       role="slider"
       tabindex="-1"
       aria-valuenow={value}
@@ -110,7 +113,7 @@
       onpointerup={onLabelUp}
       onpointercancel={onLabelUp}>{label}</span>
   {/if}
-  <label class="box" style:width="{width}px">
+  <label class="box" style:width={width ? `${width}px` : undefined} class:grow={!width}>
     <input
       type="text"
       inputmode="decimal"
@@ -143,6 +146,9 @@
     color: var(--ui-text-dim);
     cursor: ew-resize;
     white-space: nowrap;
+    flex: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
     line-height: 1;
   }
   .box {
@@ -155,6 +161,10 @@
     border: 1px solid var(--ui-border);
     border-radius: var(--ui-radius);
     cursor: text;
+  }
+  .box.grow {
+    flex: 1;
+    min-width: 40px;
   }
   .box:focus-within {
     border-color: var(--ui-accent);

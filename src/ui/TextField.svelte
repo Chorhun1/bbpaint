@@ -84,13 +84,21 @@
     // For dialogs: call before closing so a half-typed syllable is not lost.
     requestCommit();
   }
+
+  /** Commits what is typed (a syllable being composed included) and resolves once the value is final. */
+  export function settle(): Promise<void> {
+    cancelled = false;
+    requestCommit();
+    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  }
 </script>
 
 <input
   bind:this={input}
   class="tf"
   type="text"
-  style:width="{width}px"
+  style:width={width ? `${width}px` : undefined}
+  class:grow={!width}
   {placeholder}
   aria-label={label || placeholder}
   spellcheck="false"
@@ -111,6 +119,10 @@
     outline: 0;
     line-height: 1;
     user-select: text;
+  }
+  .tf.grow {
+    flex: 1;
+    min-width: 40px;
   }
   .tf:focus {
     border-color: var(--ui-accent);

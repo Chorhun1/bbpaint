@@ -1,34 +1,18 @@
 <script lang="ts">
-  // Options for the left-button tool, plus the shared drawing toggles on the right end.
+  // Shared drawing options (SPEC 4.4-1) on the right end; the selection size and quick actions on
+  // the left. Per-tool options live in the left/right tool panels.
   import { t } from '../i18n';
-  import NumberField from '../ui/NumberField.svelte';
-  import Seg from '../ui/Seg.svelte';
   import Toggle from '../ui/Toggle.svelte';
   import Icon from '../ui/Icon.svelte';
-  import { editor as ed, toolDef, type ShapeFill, type ShapeKind } from './state.svelte';
-  import type { BrushShape } from '../tools/painter';
+  import { editor as ed } from './state.svelte';
   import { anyMirror, centerAxes } from '../tools/mirror';
 
-  const tool = $derived(ed.leftTool);
-  const def = $derived(toolDef(tool));
   let mirrorMenu = $state(false);
-
-  const shapeKinds: { value: ShapeKind; label: string; icon: string }[] = [
-    { value: 'line', label: t('shape.line'), icon: 'tool-shape-line' },
-    { value: 'rect', label: t('shape.rect'), icon: 'tool-shape-rect' },
-    { value: 'ellipse', label: t('shape.ellipse'), icon: 'tool-shape-ellipse' },
-    { value: 'polygon', label: t('shape.polygon'), icon: 'tool-shape-polygon' },
-    { value: 'star', label: t('shape.star'), icon: 'tool-shape-star' }
-  ];
-  const fills: { value: ShapeFill; label: string }[] = [
-    { value: 'outline', label: t('shape.outline') },
-    { value: 'fill', label: t('shape.fill') },
-    { value: 'both', label: t('shape.both') }
-  ];
-  const brushShapes: { value: BrushShape; label: string }[] = [
-    { value: 'square', label: t('brush.square') },
-    { value: 'circle', label: t('brush.circle') }
-  ];
+  const sel = $derived.by(() => {
+    void ed.selRev;
+    void ed.overlayRev;
+    return ed.tabs.length ? ed.doc.selection?.bounds ?? null : null;
+  });
 
   function toggleMirror(key: 'vertical' | 'horizontal' | 'diagDown' | 'diagUp') {
     ed.mirror = { ...ed.mirror, [key]: !ed.mirror[key] };
@@ -48,48 +32,25 @@
     };
     mirrorMenu = false;
   }
+  function axesToSelection() {
+    const b = ed.doc.selection?.bounds;
+    if (!b) return;
+    ed.mirror = { ...ed.mirror, ax2: b.x * 2 + b.w, ay2: b.y * 2 + b.h };
+    mirrorMenu = false;
+  }
 </script>
 
 <svelte:window onpointerdown={(e) => { if (!(e.target as HTMLElement).closest?.('.mirror-menu-wrap')) mirrorMenu = false; }} />
 
 <div class="opts">
-  <span class="name">{t(`tools.${tool}`)}</span>
 
-  {#if !def.ready}
-    <span class="hint">{t('tools.notReadyHint')}</span>
-  {:else if tool === 'brush' || tool === 'eraser'}
-    <Seg label={t('brush.preset')} options={brushShapes} value={ed.leftBrush.shape} onchange={(v) => ed.setBrush('left', { shape: v })} />
-    <NumberField label={t('brush.size')} unit={t('units.px')} min={1} max={64} width={58} value={ed.leftBrush.size} onchange={(v) => ed.setBrush('left', { size: v })} />
-    <NumberField label={t('brush.hardness')} unit={t('units.percent')} min={0} max={100} width={62} value={Math.round(ed.leftBrush.hardness * 100)} onchange={(v) => ed.setBrush('left', { hardness: v / 100 })} />
-    <span class="hint">{t('brush.hint')}</span>
-  {:else if tool === 'bucket'}
-    <NumberField label={t('bucket.tolerance')} min={0} max={255} width={56} bind:value={ed.fillTolerance} />
-    <span class="hint">{t('bucket.hint')}</span>
-  {:else if tool === 'shape'}
-    <Seg label={t('shape.kind')} options={shapeKinds} value={ed.shapeKind} onchange={(v) => (ed.shapeKind = v)} />
-    {#if ed.shapeKind !== 'line'}
-      <Seg label={t('shape.fillMode')} options={fills} value={ed.shapeFill} onchange={(v) => (ed.shapeFill = v)} />
-    {/if}
-    {#if ed.shapeKind === 'polygon'}
-      <NumberField label={t('shape.sides')} min={3} max={12} width={48} bind:value={ed.polygonSides} />
-    {:else if ed.shapeKind === 'star'}
-      <NumberField label={t('shape.points')} min={4} max={12} width={48} bind:value={ed.starPoints} />
-      <NumberField label={t('shape.inner')} unit={t('units.percent')} min={10} max={90} width={58} bind:value={ed.starInner} />
-    {/if}
-    <NumberField label={t('shape.thickness')} unit={t('units.px')} min={1} max={64} width={58} value={ed.leftBrush.size} onchange={(v) => ed.setBrush('left', { size: v })} />
-    <span class="hint">{t('shape.hint')}</span>
-  {:else if tool === 'eyedropper'}
-    <Seg
-      label={t('eyedropper.source')}
-      options={[
-        { value: 'composite', label: t('eyedropper.composite') },
-        { value: 'layer', label: t('eyedropper.layer') }
-      ]}
-      value={ed.eyedropperSource}
-      onchange={(v) => (ed.eyedropperSource = v as 'composite' | 'layer')} />
-    <span class="hint">{t('eyedropper.hint')}</span>
-  {:else if tool === 'hand'}
-    <span class="hint">{t('hand.hint')}</span>
+  {#if sel}
+    <span class="selinfo">{t('select.info', { w: sel.w, h: sel.h, x: sel.x, y: sel.y })}</span>
+    <button class="txtbtn" onclick={() => ed.deselect()}>{t('menu.deselect')}</button>
+    <button class="txtbtn" onclick={() => ed.invertSelection()}>{t('menu.invert')}</button>
+    <button class="txtbtn" onclick={() => ed.cropToSelection()}>{t('menu.crop')}</button>
+  {:else}
+    <span class="hint">{t('shared.barHint')}</span>
   {/if}
 
   <span class="spacer"></span>
@@ -107,7 +68,7 @@
         <div class="menu" role="menu">
           <button role="menuitem" onclick={axesToCanvas}>{t('shared.axesToCanvas')}</button>
           <button role="menuitem" onclick={axesToView}>{t('shared.axesToView')}</button>
-          <button role="menuitem" class="dis" disabled>{t('shared.axesToSelection')}</button>
+          <button role="menuitem" class:dis={!sel} disabled={!sel} onclick={axesToSelection}>{t('shared.axesToSelection')}</button>
           <button
             role="menuitemcheckbox"
             aria-checked={ed.mirror.showAxes}
@@ -138,9 +99,21 @@
     overflow: visible;
     min-width: 0;
   }
-  .name {
-    font-weight: 600;
+  .selinfo {
+    font-variant-numeric: tabular-nums;
     flex: none;
+  }
+  .txtbtn {
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    background: var(--ui-input-bg);
+    cursor: pointer;
+    flex: none;
+  }
+  .txtbtn:hover {
+    border-color: var(--ui-text-dim);
   }
   .hint {
     color: var(--ui-text-dim);

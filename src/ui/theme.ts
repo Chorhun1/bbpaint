@@ -68,3 +68,18 @@ export function applyTheme(theme: Theme, target: HTMLElement = document.document
 export function findTheme(id: string | undefined): Theme {
   return BUILTIN_THEMES.find((t) => t.id === id) ?? BUILTIN_THEMES[0];
 }
+
+/** Colours actually shown: a built-in theme, or the user's own colours over the dark theme. */
+export function effectiveTheme(id: string, custom: Partial<Record<ColorToken, string>>): Theme {
+  if (id === 'custom') return { id: 'custom', builtin: false, colors: { ...BUILTIN_THEMES[0].colors, ...custom } };
+  return findTheme(id);
+}
+
+/** Screen scale and font (SPEC 4.14). */
+export function applyScale(scale: number, font: string, fontSize: number, target: HTMLElement = document.documentElement): void {
+  const s = Math.max(0.75, Math.min(2, scale || 1));
+  target.style.setProperty('--ui-scale', String(s));
+  target.style.setProperty('--ui-font-size', `${(fontSize || 12.5) * s}px`);
+  if (font.trim()) target.style.setProperty('--ui-font', `'${font.replace(/'/g, '')}', 'Pretendard', 'Malgun Gothic', system-ui, sans-serif`);
+  else target.style.removeProperty('--ui-font');
+}

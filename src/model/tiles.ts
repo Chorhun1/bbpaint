@@ -44,7 +44,7 @@ export class TileGrid {
   }
 
   /** Writes the pixel into `out` (transparent when outside or unset). */
-  read(x: number, y: number, out: RGBA | Uint8ClampedArray = [0, 0, 0, 0]): RGBA | Uint8ClampedArray {
+  read<T extends number[] | Uint8ClampedArray = RGBA>(x: number, y: number, out: T = [0, 0, 0, 0] as unknown as T): T {
     if (!this.inBounds(x, y)) {
       out[0] = out[1] = out[2] = out[3] = 0;
       return out;

@@ -1,0 +1,465 @@
+<script lang="ts">
+  // Layers (SPEC 4.7), laid out like Pixelorama's timeline: a tool row on top, one row per layer
+  // (eye, lock, colour label, thumbnail, name, opacity). Groups nest and fold. Rows can be
+  // multi-selected (Ctrl / Shift) and dragged above, below or into groups.
+  import { t } from '../../i18n';
+  import { editor as ed, LABEL_COLORS } from '../state.svelte';
+  import { celOf, type LayerNode } from '../../model/doc';
+  import { BLEND_MODES, type Blend } from '../../model/blend';
+  import Icon from '../../ui/Icon.svelte';
+  import TextField from '../../ui/TextField.svelte';
+  import NumberField from '../../ui/NumberField.svelte';
+  import Select from '../../ui/Select.svelte';
+
+  type Row = { node: LayerNode; depth: number; hidden: boolean; locked: boolean };
+  const rows = $derived.by(() => {
+    void ed.rev;
+    const out: Row[] = [];
+    const visit = (children: LayerNode[], depth: number, hidden: boolean, locked: boolean) => {
+      for (let i = children.length - 1; i >= 0; i--) {
+        const n = children[i];
+        out.push({ node: n, depth, hidden, locked });
+        if (n.kind === 'group' && !n.collapsed) visit(n.children, depth + 1, hidden || !n.visible, locked || n.locked);
+      }
+    };
+    visit(ed.doc.root.children, 0, false, false);
+    return out;
+  });
+  const active = $derived.by(() => {
+    void ed.rev;
+    return ed.activeNode;
+  });
+  const isAnim = $derived.by(() => {
+    void ed.rev;
+    return ed.doc.mode === 'animation';
+  });
+
+  let renaming = $state<string | null>(null);
+  let ctx = $state<{ x: number; y: number; id: string } | null>(null);
+  let drag = $state<{ ids: string[]; target: string | null; where: 'above' | 'below' | 'into' } | null>(null);
+
+  function rowDown(e: PointerEvent, node: LayerNode) {
+    if (e.button !== 0 || renaming === node.id) return;
+    const mode = e.ctrlKey || e.metaKey ? 'toggle' : e.shiftKey ? 'range' : 'one';
+    if (mode !== 'one' || !ed.selectedLayers.has(node.id)) ed.selectLayer(node.id, mode);
+    else {
+      ed.doc.activeLayerId = node.id;
+      ed.rev++;
+    }
+    const sx = e.clientX, sy = e.clientY;
+    let moving = false;
+    const move = (ev: PointerEvent) => {
+      if (!moving && Math.abs(ev.clientY - sy) + Math.abs(ev.clientX - sx) > 5) {
+        moving = true;
+        drag = { ids: [...ed.selectedLayers], target: null, where: 'above' };
+      }
+      if (!moving || !drag) return;
+      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-row]');
+      if (!el) {
+        drag = { ...drag, target: null };
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      const f = (ev.clientY - r.top) / r.height;
+      const isGroup = el.dataset.group === '1';
+      const where = isGroup ? (f < 0.28 ? 'above' : f > 0.72 ? 'below' : 'into') : f < 0.5 ? 'above' : 'below';
+      drag = { ...drag, target: el.dataset.row!, where };
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (moving && drag?.target) ed.dropLayers(drag.ids, drag.target, drag.where);
+      else if (!moving && mode === 'one' && ed.selectedLayers.size > 1) ed.selectLayer(node.id, 'one');
+      drag = null;
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  /** Small preview of a layer, redrawn after each change. */
+  function thumb(canvas: HTMLCanvasElement, arg: { node: LayerNode; rev: number }) {
+    const draw = ({ node }: { node: LayerNode; rev: number }) => {
+      const ctx2 = canvas.getContext('2d');
+      if (!ctx2 || node.kind !== 'pixel') return;
+      const S = canvas.width;
+      const d = ed.doc;
+      const grid = celOf(d, node).grid;
+      const k = Math.max(d.width, d.height) / S;
+      const w = Math.max(1, Math.round(d.width / k)), h = Math.max(1, Math.round(d.height / k));
+      const img = ctx2.createImageData(S, S);
+      const ox = Math.floor((S - w) / 2), oy = Math.floor((S - h) / 2);
+      const px = [0, 0, 0, 0];
+      for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+          const i = (y * S + x) * 4;
+          const light = ((x >> 2) + (y >> 2)) % 2 === 0;
+          let r = light ? 236 : 200, g = light ? 235 : 198, b = light ? 240 : 206;
+          if (x >= ox && y >= oy && x < ox + w && y < oy + h) {
+            grid.read(Math.min(d.width - 1, Math.floor((x - ox + 0.5) * k)), Math.min(d.height - 1, Math.floor((y - oy + 0.5) * k)), px);
+            const a = px[3] / 255;
+            r = px[0] * a + r * (1 - a);
+            g = px[1] * a + g * (1 - a);
+            b = px[2] * a + b * (1 - a);
+          } else {
+            r = g = b = 60;
+          }
+          img.data[i] = r;
+          img.data[i + 1] = g;
+          img.data[i + 2] = b;
+          img.data[i + 3] = 255;
+        }
+      ctx2.putImageData(img, 0, 0);
+    };
+    draw(arg);
+    return { update: draw };
+  }
+
+  const blendOptions = BLEND_MODES.map((m) => ({ value: m, label: t(`blend.${m}`) }));
+
+  function menuAction(fn: () => void) {
+    ctx = null;
+    fn();
+  }
+</script>
+
+<svelte:window onpointerdown={(e) => { if (ctx && !(e.target as HTMLElement).closest?.('.lctx')) ctx = null; }} />
+
+<div class="lp">
+  <div class="bar">
+    <button class="ib" title={t('layers.new')} aria-label={t('layers.new')} onclick={() => ed.addLayer()}><Icon id="layer-new" size={15} /></button>
+    <button class="ib" title={t('layers.newGroup')} aria-label={t('layers.newGroup')} onclick={() => ed.addGroup()}><Icon id="layer-new-group" size={15} /></button>
+    <button class="ib" title={t('layers.duplicate')} aria-label={t('layers.duplicate')} onclick={() => ed.duplicateLayer()}><Icon id="layer-duplicate" size={15} /></button>
+    <button class="ib" title={t('layers.mergeDown')} aria-label={t('layers.mergeDown')} onclick={() => ed.mergeDown()}><Icon id="layer-merge" size={15} /></button>
+    <button class="ib" title={t('layers.delete')} aria-label={t('layers.delete')} onclick={() => ed.deleteLayer()}><Icon id="layer-delete" size={15} /></button>
+    <span class="vsep"></span>
+    <button class="ib txt" title={t('layers.up')} aria-label={t('layers.up')} onclick={() => ed.moveLayer(1)}>{t('layers.upShort')}</button>
+    <button class="ib txt" title={t('layers.down')} aria-label={t('layers.down')} onclick={() => ed.moveLayer(-1)}>{t('layers.downShort')}</button>
+    <span class="vsep"></span>
+    {#if active}
+      <span class="lbl">{t('layers.blend')}</span>
+      <Select label={t('layers.blend')} options={blendOptions} value={active.blendMode as Blend} onchange={(v) => ed.setBlend(v)} />
+      {#key active.id + ':' + ed.rev}
+        <NumberField label={t('layers.opacity')} unit={t('units.percent')} min={0} max={100} width={58} value={Math.round(active.opacity * 100)} onchange={(v) => ed.setLayerOpacity(active.id, v / 100)} />
+      {/key}
+    {/if}
+    {#if ed.selectedLayers.size > 1}<span class="count">{t('layers.selectedCount', { n: ed.selectedLayers.size })}</span>{/if}
+  </div>
+
+  <div class="list" role="tree" aria-label={t('layers.title')} aria-multiselectable="true">
+    {#each rows as { node, depth, hidden, locked } (node.id)}
+      {@const sel = ed.selectedLayers.has(node.id)}
+      <div
+        class="row"
+        class:on={node.id === ed.doc.activeLayerId}
+        class:sel
+        class:dim={hidden || !node.visible}
+        class:drop-above={drag?.target === node.id && drag.where === 'above'}
+        class:drop-below={drag?.target === node.id && drag.where === 'below'}
+        class:drop-into={drag?.target === node.id && drag.where === 'into'}
+        data-row={node.id}
+        data-group={node.kind === 'group' ? '1' : '0'}
+        role="treeitem"
+        tabindex="-1"
+        aria-selected={sel}
+        aria-expanded={node.kind === 'group' ? !node.collapsed : undefined}
+        style:--lc={LABEL_COLORS[node.colorLabel] || 'transparent'}
+        onpointerdown={(e) => rowDown(e, node)}
+        ondblclick={() => (renaming = node.id)}
+        oncontextmenu={(e) => {
+          e.preventDefault();
+          if (!ed.selectedLayers.has(node.id)) ed.selectLayer(node.id);
+          ctx = { x: e.clientX, y: e.clientY, id: node.id };
+        }}>
+        <span class="label"></span>
+        <button
+          class="ib"
+          class:inherited={hidden}
+          title={t(node.visible ? 'layers.hide' : 'layers.show') + ' ' + t('layers.soloTip')}
+          aria-label={t(node.visible ? 'layers.hide' : 'layers.show')}
+          onpointerdown={(e) => e.stopPropagation()}
+          onclick={(e) => ed.toggleVisible(node.id, e.altKey)}>
+          <Icon id={node.visible ? 'layer-visible' : 'layer-hidden'} size={14} />
+        </button>
+        <button
+          class="ib"
+          class:off={!node.locked && !locked}
+          class:inherited={locked && !node.locked}
+          title={t(node.locked ? 'layers.unlock' : locked ? 'layers.lockedByGroup' : 'layers.lock')}
+          aria-label={t(node.locked ? 'layers.unlock' : 'layers.lock')}
+          onpointerdown={(e) => e.stopPropagation()}
+          onclick={() => ed.toggleLock(node.id)}>
+          <Icon id={node.locked || locked ? 'layer-lock' : 'layer-unlock'} size={14} />
+        </button>
+        <span class="indent" style:width="{depth * 14}px"></span>
+        {#if node.kind === 'group'}
+          <button class="ib" title={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} aria-label={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} onpointerdown={(e) => e.stopPropagation()} onclick={() => ed.toggleCollapsed(node.id)}>
+            <Icon id={node.collapsed ? 'layer-group-closed' : 'layer-group-open'} size={14} />
+          </button>
+        {:else}
+          <canvas
+            class="thumb"
+            width="40"
+            height="40"
+            title={t('layers.thumbTip')}
+            use:thumb={{ node, rev: ed.histRev }}
+            onpointerdown={(e) => {
+              if (e.ctrlKey || e.metaKey) {
+                e.stopPropagation();
+                ed.selectLayerPixels(node.id);
+              }
+            }}></canvas>
+        {/if}
+        {#if renaming === node.id}
+          <TextField
+            width={0}
+            autofocus
+            value={node.name}
+            label={t('layers.rename')}
+            oncommit={(v) => {
+              ed.renameLayer(node.id, v);
+              renaming = null;
+            }}
+            oncancel={() => (renaming = null)} />
+        {:else}
+          <span class="name" title={t('layers.renameTip')}>{node.name}</span>
+        {/if}
+        {#if node.blendMode !== 'normal'}<span class="tag">{t(`blend.${node.blendMode}`)}</span>{/if}
+        <span class="op" class:full={node.opacity >= 1}>{Math.round(node.opacity * 100)}%</span>
+        {#if isAnim}<span class="cels"></span>{/if}
+      </div>
+    {/each}
+  </div>
+</div>
+
+{#if ctx}
+  {@const n = rows.find((r) => r.node.id === ctx?.id)?.node}
+  <div class="lctx" role="menu" style:left="{ctx.x}px" style:top="{ctx.y}px">
+    <button role="menuitem" onclick={() => menuAction(() => (renaming = ctx!.id))}>{t('layers.rename')}</button>
+    <button role="menuitem" onclick={() => menuAction(() => ed.duplicateLayer())}>{t('layers.duplicate')}</button>
+    <button role="menuitem" onclick={() => menuAction(() => ed.groupSelected())}>{t('layers.groupSelected')}</button>
+    {#if n?.kind === 'group'}<button role="menuitem" onclick={() => menuAction(() => ed.ungroup())}>{t('layers.ungroup')}</button>{/if}
+    <button role="menuitem" onclick={() => menuAction(() => ed.mergeDown())}>{t('layers.mergeDown')}</button>
+    <button role="menuitem" onclick={() => { const id = ctx!.id; menuAction(() => ed.selectLayerPixels(id)); }}>{t('layers.selectPixels')}</button>
+    <div class="labels">
+      <span>{t('layers.colorLabel')}</span>
+      {#each LABEL_COLORS as c, i (i)}
+        <button class="lc" class:none={!c} style:--c={c || 'transparent'} title={t(`labels.c${i}`)} aria-label={t(`labels.c${i}`)} onclick={() => { const id = ctx!.id; menuAction(() => ed.setColorLabel(id, i)); }}></button>
+      {/each}
+    </div>
+    <hr />
+    <button role="menuitem" class="danger" onclick={() => menuAction(() => ed.deleteLayer())}>{t('layers.delete')}</button>
+  </div>
+{/if}
+
+<style>
+  .lp {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+  .bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--ui-border);
+    flex-wrap: wrap;
+  }
+  .vsep {
+    width: 1px;
+    height: 18px;
+    margin: 0 5px;
+    background: var(--ui-border);
+  }
+  .lbl {
+    color: var(--ui-text-dim);
+    margin: 0 4px 0 2px;
+  }
+  .bar :global(.nf) {
+    margin-left: 10px;
+  }
+  .count {
+    margin-left: 10px;
+    color: var(--ui-text-dim);
+  }
+  .list {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+    padding: 2px 0 8px;
+  }
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: calc(var(--ui-row-h) + 4px);
+    padding: 0 8px 0 6px;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--lc) 16%, transparent);
+  }
+  .row:hover {
+    background: color-mix(in srgb, var(--lc) 16%, var(--ui-panel-head));
+  }
+  .row.sel {
+    background: color-mix(in srgb, var(--ui-accent) 12%, color-mix(in srgb, var(--lc) 16%, transparent));
+  }
+  .row.on {
+    background: var(--ui-selection);
+    box-shadow: inset 2px 0 0 var(--ui-accent);
+  }
+  .row.dim .name,
+  .row.dim .thumb {
+    opacity: 0.45;
+  }
+  .row.drop-above::before,
+  .row.drop-below::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    height: 2px;
+    background: var(--ui-accent);
+    z-index: 2;
+  }
+  .row.drop-above::before {
+    top: -1px;
+  }
+  .row.drop-below::after {
+    bottom: -1px;
+  }
+  .row.drop-into {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: -2px;
+  }
+  .label {
+    width: 3px;
+    align-self: stretch;
+    margin: 3px 3px 3px 0;
+    border-radius: 2px;
+    background: var(--lc);
+    flex: none;
+  }
+  .ib {
+    flex: none;
+    min-width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--ui-text);
+    cursor: pointer;
+  }
+  .ib:hover {
+    background: var(--ui-panel-head);
+  }
+  .ib.off {
+    opacity: 0.35;
+  }
+  .ib.inherited {
+    color: var(--ui-text-dim);
+  }
+  .ib.txt {
+    padding: 0 6px;
+  }
+  .indent {
+    flex: none;
+  }
+  .thumb {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    margin: 0 4px 0 1px;
+    border: 1px solid var(--ui-border);
+    image-rendering: pixelated;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-left: 2px;
+  }
+  .row :global(.tf) {
+    flex: 1;
+  }
+  .tag {
+    flex: none;
+    font-size: 0.86em;
+    color: var(--ui-text-dim);
+    padding: 0 4px;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+  }
+  .op {
+    flex: none;
+    width: 38px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-text);
+  }
+  .op.full {
+    color: var(--ui-text-dim);
+  }
+  .lctx {
+    position: fixed;
+    z-index: 60;
+    min-width: 200px;
+    padding: 4px;
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  }
+  .lctx > button {
+    display: block;
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  .lctx > button:hover {
+    background: var(--ui-selection);
+  }
+  .lctx .danger {
+    color: var(--ui-danger);
+  }
+  .labels {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 8px;
+    flex-wrap: wrap;
+  }
+  .labels span {
+    color: var(--ui-text-dim);
+    margin-right: 4px;
+  }
+  .lc {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    background: var(--c);
+    cursor: pointer;
+  }
+  .lc.none {
+    background: linear-gradient(135deg, transparent 45%, var(--ui-danger) 45% 55%, transparent 55%);
+  }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--ui-border);
+    margin: 4px 2px;
+  }
+</style>
