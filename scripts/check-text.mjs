@@ -41,7 +41,7 @@ const keyPattern = /\bt\(\s*['"`]([\w.]+)['"`]/g;
 for (const file of sourceFiles) {
   const text = readFileSync(file, 'utf8');
   const rel = relative(root, file);
-  text.split('\n').forEach((line, i) => {
+  text.split(/\r?\n/).forEach((line, i) => {
     const code = line.replace(/\/\/.*$/, '').replace(/<!--.*?-->/g, '');
     if (HANGUL.test(code)) problems.push(`${rel}:${i + 1}: 한글 문구를 코드에 직접 썼어요. ko.json으로 옮기세요 -> ${line.trim()}`);
     if (code.includes(MIDDLE_DOT)) problems.push(`${rel}:${i + 1}: 가운데 점이 있어요`);
