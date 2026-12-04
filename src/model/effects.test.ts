@@ -13,16 +13,16 @@ describe('effects', () => {
   it('outline goes around a pixel', () => {
     const a = img(5, 5);
     a.data.set([255, 0, 0, 255], (2 * 5 + 2) * 4);
-    const out = applyEffect('outline', a, { ...DEFAULTS.outline, color: [0, 0, 255, 255] });
+    const out = applyEffect('outline', a, { ...DEFAULTS.outline, stops: [{ pos: 0, color: [0, 0, 255, 255] }] });
     expect([...out.data.slice((2 * 5 + 1) * 4, (2 * 5 + 1) * 4 + 4)]).toEqual([0, 0, 255, 255]);
     expect(out.data[(1 * 5 + 1) * 4 + 3]).toBe(255); // square corners include diagonals
-    const round = applyEffect('outline', a, { ...DEFAULTS.outline, corners: 'round' });
+    const round = applyEffect('outline', a, { ...DEFAULTS.outline, shape: 'diamond' });
     expect(round.data[(0 * 5 + 0) * 4 + 3]).toBe(0);
   });
   it('invert, posterize, offset wrap, mirror', () => {
     const a = img(2, 1, [10, 20, 30, 255]);
     expect([...applyEffect('invert', a, DEFAULTS.invert).data.slice(0, 4)]).toEqual([245, 235, 225, 255]);
-    expect(applyEffect('posterize', a, { levels: 2, dither: 'none' }).data[0]).toBe(0);
+    expect(applyEffect('posterize', a, { levels: 2, dither: 'none', strength: 50 }).data[0]).toBe(0);
     const b = img(3, 1);
     b.data.set([1, 0, 0, 255], 0);
     expect(applyEffect('offset', b, { dx: -1, dy: 0, wrap: true, scale: 100 }).data[2 * 4]).toBe(1);
@@ -31,11 +31,11 @@ describe('effects', () => {
   it('rotate 90 keeps pixel count, palettize picks nearest', () => {
     const a = img(4, 4);
     a.data.set([9, 9, 9, 255], 0);
-    const r = applyEffect('rotate', a, { angle: 90, smooth: false });
+    const r = applyEffect('rotate', a, { angle: 90, cx: -1, cy: -1, method: 'nearest' });
     let n = 0;
     for (let i = 3; i < r.data.length; i += 4) if (r.data[i]) n++;
     expect(n).toBe(1);
-    const p = applyEffect('palettize', img(1, 1, [250, 10, 10, 255]), { dither: 'none' }, [
+    const p = applyEffect('palettize', img(1, 1, [250, 10, 10, 255]), { dither: 'none', strength: 50 }, [
       [0, 0, 0, 255],
       [255, 0, 0, 255]
     ]);
@@ -88,5 +88,47 @@ describe('edge-aware scaling', () => {
     let diff = 0;
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (out.data[(y * 8 + x) * 4] !== ((x < 4) === (y < 4) ? 255 : 0)) diff++;
     expect(diff).toBeGreaterThan(0);
+  });
+});
+
+describe('new effects', () => {
+  it('desaturate only touches chosen channels', () => {
+    const out = applyEffect('desaturate', img(1, 1, [200, 0, 0, 255]), { ...DEFAULTS.desaturate, g: false, b: false });
+    expect(out.data[0]).toBe(60);
+    expect(out.data[1]).toBe(0);
+  });
+  it('brightness defaults change nothing, tint colours', () => {
+    const a = img(1, 1, [100, 150, 200, 255]);
+    expect([...applyEffect('brightness', a, DEFAULTS.brightness).data]).toEqual([100, 150, 200, 255]);
+    const t = applyEffect('brightness', a, { ...DEFAULTS.brightness, tint: [255, 0, 0, 255], tintAmount: 100 });
+    expect(t.data[1]).toBe(0);
+  });
+  it('blur spreads, keepColors stays in the palette', () => {
+    const a = img(7, 1);
+    a.data.set([255, 0, 0, 255], 3 * 4);
+    const b = applyEffect('blur', a, { ...DEFAULTS.blur, radius: 2 });
+    expect(b.data[2 * 4 + 3]).toBeGreaterThan(0);
+    const k = applyEffect('blur', a, { ...DEFAULTS.blur, radius: 2, keepColors: true });
+    for (let i = 0; i < 7; i++) expect([0, 255]).toContain(k.data[i * 4 + 3]);
+  });
+  it('outer glow lights pixels next to the shape, bands make flat steps', () => {
+    const a = img(9, 9);
+    for (let y = 3; y <= 5; y++) for (let x = 3; x <= 5; x++) a.data.set([255, 255, 255, 255], (y * 9 + x) * 4);
+    const g = applyEffect('glow', a, { ...DEFAULTS.glow, radius: 3, bands: 2 });
+    const alpha = g.data[(4 * 9 + 6) * 4 + 3];
+    expect(alpha).toBeGreaterThan(0);
+    expect([128, 255]).toContain(alpha);
+  });
+  it('gradient goes from first to last stop along the line', () => {
+    const a = img(10, 1);
+    const g = applyEffect('gradient', a, { ...DEFAULTS.gradient, stops: [{ pos: 0, color: [0, 0, 0, 255] }, { pos: 1, color: [255, 255, 255, 255] }], x0: 0, y0: 0.5, x1: 10, y1: 0.5, steps: 0 });
+    expect(g.data[0]).toBeLessThan(20);
+    expect(g.data[9 * 4]).toBeGreaterThan(235);
+  });
+  it('rotate around a pivot', () => {
+    const a = img(5, 5);
+    a.data.set([1, 2, 3, 255], (0 * 5 + 2) * 4);
+    const r = applyEffect('rotate', a, { angle: 90, cx: 2.5, cy: 2.5, method: 'nearest' });
+    expect(r.data[(2 * 5 + 4) * 4 + 3]).toBe(255);
   });
 });
