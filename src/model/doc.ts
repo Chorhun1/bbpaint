@@ -1,0 +1,141 @@
+// Document model (ARCHITECTURE 3): layer tree x frames. A cel is one layer's pixels in one frame.
+import { TileGrid } from './tiles';
+
+let seq = 0;
+export const newId = (prefix: string): string =>
+  `${prefix}_${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export type BlendMode = 'normal';
+
+export type Cel = { id: string; grid: TileGrid };
+export type Frame = { id: string; durationMs: number };
+
+type NodeBase = {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  colorLabel: number; // 0 = none
+  opacity: number; // 0..1
+  blendMode: BlendMode;
+};
+export type PixelLayer = NodeBase & { kind: 'pixel'; cels: Map<string, Cel> };
+export type GroupNode = NodeBase & { kind: 'group'; children: LayerNode[]; collapsed: boolean };
+export type LayerNode = PixelLayer | GroupNode;
+
+export type DocMode = 'image' | 'animation';
+
+export type Doc = {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  mode: DocMode;
+  frames: Frame[];
+  activeFrame: number;
+  root: GroupNode;
+  activeLayerId: string;
+};
+
+export function newPixelLayer(name: string, frames: Frame[], width: number, height: number): PixelLayer {
+  const cels = new Map<string, Cel>();
+  for (const f of frames) cels.set(f.id, { id: newId('cel'), grid: new TileGrid(width, height) });
+  return { kind: 'pixel', id: newId('layer'), name, visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', cels };
+}
+
+export function newGroup(name: string, children: LayerNode[] = []): GroupNode {
+  return { kind: 'group', id: newId('group'), name, visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', children, collapsed: false };
+}
+
+export function createDoc(name: string, width: number, height: number, layerName: string): Doc {
+  const frames: Frame[] = [{ id: newId('frame'), durationMs: 100 }];
+  const layer = newPixelLayer(layerName, frames, width, height);
+  const root = newGroup('root', [layer]);
+  return { id: newId('doc'), name, width, height, mode: 'image', frames, activeFrame: 0, root, activeLayerId: layer.id };
+}
+
+export const currentFrame = (doc: Doc): Frame => doc.frames[doc.activeFrame];
+
+export function celOf(doc: Doc, layer: PixelLayer): Cel {
+  const f = currentFrame(doc);
+  let c = layer.cels.get(f.id);
+  if (!c) {
+    c = { id: newId('cel'), grid: new TileGrid(doc.width, doc.height) };
+    layer.cels.set(f.id, c);
+  }
+  return c;
+}
+
+/** Walks the tree; children are stored bottom-to-top (index 0 is drawn first). */
+export function walk(node: GroupNode, fn: (n: LayerNode, parent: GroupNode, depth: number) => void, depth = 0): void {
+  for (const child of node.children) {
+    fn(child, node, depth);
+    if (child.kind === 'group') walk(child, fn, depth + 1);
+  }
+}
+
+export function findNode(doc: Doc, id: string): { node: LayerNode; parent: GroupNode; index: number } | null {
+  let found: { node: LayerNode; parent: GroupNode; index: number } | null = null;
+  walk(doc.root, (n, parent) => {
+    if (!found && n.id === id) found = { node: n, parent, index: parent.children.indexOf(n) };
+  });
+  return found;
+}
+
+export function ancestors(doc: Doc, id: string): GroupNode[] {
+  const path: GroupNode[] = [];
+  const search = (g: GroupNode): boolean => {
+    for (const c of g.children) {
+      if (c.id === id) return true;
+      if (c.kind === 'group' && search(c)) {
+        path.unshift(c);
+        return true;
+      }
+    }
+    return false;
+  };
+  search(doc.root);
+  return path;
+}
+
+export function isEffectivelyVisible(doc: Doc, node: LayerNode): boolean {
+  return node.visible && ancestors(doc, node.id).every((g) => g.visible);
+}
+
+export function isEffectivelyLocked(doc: Doc, node: LayerNode): boolean {
+  return node.locked || ancestors(doc, node.id).some((g) => g.locked);
+}
+
+/** Visible pixel layers bottom-to-top with their effective opacity (groups multiply). */
+export function renderList(doc: Doc): { layer: PixelLayer; opacity: number }[] {
+  const out: { layer: PixelLayer; opacity: number }[] = [];
+  const visit = (g: GroupNode, opacity: number) => {
+    for (const c of g.children) {
+      if (!c.visible) continue;
+      if (c.kind === 'group') visit(c, opacity * c.opacity);
+      else out.push({ layer: c, opacity: opacity * c.opacity });
+    }
+  };
+  visit(doc.root, 1);
+  return out;
+}
+
+export function activeLayer(doc: Doc): LayerNode | null {
+  return findNode(doc, doc.activeLayerId)?.node ?? null;
+}
+
+export function allPixelLayers(doc: Doc): PixelLayer[] {
+  const out: PixelLayer[] = [];
+  walk(doc.root, (n) => {
+    if (n.kind === 'pixel') out.push(n);
+  });
+  return out;
+}
+
+/** Shallow structural copy: nodes are copied, cels are shared by reference (pixels live in history patches). */
+export function cloneStructure(g: GroupNode): GroupNode {
+  return {
+    ...g,
+    children: g.children.map((c) => (c.kind === 'group' ? cloneStructure(c) : { ...c, cels: new Map(c.cels) }))
+  };
+}

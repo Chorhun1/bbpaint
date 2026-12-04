@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   // The one text input used everywhere (ARCHITECTURE 10). Korean IME rules:
   // - never read the value while a syllable is being composed
   // - Enter / Tab / Escape are ignored while composing
@@ -8,6 +9,7 @@
     placeholder = '',
     width = 160,
     label = '',
+    autofocus = false,
     oncommit,
     oncancel
   }: {
@@ -15,11 +17,18 @@
     placeholder?: string;
     width?: number;
     label?: string;
+    autofocus?: boolean;
     oncommit?: (v: string) => void;
     oncancel?: () => void;
   } = $props();
 
   let input: HTMLInputElement;
+  onMount(() => {
+    if (autofocus) {
+      input.focus();
+      input.select();
+    }
+  });
   let composing = false;
   let pendingCommit = false;
   let committedValue = value;
@@ -34,7 +43,9 @@
     }
   }
 
+  let cancelled = false;
   function requestCommit() {
+    if (cancelled) return;
     if (composing) {
       pendingCommit = true; // finish after compositionend
       return;
@@ -63,6 +74,7 @@
     } else if (e.key === 'Escape') {
       e.preventDefault();
       input.value = committedValue;
+      cancelled = true;
       oncancel?.();
       input.blur();
     }
