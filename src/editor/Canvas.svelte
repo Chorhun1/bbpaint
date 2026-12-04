@@ -2,7 +2,7 @@
   // The drawing surface: WebGL canvas for pixels, a 2D canvas on top for the pixel grid,
   // brush preview, mirror axes and handles. Routes pointer input to tool sessions.
   import { onMount } from 'svelte';
-  import { editor as ed, toolDef, type Side } from './editor.svelte';
+  import { editor as ed, toolDef, type Side } from './state.svelte';
   import { Renderer } from '../render/renderer';
   import { footprint } from '../tools/painter';
   import { anyMirror, mirrorPixels } from '../tools/mirror';

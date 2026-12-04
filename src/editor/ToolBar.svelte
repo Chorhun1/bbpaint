@@ -3,7 +3,7 @@
   // edge, right-button tool on the right edge. Click = left, right-click = right.
   import Icon from '../ui/Icon.svelte';
   import { t } from '../i18n';
-  import { editor as ed, TOOLS, type ToolDef, type ToolId } from './editor.svelte';
+  import { editor as ed, TOOLS, type ToolDef, type ToolId } from './state.svelte';
 
   let { iconVersion = 0 }: { iconVersion?: number } = $props();
 

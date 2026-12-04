@@ -2,7 +2,7 @@
   // Colour picker (SPEC 4.6): HSV square with hue and alpha bars, HEX, left/right colours.
   // The picker edits `pickerTarget`, which changes only when the user clicks a colour box.
   import { t } from '../i18n';
-  import { editor as ed } from './editor.svelte';
+  import { editor as ed } from './state.svelte';
   import { hsvToRgb, rgbToHsv, toHex, parseHex, type RGBA } from '../model/color';
   import TextField from '../ui/TextField.svelte';
   import Icon from '../ui/Icon.svelte';

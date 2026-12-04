@@ -4,7 +4,7 @@
   import NumberField from '../ui/NumberField.svelte';
   import TextField from '../ui/TextField.svelte';
   import Seg from '../ui/Seg.svelte';
-  import { editor as ed } from './editor.svelte';
+  import { editor as ed } from './state.svelte';
   import type { RGBA } from '../model/color';
 
   let { onclose }: { onclose: () => void } = $props();

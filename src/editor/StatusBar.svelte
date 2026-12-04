@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '../i18n';
-  import { editor as ed } from './editor.svelte';
+  import { editor as ed } from './state.svelte';
 
   const size = $derived.by(() => {
     void ed.rev;

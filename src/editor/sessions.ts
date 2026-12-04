@@ -19,7 +19,7 @@ import {
   shapeVertices,
   type Pt
 } from '../tools/raster';
-import type { Editor, Side } from './editor.svelte';
+import type { Editor, Side } from './state.svelte';
 
 export type Mods = { shift: boolean; ctrl: boolean; alt: boolean };
 

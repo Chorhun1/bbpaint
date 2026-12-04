@@ -2,7 +2,7 @@
   // The one number input used everywhere (SPEC 4.16): value and unit sit on the
   // vertical centre line, the unit is inside the box on the right in the dim colour.
   import { t } from '../i18n';
-  import { format, parseNumber, scrubValue, stepValue, type NumberRules } from './numberField';
+  import { format, parseNumber, scrubValue, stepValue, type NumberRules } from './numberRules';
 
   let {
     value = $bindable(0),

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Layers (simple version; groups, colour labels, multi-select and drag come in M5).
   import { t } from '../i18n';
-  import { editor as ed } from './editor.svelte';
+  import { editor as ed } from './state.svelte';
   import type { LayerNode } from '../model/doc';
   import Icon from '../ui/Icon.svelte';
   import TextField from '../ui/TextField.svelte';

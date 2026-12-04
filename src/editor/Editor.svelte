@@ -1,7 +1,7 @@
 <script lang="ts">
   // The editing window: menu, options bar, tool bar, canvas, right panels, status bar.
   import { t } from '../i18n';
-  import { editor as ed, TOOLS, type ShapeKind } from './editor.svelte';
+  import { editor as ed, TOOLS, type ShapeKind } from './state.svelte';
   import MenuBar, { type MenuItem } from './MenuBar.svelte';
   import OptionsBar from './OptionsBar.svelte';
   import ToolBar from './ToolBar.svelte';

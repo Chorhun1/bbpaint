@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clamp, format, parseNumber, scrubValue, stepValue } from './numberField';
+import { clamp, format, parseNumber, scrubValue, stepValue } from './numberRules';
 
 describe('parseNumber', () => {
   it('reads plain numbers and strips units', () => {

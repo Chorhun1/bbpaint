@@ -5,7 +5,7 @@
   import Seg from '../ui/Seg.svelte';
   import Toggle from '../ui/Toggle.svelte';
   import Icon from '../ui/Icon.svelte';
-  import { editor as ed, toolDef, type ShapeFill, type ShapeKind } from './editor.svelte';
+  import { editor as ed, toolDef, type ShapeFill, type ShapeKind } from './state.svelte';
   import type { BrushShape } from '../tools/painter';
   import { anyMirror, centerAxes } from '../tools/mirror';
 

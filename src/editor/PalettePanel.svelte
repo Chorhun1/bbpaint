@@ -1,7 +1,7 @@
 <script lang="ts">
   // Palette (simple version; the database-backed palette list comes in M6).
   import { t } from '../i18n';
-  import { editor as ed } from './editor.svelte';
+  import { editor as ed } from './state.svelte';
   import { parseHex, toHex } from '../model/color';
 </script>
 
