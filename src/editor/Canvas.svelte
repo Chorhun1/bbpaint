@@ -34,6 +34,7 @@
   let host: HTMLDivElement;
   let glCanvas: HTMLCanvasElement;
   let overlay: HTMLCanvasElement;
+  let cursorCv: HTMLCanvasElement; // brush outline and size circle (can invert what is behind)
   let rulerX: HTMLCanvasElement | undefined = $state();
   let rulerY: HTMLCanvasElement | undefined = $state();
   let renderer: Renderer | null = null;
@@ -79,13 +80,16 @@
     ed.attachRenderer(
       schedule,
       (g, r) => renderer?.markDirty(g, r),
-      () => renderer?.reset()
+      () => renderer?.reset(),
+      () => {
+        if (renderer) renderer.compositeDirty = true;
+      }
     );
     ed.readComposite = () => (renderer && ed.tabs.length ? renderer.readComposite(ed.doc) : null);
     const ro = new ResizeObserver(() => {
       dpr = window.devicePixelRatio || 1;
       const w = host.clientWidth, h = host.clientHeight;
-      for (const c of [glCanvas, overlay]) {
+      for (const c of [glCanvas, overlay, cursorCv]) {
         c.width = Math.max(1, Math.round(w * dpr));
         c.height = Math.max(1, Math.round(h * dpr));
       }
@@ -165,6 +169,10 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const vw = overlay.width / dpr, vh = overlay.height / dpr;
     ctx.clearRect(0, 0, vw, vh);
+    const cctx = cursorCv.getContext('2d')!;
+    cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cctx.clearRect(0, 0, vw, vh);
+    const cursorColor = settings.v.brushCursorInvert ? '#ffffff' : settings.v.brushCursorColor;
     if (!ed.tabs.length || !ed.hasLayers) return;
     const { zoom: z, panX, panY } = ed.view;
     const W = ed.doc.width, H = ed.doc.height;
@@ -319,13 +327,12 @@
       ctx.save();
       ctx.fillStyle = tool === 'eraser' ? 'rgba(255,255,255,0.35)' : cssColor([ed.leftColor[0], ed.leftColor[1], ed.leftColor[2], Math.min(200, ed.leftColor[3])]);
       for (const [cx, cy] of centres) for (const p of fp) ctx.fillRect(...rectOf(cx + p.dx, cy + p.dy, 1, 1));
+      ctx.restore();
       const off = Math.floor((brush.size - 1) / 2);
       const [bx, by, bw, bh] = rectOf(hv.x - off, hv.y - off, brush.size, brush.size);
-      ctx.strokeStyle = '#000';
-      ctx.strokeRect(Math.round(bx) - 0.5, Math.round(by) - 0.5, Math.round(bw) + 1, Math.round(bh) + 1);
-      ctx.strokeStyle = '#fff';
-      ctx.strokeRect(Math.round(bx) + 0.5, Math.round(by) + 0.5, Math.round(bw) - 1, Math.round(bh) - 1);
-      ctx.restore();
+      cctx.lineWidth = 2;
+      cctx.strokeStyle = cursorColor;
+      cctx.strokeRect(Math.round(bx), Math.round(by), Math.round(bw), Math.round(bh));
     } else if (hv && (tool === 'eyedropper' || tool === 'bucket' || tool === 'wand') && !spaceDown) {
       const [x, y, w, h] = rectOf(hv.x, hv.y, 1, 1);
       ctx.strokeStyle = '#000';
@@ -354,11 +361,20 @@
     if (adj) {
       const b = ed.brushFor(adj.side);
       const r = Math.max(3, (b.size * z) / 2);
+      cctx.lineWidth = 2;
+      cctx.strokeStyle = cursorColor;
+      cctx.beginPath();
+      cctx.arc(adj.x, adj.y, r, 0, Math.PI * 2);
+      cctx.stroke();
+      // the soft part of the brush (hardness) as a dashed inner circle
+      if (b.hardness < 1) {
+        cctx.setLineDash([3, 3]);
+        cctx.beginPath();
+        cctx.arc(adj.x, adj.y, Math.max(1, r * b.hardness), 0, Math.PI * 2);
+        cctx.stroke();
+        cctx.setLineDash([]);
+      }
       ctx.save();
-      ctx.strokeStyle = '#fff';
-      ctx.beginPath();
-      ctx.arc(adj.x, adj.y, r, 0, Math.PI * 2);
-      ctx.stroke();
       const label = t('brush.adjustReadout', { size: b.size, hardness: Math.round(b.hardness * 100) });
       ctx.font = '12px sans-serif';
       const w = ctx.measureText(label).width + 12;
@@ -559,6 +575,11 @@
 
     const side: Side = e.button === 2 ? 'right' : 'left';
     const tool = effectiveTool(side);
+    const outside = p.x < 0 || p.y < 0 || p.x >= ed.doc.width || p.y >= ed.doc.height;
+    if (outside && e.button === 0 && ed.doc.selection && !poly.active && tool !== 'select' && tool !== 'lasso') {
+      ed.deselect();
+      return;
+    }
     if (tool === 'lasso' && ed.opts(side).lassoMode === 'polygon') {
       poly.click(p, side, md, ed.view.zoom);
       return;
@@ -743,6 +764,7 @@
     oncontextmenu={(e) => e.preventDefault()}>
     <canvas bind:this={glCanvas}></canvas>
     <canvas bind:this={overlay} class="overlay"></canvas>
+    <canvas bind:this={cursorCv} class="overlay" class:invert={settings.v.brushCursorInvert}></canvas>
     {#if empty}
       <div class="empty">
         <p>{t('layers.emptyCanvas')}</p>
@@ -813,6 +835,9 @@
   }
   .overlay {
     pointer-events: none;
+  }
+  .overlay.invert {
+    mix-blend-mode: difference;
   }
   .empty {
     position: absolute;

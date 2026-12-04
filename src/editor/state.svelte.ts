@@ -219,6 +219,7 @@ export class Editor {
   }
 
   private renderHook: (() => void) | null = null;
+  private invalidateHook: (() => void) | null = null;
   private dirtyHook: ((grid: TileGrid, rect: Rect) => void) | null = null;
   private resetHook: (() => void) | null = null;
   private toastTimer = 0;
@@ -236,7 +237,8 @@ export class Editor {
     return this.tab.history;
   }
 
-  attachRenderer(render: () => void, dirty: (g: TileGrid, r: Rect) => void, reset: () => void): void {
+  attachRenderer(render: () => void, dirty: (g: TileGrid, r: Rect) => void, reset: () => void, invalidate: () => void = () => {}): void {
+    this.invalidateHook = invalidate;
     this.renderHook = render;
     this.dirtyHook = dirty;
     this.resetHook = reset;
@@ -327,6 +329,7 @@ export class Editor {
   }
 
   bump(): void {
+    this.invalidateHook?.(); // layers added, removed, hidden, re-ordered: blend again
     this.rev++;
     this.histRev++;
     this.selRev++;
@@ -1253,6 +1256,41 @@ export class Editor {
     return null;
   }
 
+  setActiveLayer(id: string): void {
+    this.doc.activeLayerId = id;
+    this.rev++;
+  }
+
+  setView(v: { zoom: number; panX: number; panY: number }): void {
+    this.view = { ...v };
+    this.overlayRev++;
+    this.requestRender();
+  }
+
+  /** Small RGBA preview of a pixel layer (layer list); panel windows get them from the main window. */
+  layerThumb(node: LayerNode, S: number): { data: Uint8ClampedArray; w: number; h: number } | null {
+    if (node.kind !== 'pixel') return null;
+    const d = this.doc;
+    const grid = celOf(d, node).grid;
+    const k = Math.max(d.width, d.height) / S;
+    const out = new Uint8ClampedArray(S * S * 4);
+    const w = Math.max(1, Math.round(d.width / k)), h = Math.max(1, Math.round(d.height / k));
+    const ox = Math.floor((S - w) / 2), oy = Math.floor((S - h) / 2);
+    const px = [0, 0, 0, 0];
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        grid.read(Math.min(d.width - 1, Math.floor((x + 0.5) * k)), Math.min(d.height - 1, Math.floor((y + 0.5) * k)), px);
+        out.set(px, ((y + oy) * S + x + ox) * 4);
+      }
+    return { data: out, w: S, h: S };
+  }
+
+  /** The composite for the navigator: the GPU copy in the main window, a sent copy in panel windows. */
+  compositeImage(): { data: Uint8ClampedArray; w: number; h: number } | null {
+    const px = this.readComposite();
+    return px ? { data: px, w: this.doc.width, h: this.doc.height } : null;
+  }
+
   /** Colour of one pixel of the active layer (status bar, tests). */
   pixelAt(x: number, y: number): RGBA {
     const n = this.activeNode;
@@ -1261,4 +1299,46 @@ export class Editor {
   }
 }
 
-export const editor = new Editor();
+// ---------- panel windows ----------
+// A panel moved to its own window runs this same code with ?satellite=<panel>. Its editor only
+// mirrors the main window: actions are sent to the main window, which owns the document.
+export const satellitePanel: string | null = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('satellite') : null;
+
+const FORWARD = new Set([
+  'setTool', 'setOpts', 'setColor', 'swapColors', 'setBrush', 'rememberColor', 'selectLayer', 'setActiveLayer', 'toggleVisible', 'toggleLock',
+  'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
+  'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
+  'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll'
+]);
+const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock']);
+
+export type RemoteMsg = { method?: string; args?: unknown[]; key?: string; value?: unknown };
+let remoteSend: ((m: RemoteMsg) => void) | null = null;
+export function setRemoteSend(fn: (m: RemoteMsg) => void): void {
+  remoteSend = fn;
+}
+
+function makeEditor(): Editor {
+  const e = new Editor();
+  if (!satellitePanel) return e;
+  return new Proxy(e, {
+    get(target, key, _r) {
+      if (key === '__raw') return target;
+      const v = Reflect.get(target, key, target);
+      if (typeof v === 'function') {
+        if (typeof key === 'string' && FORWARD.has(key)) return (...args: unknown[]) => remoteSend?.({ method: key, args: JSON.parse(JSON.stringify(args)) });
+        return v.bind(target);
+      }
+      return v;
+    },
+    set(target, key, value) {
+      Reflect.set(target, key, value, target);
+      if (typeof key === 'string' && SYNCED.has(key)) remoteSend?.({ key, value: JSON.parse(JSON.stringify(value)) });
+      return true;
+    }
+  });
+}
+
+export const editor = makeEditor();
+/** The editor without the panel-window forwarding (used to apply what the main window sends). */
+export const rawEditor = (editor as unknown as { __raw?: Editor }).__raw ?? editor;

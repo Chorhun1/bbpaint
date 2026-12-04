@@ -8,6 +8,13 @@
   let { dock }: { dock: DockId } = $props();
 
   const d = $derived(layout.l.docks[dock]);
+  let winW = $state(1600), winH = $state(900);
+  /** Docks never take more than their share of the window, whatever the monitor size. */
+  const shown = $derived.by(() => {
+    if (!d.slots.length) return 34;
+    const max = dock === 'bottom' ? winH * 0.5 : winW * 0.32;
+    return Math.round(Math.max(dock === 'bottom' ? 80 : 150, Math.min(d.size, max)));
+  });
   const vertical = $derived(dock !== 'bottom');
   const locked = $derived(layout.l.locked);
   const dragging = $derived(!!layout.drag);
@@ -26,7 +33,7 @@
     splitterDrag(
       e,
       vertical ? 'x' : 'y',
-      (dx) => layout.setDockSize(dock, dock === 'left' ? start + dx : start - dx),
+      (dx) => layout.setDockSize(dock, dock === 'left' || dock === 'leftOuter' ? start + dx : start - dx),
       () => layout.save()
     );
   }
@@ -76,8 +83,10 @@
   const hovered = (after: boolean) => layout.hoverTarget?.kind === 'dock' && layout.hoverTarget.dock === dock && layout.hoverTarget.after === after;
 </script>
 
+<svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
+
 {#if d.slots.length || dragging}
-  <div class="dock {dock}" class:vertical style:--size="{d.slots.length ? d.size : 34}px">
+  <div class="dock {dock}" class:vertical style:--size="{shown}px">
     {#if d.slots.length && !locked}
       <div class="edge" role="separator" aria-label={t('panels.resizeDock')} onpointerdown={resizeDock}></div>
     {/if}
@@ -124,10 +133,12 @@
     height: var(--size);
     width: 100%;
   }
-  .dock.left {
+  .dock.left,
+  .dock.leftOuter {
     border-right: 1px solid var(--ui-border);
   }
-  .dock.right {
+  .dock.right,
+  .dock.rightOuter {
     border-left: 1px solid var(--ui-border);
   }
   .dock.bottom {
@@ -176,14 +187,16 @@
     position: absolute;
     z-index: 4;
   }
-  .right .edge {
+  .right .edge,
+  .rightOuter .edge {
     left: -3px;
     top: 0;
     bottom: 0;
     width: 6px;
     cursor: col-resize;
   }
-  .left .edge {
+  .left .edge,
+  .leftOuter .edge {
     right: -3px;
     top: 0;
     bottom: 0;

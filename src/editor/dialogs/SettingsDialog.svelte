@@ -10,7 +10,7 @@
   import Check from '../../ui/Check.svelte';
   import Select from '../../ui/Select.svelte';
   import { settings, DEFAULT_SETTINGS, type AppSettings } from '../settings.svelte';
-  import { BUILTIN_THEMES, COLOR_TOKENS, effectiveTheme, type ColorToken } from '../../ui/theme';
+  import { BUILTIN_THEMES, COLOR_TOKENS, THEME_PRESETS, effectiveTheme, type ColorToken } from '../../ui/theme';
   import { layout, type ToolbarPos } from '../layout.svelte';
   import { editor as ed } from '../state.svelte';
   import { COMMANDS, comboOf, keymap, keysOf, settingsSection } from '../commands';
@@ -172,7 +172,7 @@
       {/each}
     </nav>
     <div class="content">
-      {#if sectionHas('general', ['settings.language', 'settings.startScreen', 'settings.autosave', 'settings.confirmOnExit'])}
+      {#if sectionHas('general', ['settings.language', 'settings.startScreen', 'settings.autosave', 'settings.confirmOnExit', 'settings.backup', 'settings.autosaveToFile'])}
         {#if q}<h3>{t('settings.general')}</h3>{/if}
         {#if show('settings.language', 'general')}
           <div class="row"><span class="lbl">{t('settings.language')}</span><Select label={t('settings.language')} options={[{ value: 'ko', label: t('settings.languageKo') }]} value="ko" onchange={() => {}} /></div>
@@ -189,6 +189,17 @@
             <NumberField unit={t('units.minute')} min={0} max={60} width={70} value={v.autosaveMinutes} onchange={(x) => (set({ autosaveMinutes: x }), startAutosave())} />
             <span class="note inline">{t('settings.autosaveNote')}</span>
           </div>
+        {/if}
+        {#if show('settings.autosaveToFile', 'general')}
+          <div class="row"><span class="lbl"></span><Check label={t('settings.autosaveToFile')} checked={v.autosaveToFile} onchange={(x) => set({ autosaveToFile: x })} /></div>
+        {/if}
+        {#if show('settings.backup', 'general')}
+          <div class="row">
+            <span class="lbl">{t('settings.backup')}</span>
+            <Check label={t('settings.backupOnSave')} checked={v.backupOnSave} onchange={(x) => set({ backupOnSave: x })} />
+            <NumberField label={t('settings.backupKeep')} unit={t('units.count')} min={1} max={100} width={64} value={v.backupKeep} onchange={(x) => set({ backupKeep: x })} />
+          </div>
+          <p class="note">{t('settings.backupNote')}</p>
         {/if}
         {#if show('settings.confirmOnExit', 'general')}
           <div class="row"><span class="lbl"></span><Check label={t('settings.confirmOnExit')} checked={v.confirmOnExit} onchange={(x) => set({ confirmOnExit: x })} /></div>
@@ -230,6 +241,16 @@
 
       {#if sectionHas('colors', ['settings.colors', ...COLOR_TOKENS.map((k) => `theme.tokens.${k}`)])}
         {#if q}<h3>{t('settings.colors')}</h3>{/if}
+        {#if !q || show('settings.colors', 'colors')}
+          <div class="tpresets">
+            {#each THEME_PRESETS as p (p.id)}
+              <button class="tcard" title={t(`themePresets.${p.id}`)} onclick={() => set(p.id === 'dark' || p.id === 'light' ? { theme: p.id } : { theme: 'custom', customColors: { ...p.colors } })} style:--bg={p.colors.bg} style:--pn={p.colors.panel} style:--hd={p.colors.panelHead} style:--tx={p.colors.text} style:--ac={p.colors.accent} style:--l={p.colors.toolLeft} style:--r={p.colors.toolRight} style:--bd={p.colors.border}>
+                <span class="sample"><i class="h"></i><i class="p"><b></b><b class="a"></b></i><i class="c"><u></u><u class="r"></u></i></span>
+                <span class="tn">{t(`themePresets.${p.id}`)}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
         <div class="colors">
           {#each COLOR_TOKENS as k (k)}
             {#if show(`theme.tokens.${k}`, 'colors') || show('settings.colors', 'colors')}
@@ -262,7 +283,7 @@
         {/if}
       {/if}
 
-      {#if sectionHas('canvas', ['settings.canvasBg', 'settings.checker', 'settings.grid', 'settings.pixelGrid'])}
+      {#if sectionHas('canvas', ['settings.canvasBg', 'settings.checker', 'settings.grid', 'settings.pixelGrid', 'settings.brushCursor'])}
         {#if q}<h3>{t('settings.canvas')}</h3>{/if}
         {#if show('settings.canvasBg', 'canvas')}
           <div class="row">
@@ -285,6 +306,13 @@
             <input type="color" value={toHex6(v.gridColor)} oninput={(e) => set({ gridColor: (e.currentTarget as HTMLInputElement).value })} aria-label={t('settings.gridColor')} />
             <NumberField label={t('fields.width')} unit={t('units.px')} min={1} max={512} width={64} value={v.gridW} onchange={(x) => set({ gridW: x })} />
             <NumberField label={t('fields.height')} unit={t('units.px')} min={1} max={512} width={64} value={v.gridH} onchange={(x) => set({ gridH: x })} />
+          </div>
+        {/if}
+        {#if show('settings.brushCursor', 'canvas')}
+          <div class="row">
+            <span class="lbl">{t('settings.brushCursor')}</span>
+            <input type="color" value={v.brushCursorColor} disabled={v.brushCursorInvert} oninput={(e) => set({ brushCursorColor: (e.currentTarget as HTMLInputElement).value })} aria-label={t('settings.brushCursor')} />
+            <Check label={t('settings.brushCursorInvert')} checked={v.brushCursorInvert} onchange={(x) => set({ brushCursorInvert: x })} />
           </div>
         {/if}
         {#if show('settings.pixelGrid', 'canvas')}
@@ -416,6 +444,86 @@
   }
   .inline {
     margin: 0;
+  }
+  .tpresets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .tcard {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--ui-border);
+    border-radius: 5px;
+    background: var(--ui-input-bg);
+    cursor: pointer;
+  }
+  .tcard:hover {
+    border-color: var(--ui-accent);
+  }
+  .sample {
+    position: relative;
+    display: block;
+    height: 44px;
+    border-radius: 3px;
+    background: var(--bg);
+    border: 1px solid var(--bd);
+    overflow: hidden;
+  }
+  .sample .h {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 8px;
+    background: var(--hd);
+  }
+  .sample .p {
+    position: absolute;
+    right: 0;
+    top: 8px;
+    bottom: 0;
+    width: 36%;
+    background: var(--pn);
+    border-left: 1px solid var(--bd);
+  }
+  .sample .p b {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: 6px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--tx);
+    opacity: 0.8;
+  }
+  .sample .p b.a {
+    top: 13px;
+    right: 10px;
+    background: var(--ac);
+    opacity: 1;
+  }
+  .sample .c {
+    position: absolute;
+    left: 6px;
+    top: 14px;
+    display: flex;
+    gap: 3px;
+  }
+  .sample .c u {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: var(--l);
+  }
+  .sample .c u.r {
+    background: var(--r);
+  }
+  .tn {
+    font-size: 0.92em;
   }
   .colors {
     display: grid;

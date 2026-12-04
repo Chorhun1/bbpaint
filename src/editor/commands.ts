@@ -18,6 +18,11 @@ export type Command = {
 
 const hasDoc = () => ed.tabs.length > 0;
 const hasSel = () => hasDoc() && !!ed.doc.selection;
+/** Ctrl+A a second time clears the selection. */
+const isAllSelected = () => {
+  const b = ed.doc.selection?.bounds;
+  return !!b && b.x === 0 && b.y === 0 && b.w === ed.doc.width && b.h === ed.doc.height && ed.doc.selection!.mask.every((v) => v === 1);
+};
 
 let devScreen = () => {};
 export function setDevScreen(fn: () => void): void {
@@ -70,7 +75,7 @@ export const COMMANDS: Command[] = [
   { id: 'edit.nudgeDown10', label: 'edit.nudgeDown10', group: 'menu.edit', keys: ['Shift+Down'], run: () => nudge(0, 10), enabled: hasDoc },
   { id: 'edit.shortcuts', label: 'menu.shortcuts', group: 'menu.edit', keys: [], run: () => openSettings('shortcuts') },
   // select
-  { id: 'select.all', label: 'menu.selectAll', group: 'menu.select', keys: ['Ctrl+A'], run: () => ed.selectAll(), enabled: hasDoc },
+  { id: 'select.all', label: 'menu.selectAll', group: 'menu.select', keys: ['Ctrl+A'], run: () => (isAllSelected() ? ed.deselect() : ed.selectAll()), enabled: hasDoc },
   { id: 'select.none', label: 'menu.deselect', group: 'menu.select', keys: ['Ctrl+D'], run: () => ed.deselect(), enabled: hasSel },
   { id: 'select.reselect', label: 'menu.reselect', group: 'menu.select', keys: ['Ctrl+Shift+D'], run: () => ed.reselect(), enabled: hasDoc },
   { id: 'select.invert', label: 'menu.invert', group: 'menu.select', keys: ['Ctrl+Shift+I'], run: () => ed.invertSelection(), enabled: hasDoc },

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const APP_DIR_NAME: &str = "bbpaint";
-pub const SUBDIRS: [&str; 5] = ["fonts", "brushes", "icons", "layouts", "recovery"];
+pub const SUBDIRS: [&str; 6] = ["fonts", "brushes", "icons", "layouts", "recovery", "backups"];
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

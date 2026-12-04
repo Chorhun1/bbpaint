@@ -70,7 +70,8 @@
     "percent": "%",
     "degree": "°",
     "ms": "ms",
-    "minute": "분"
+    "minute": "분",
+    "count": "개"
   },
   "tools": {
     "barTitle": "도구 막대 미리보기",
@@ -332,7 +333,9 @@
     "canvasBackground": "캔버스 배경",
     "panels": "패널 보이기",
     "toolbarPos": "도구 막대 위치",
-    "resetLayout": "기본 배치로"
+    "resetLayout": "기본 배치로",
+    "openBackup": "백업에서 열기",
+    "workspace": "워크스페이스"
   },
   "newDoc": {
     "title": "새로 만들기",
@@ -566,7 +569,9 @@
     "dontSave": "저장 안 함",
     "pastedImage": "붙여넣은 그림",
     "unknownType": "열 수 없는 파일이에요: {name}",
-    "dropHere": "놓으면 열어요"
+    "dropHere": "놓으면 열어요",
+    "autoSaved": "자동 저장했어요: {name}",
+    "backupName": "{name} (백업 {time})"
   },
   "historyPanel": {
     "start": "처음 상태"
@@ -601,15 +606,15 @@
     "result": "결과: {w} × {h} px"
   },
   "layoutMenu": {
-    "saveCurrent": "지금 배치 저장",
-    "saveTitle": "작업 레이아웃 저장",
+    "saveCurrent": "지금 작업 공간 저장",
+    "saveTitle": "작업 공간 저장",
     "save": "저장",
     "name": "이름",
     "nameNeeded": "이름을 입력해 주세요",
     "saved": "레이아웃을 저장했어요: {name}",
     "load": "불러오기: {name}",
     "loaded": "레이아웃을 불러왔어요: {name}",
-    "delete": "저장한 레이아웃 지우기",
+    "delete": "저장한 작업 공간 지우기",
     "broken": "레이아웃 정보가 깨져 있어요"
   },
   "move": {
@@ -627,7 +632,7 @@
     "collapse": "접기",
     "expand": "펼치기",
     "dragTip": "{name}: 끌어서 다른 곳에 붙이거나 탭으로 합쳐요",
-    "dropHere": "여기에 놓기",
+    "dropHere": "여기에 붙이기",
     "resize": "크기 조절",
     "resizeDock": "패널 영역 크기 조절",
     "tools": "도구 옵션"
@@ -721,7 +726,7 @@
     "startHome": "스타트 홈",
     "startLast": "마지막 프로젝트",
     "autosave": "자동 저장 간격",
-    "autosaveNote": "0이면 끔",
+    "autosaveNote": "0이면 끔. 복구용 자동 저장은 항상 해요",
     "confirmOnExit": "저장하지 않고 닫을 때 묻기",
     "theme": "테마",
     "uiScale": "화면 배율",
@@ -780,7 +785,14 @@
     "exportSettings": "설정 내보내기",
     "importSettings": "설정 가져오기",
     "imported": "설정을 가져왔어요",
-    "badSettingsFile": "설정 파일을 읽지 못했어요"
+    "badSettingsFile": "설정 파일을 읽지 못했어요",
+    "brushCursor": "브러시 표시 색",
+    "brushCursorInvert": "뒤쪽 색과 반대로 보이기",
+    "autosaveToFile": "파일이 있는 프로젝트는 그 파일에도 자동 저장",
+    "backup": "백업",
+    "backupOnSave": "저장할 때 이전 버전 보관",
+    "backupKeep": "보관 개수",
+    "backupNote": "덮어쓰기 전 파일을 데이터 폴더의 backups에 보관해요. 파일 > 백업에서 열기로 예전 버전을 새 탭에 열 수 있어요."
   },
   "shortcuts": {
     "title": "단축키 목록",
@@ -810,5 +822,27 @@
   },
   "pointer": {
     "hint": "일반 마우스 커서예요. 그림을 클릭하면 그 픽셀이 있는 맨 위 레이어를 고르고, 끌면 그 레이어를 옮겨요. 그림은 그려지지 않아요."
+  },
+  "themePresets": {
+    "dark": "어둡게",
+    "light": "밝게",
+    "midnight": "한밤",
+    "forest": "숲",
+    "mocha": "모카",
+    "plum": "자두",
+    "ocean": "바다",
+    "sunset": "노을",
+    "graphite": "흑연",
+    "paper": "종이",
+    "contrast": "고대비"
+  },
+  "workspace": {
+    "detach": "새 창으로 떼기",
+    "detachTip": "새 창으로 떼기 (다른 모니터로 옮길 수 있어요)",
+    "dockAll": "떼어 낸 창 모두 다시 붙이기",
+    "load": "작업 공간 불러오기",
+    "dockBack": "다시 붙이기",
+    "dockBackTip": "이 패널을 편집 창에 다시 붙여요",
+    "noProject": "열린 프로젝트가 없어요"
   }
 }

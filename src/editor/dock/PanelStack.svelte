@@ -5,6 +5,7 @@
   import Icon from '../../ui/Icon.svelte';
   import { layout, type DockId, type PanelId, type Stack } from '../layout.svelte';
   import { pressTab } from './dockDrag';
+  import { openPanelWindow } from '../remote';
   import PanelBody from './PanelBody.svelte';
 
   let { stack, dock, slotId }: { stack: Stack; dock: DockId; slotId: string } = $props();
@@ -52,6 +53,9 @@
       <Icon id={stack.collapsed ? 'panel-expand' : 'panel-collapse'} size={12} />
     </button>
     {#if !locked}
+      <button class="hb" title={t('workspace.detachTip')} aria-label={t('workspace.detachTip')} onclick={() => void openPanelWindow(activeId)}>
+        <Icon id="panel-float" size={12} />
+      </button>
       <button class="hb" title={t('panels.close')} aria-label={t('panels.close')} onclick={() => layout.hide(activeId)}>
         <Icon id="panel-close" size={12} />
       </button>

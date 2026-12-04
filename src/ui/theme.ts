@@ -83,3 +83,18 @@ export function applyScale(scale: number, font: string, fontSize: number, target
   if (font.trim()) target.style.setProperty('--ui-font', `'${font.replace(/'/g, '')}', 'Pretendard', 'Malgun Gothic', system-ui, sans-serif`);
   else target.style.removeProperty('--ui-font');
 }
+
+/** Ready-made screen colours (Settings, screen colours). Applied as the user's own colours so they can be tweaked. */
+export const THEME_PRESETS: { id: string; colors: Record<ColorToken, string> }[] = [
+  { id: 'dark', colors: BUILTIN_THEMES[0].colors },
+  { id: 'light', colors: BUILTIN_THEMES[1].colors },
+  { id: 'midnight', colors: { bg: '#0f1422', panel: '#161d2f', panelHead: '#1c2439', border: '#2a3550', text: '#e4e9f5', textDim: '#8f9bb8', accent: '#4f8cff', selection: 'rgba(79, 140, 255, 0.22)', inputBg: '#0c111d', danger: '#ff5a6a', toolLeft: '#3fa8ff', toolRight: '#ff9a3c' } },
+  { id: 'forest', colors: { bg: '#121a15', panel: '#18231c', panelHead: '#1e2b23', border: '#2c3d31', text: '#e3eee6', textDim: '#93a898', accent: '#5fcf7a', selection: 'rgba(95, 207, 122, 0.2)', inputBg: '#0e1511', danger: '#ff5d5d', toolLeft: '#43a6ff', toolRight: '#ffa13c' } },
+  { id: 'mocha', colors: { bg: '#1b1613', panel: '#231d19', panelHead: '#2a231e', border: '#3c322b', text: '#efe6dd', textDim: '#ab9d90', accent: '#e0a060', selection: 'rgba(224, 160, 96, 0.2)', inputBg: '#16120f', danger: '#ff5f57', toolLeft: '#4aa3ff', toolRight: '#ff8a3c' } },
+  { id: 'plum', colors: { bg: '#171320', panel: '#1f1a2b', panelHead: '#262034', border: '#382f4b', text: '#ece6f7', textDim: '#a198b6', accent: '#b07cff', selection: 'rgba(176, 124, 255, 0.22)', inputBg: '#120f1a', danger: '#ff5c7a', toolLeft: '#47a3ff', toolRight: '#ff9440' } },
+  { id: 'ocean', colors: { bg: '#0f1a1d', panel: '#152328', panelHead: '#1a2b31', border: '#284048', text: '#e2f0f2', textDim: '#8fa9ae', accent: '#2fc4c8', selection: 'rgba(47, 196, 200, 0.2)', inputBg: '#0b1416', danger: '#ff5f5f', toolLeft: '#3f9dff', toolRight: '#ff9a35' } },
+  { id: 'sunset', colors: { bg: '#1c1416', panel: '#251a1d', panelHead: '#2d2023', border: '#433035', text: '#f6e7e6', textDim: '#b39a9a', accent: '#ff7a4a', selection: 'rgba(255, 122, 74, 0.22)', inputBg: '#170f11', danger: '#ff4d6d', toolLeft: '#4aa0ff', toolRight: '#ffb23c' } },
+  { id: 'graphite', colors: { bg: '#1a1a1a', panel: '#222222', panelHead: '#2a2a2a', border: '#3a3a3a', text: '#ececec', textDim: '#a0a0a0', accent: '#d0d0d0', selection: 'rgba(255, 255, 255, 0.12)', inputBg: '#151515', danger: '#ff5f5f', toolLeft: '#3d9bff', toolRight: '#ff8f2e' } },
+  { id: 'paper', colors: { bg: '#e9e3d6', panel: '#f6f1e6', panelHead: '#eee7d8', border: '#cfc5b2', text: '#2b261e', textDim: '#6f6656', accent: '#c4552f', selection: 'rgba(196, 85, 47, 0.16)', inputBg: '#fffdf7', danger: '#c62f3a', toolLeft: '#1f6fd0', toolRight: '#d2690a' } },
+  { id: 'contrast', colors: { bg: '#000000', panel: '#0a0a0a', panelHead: '#141414', border: '#5a5a5a', text: '#ffffff', textDim: '#cfcfcf', accent: '#ffd400', selection: 'rgba(255, 212, 0, 0.28)', inputBg: '#000000', danger: '#ff3b3b', toolLeft: '#33a1ff', toolRight: '#ff8c1a' } }
+];

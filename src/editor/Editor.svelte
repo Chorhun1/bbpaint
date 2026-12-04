@@ -30,7 +30,8 @@
   import ExportDialog from './dialogs/ExportDialog.svelte';
   import SettingsDialog from './dialogs/SettingsDialog.svelte';
   import SmallDialogs from './dialogs/SmallDialogs.svelte';
-  import { recentList, type RecentRow } from '../lib/ipc';
+  import { recentList, type RecentRow, type BackupRow } from '../lib/ipc';
+  import { broadcast, dockPanelWindow, openPanelWindow, startHub } from './remote';
 
   let { iconVersion = 0, onDevScreen }: { iconVersion?: number; onDevScreen: () => void } = $props();
 
@@ -42,6 +43,7 @@
   let menuBar: { focusFirst: () => void } | undefined = $state();
   let recent = $state<RecentRow[]>([]);
   let layouts = $state<NamedJson[]>([]);
+  let backups = $state<BackupRow[]>([]);
   let pasteHandled = false;
 
   setDevScreen(() => onDevScreen());
@@ -55,6 +57,8 @@
     void palettes.load();
     files.startAutosave();
     void onCloseRequested(() => files.confirmQuit());
+    void startHub();
+    ed.onFrame(broadcast);
     void onFileDrop(
       (f) => void files.openDropped(f),
       (on) => (ui.dropHover = on)
@@ -71,7 +75,23 @@
   async function refreshLists() {
     recent = await recentList().catch(() => []);
     layouts = await jsonList('layouts').catch(() => []);
+    backups = await files.listBackups(ed.tabs.length ? ed.tab.path : null);
   }
+  $effect(() => {
+    void ed.active;
+    void ed.histRev;
+    void refreshLists();
+  });
+
+  // panel windows follow every change
+  $effect(() => {
+    void ed.rev;
+    void ed.histRev;
+    void ed.active;
+    void ed.leftTool, ed.rightTool, ed.leftColor, ed.rightColor, ed.pickerTarget, ed.leftBrush, ed.rightBrush, ed.leftOpts, ed.rightOpts, ed.view, ed.smoothing;
+    void ed.selectedLayers;
+    broadcast();
+  });
 
   // window title and the dirty marker
   $effect(() => {
@@ -101,6 +121,17 @@
         sep,
         cmd('file.save'),
         cmd('file.saveAs'),
+        {
+          kind: 'sub',
+          label: t('menu.openBackup'),
+          disabled: !backups.length,
+          items: () =>
+            backups.map((b) => {
+              const d = new Date(b.savedMs);
+              const p = (n: number) => String(n).padStart(2, '0');
+              return { kind: 'item' as const, label: `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`, action: () => void files.openBackup(b, ed.doc.name) };
+            })
+        },
         cmd('file.export'),
         cmd('file.exportAs'),
         later('menu.import'),
@@ -218,7 +249,12 @@
       ]
     },
     {
-      key: 'menu.window',
+      key: 'menu.help',
+      items: () => [cmd('help.shortcuts'), cmd('help.about'), sep, cmd('help.dev')]
+    }
+,
+    {
+      key: 'menu.workspace',
       items: () => [
         {
           kind: 'sub',
@@ -227,34 +263,44 @@
         },
         {
           kind: 'sub',
+          label: t('workspace.detach'),
+          items: () => PANEL_IDS.map((p) => ({ kind: 'item', label: t(`panels.${p}`), checked: layout.inWindow(p), action: () => (layout.inWindow(p) ? void dockPanelWindow(p) : void openPanelWindow(p)) }))
+        },
+        { kind: 'item', label: t('workspace.dockAll'), disabled: !layout.l.windows.length, action: () => layout.l.windows.map((w) => w.panel).forEach((p) => void dockPanelWindow(p)) },
+        {
+          kind: 'sub',
           label: t('menu.toolbarPos'),
           items: () =>
             (['left', 'right', 'top', 'bottom'] as const).map((p) => ({ kind: 'item', label: t(`settings.toolbar_${p}`), checked: layout.l.toolbar === p, action: () => layout.setToolbar(p) }))
         },
         sep,
+        { kind: 'item', label: t('layoutMenu.saveCurrent'), action: () => (ed.dialog = 'saveLayout') },
         {
           kind: 'sub',
-          label: t('menu.layouts'),
-          items: () => [
-            { kind: 'item', label: t('layoutMenu.saveCurrent'), action: () => (ed.dialog = 'saveLayout') },
-            cmd('window.resetLayout'),
-            ...(layouts.length ? [sep] : []),
-            ...layouts.map((l) => ({ kind: 'item' as const, label: t('layoutMenu.load', { name: l.name }), action: () => loadLayout(l) })),
-            ...(layouts.length ? [sep, { kind: 'sub' as const, label: t('layoutMenu.delete'), items: () => layouts.map((l) => ({ kind: 'item' as const, label: l.name, action: () => void jsonDelete('layouts', l.id).then(refreshLists) })) }] : [])
-          ]
+          label: t('workspace.load'),
+          disabled: !layouts.length,
+          items: () => layouts.map((l) => ({ kind: 'item' as const, label: l.name, action: () => loadLayout(l) }))
         },
+        cmd('window.resetLayout'),
+        {
+          kind: 'sub',
+          label: t('layoutMenu.delete'),
+          disabled: !layouts.length,
+          items: () => layouts.map((l) => ({ kind: 'item' as const, label: l.name, action: () => void jsonDelete('layouts', l.id).then(refreshLists) }))
+        },
+        sep,
         cmd('window.lock')
       ]
-    },
-    {
-      key: 'menu.help',
-      items: () => [cmd('help.shortcuts'), cmd('help.about'), sep, cmd('help.dev')]
     }
   ];
 
   function loadLayout(l: NamedJson) {
     try {
-      layout.apply(JSON.parse(l.json));
+      const next = JSON.parse(l.json);
+      // windows that the saved workspace does not have close; the ones it has open again
+      for (const w of layout.l.windows) void dockPanelWindow(w.panel);
+      layout.apply(next);
+      for (const w of layout.l.windows) void openPanelWindow(w.panel, w);
       ed.toast('layoutMenu.loaded', { name: l.name });
     } catch {
       ed.toast('layoutMenu.broken');
@@ -351,6 +397,7 @@
     <TabBar />
     <OptionsBar />
     <div class="main">
+      <DockArea dock="leftOuter" />
       <DockArea dock="left" />
       {#if tb === 'left'}<div class="tools v l"><ToolBar {iconVersion} /></div>{/if}
       <div class="center">
@@ -361,6 +408,7 @@
       </div>
       {#if tb === 'right'}<div class="tools v r"><ToolBar {iconVersion} /></div>{/if}
       <DockArea dock="right" />
+      <DockArea dock="rightOuter" />
     </div>
     <StatusBar />
   {/if}

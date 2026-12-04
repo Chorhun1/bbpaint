@@ -15,6 +15,9 @@ import {
   setWindowTitle,
   stripExt,
   writeFile,
+  backupBeforeSave,
+  backupList,
+  type BackupRow,
   type PickedFile,
   type RecoveryRow
 } from '../lib/ipc';
@@ -109,7 +112,7 @@ async function remember(tab: DocTab): Promise<void> {
 
 // ---------- save ----------
 /** Ctrl+S (or Ctrl+Shift+S with `as`). Returns false when the user cancelled or writing failed. */
-export async function save(tab: DocTab = ed.tab, as = false): Promise<boolean> {
+export async function save(tab: DocTab = ed.tab, as = false, quiet = false): Promise<boolean> {
   if (!ed.tabs.includes(tab)) return false;
   let path = tab.path;
   if (!path || as || ext(path) !== 'bbp') {
@@ -119,6 +122,8 @@ export async function save(tab: DocTab = ed.tab, as = false): Promise<boolean> {
   }
   try {
     const bytes = writeBbp(tab.doc);
+    // keep the version that is about to be replaced
+    if (settings.v.backupOnSave) await backupBeforeSave(path, Math.max(1, settings.v.backupKeep)).catch((e) => console.error(e));
     await writeFile(path, bytes);
   } catch (e) {
     failed(e, 'files.writeFailed');
@@ -131,7 +136,8 @@ export async function save(tab: DocTab = ed.tab, as = false): Promise<boolean> {
   await recoveryDelete(tab.doc.id).catch(() => undefined);
   if (tab.recoveredFrom) await recoveryDelete(tab.recoveredFrom).catch(() => undefined);
   await remember(tab);
-  ed.toast('files.saved', { name: fileName(path) });
+  if (!quiet) ed.toast('files.saved', { name: fileName(path) });
+  else ed.toast('files.autoSaved', { name: fileName(path) });
   return true;
 }
 
@@ -219,6 +225,8 @@ export async function confirmQuit(): Promise<boolean> {
   }
   for (const tab of ed.tabs) await recoveryDelete(tab.doc.id).catch(() => undefined);
   await settings.flush();
+  const { closePanelWindows } = await import('./remote');
+  await closePanelWindows();
   return true;
 }
 
@@ -238,7 +246,12 @@ export function startAutosave(): void {
 export async function writeRecovery(): Promise<void> {
   for (const tab of ed.tabs) {
     try {
-      if (tab.dirty) await recoveryWrite(tab.doc.id, writeBbp(tab.doc, { path: tab.path }));
+      if (!tab.dirty) continue;
+      // projects that already have a file can be saved to it directly
+      if (settings.v.autosaveToFile && tab.path && ext(tab.path) === 'bbp') {
+        if (await save(tab, false, true)) continue;
+      }
+      await recoveryWrite(tab.doc.id, writeBbp(tab.doc, { path: tab.path }));
     } catch (e) {
       console.error(e);
     }
@@ -326,4 +339,22 @@ export function updateTitle(): void {
 
 export function paletteFromImage(img: Image, name: string): void {
   void palettes.create(name, colorsFromImage(img).map(rgbaToU32));
+}
+
+// ---------- backups ----------
+export const listBackups = (path: string | null): Promise<BackupRow[]> => (path ? backupList(path).catch(() => []) : Promise.resolve([]));
+
+/** Opens a backup as a new, unsaved tab (the original file is not touched). */
+export async function openBackup(row: BackupRow, name: string): Promise<void> {
+  try {
+    const { doc } = readBbp(await readFile(row.path));
+    const d = new Date(row.savedMs);
+    const p = (n: number) => String(n).padStart(2, '0');
+    doc.name = t('files.backupName', { name, time: `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}` });
+    const tab = ed.openTab(doc, null);
+    tab.savedId = -1;
+    ed.histRev++;
+  } catch (e) {
+    failed(e);
+  }
 }

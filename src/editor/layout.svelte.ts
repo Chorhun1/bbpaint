@@ -5,13 +5,16 @@ import { settings } from './settings.svelte';
 
 export const PANEL_IDS = ['tools', 'color', 'palette', 'layers', 'navigator', 'history'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
-export type DockId = 'left' | 'right' | 'bottom';
+export type DockId = 'leftOuter' | 'left' | 'right' | 'rightOuter' | 'bottom';
+export const DOCK_IDS: DockId[] = ['leftOuter', 'left', 'right', 'rightOuter', 'bottom'];
 export type ToolbarPos = 'left' | 'right' | 'top' | 'bottom';
 
 export type Stack = { id: string; tabs: PanelId[]; active: number; collapsed: boolean; weight: number };
 export type Slot = { id: string; stacks: Stack[]; weight: number };
 export type Dock = { slots: Slot[]; size: number };
-export type Layout = { version: 1; docks: Record<DockId, Dock>; toolbar: ToolbarPos; locked: boolean };
+/** A panel moved out into its own window (can sit on another monitor). Logical pixels. */
+export type PanelWindow = { panel: PanelId; x: number; y: number; w: number; h: number };
+export type Layout = { version: 1; docks: Record<DockId, Dock>; toolbar: ToolbarPos; locked: boolean; windows: PanelWindow[] };
 
 const stack = (tabs: PanelId[], weight = 1): Stack => ({ id: newId('stack'), tabs, active: 0, collapsed: false, weight });
 const slot = (stacks: Stack[], weight = 1): Slot => ({ id: newId('slot'), stacks, weight });
@@ -22,7 +25,10 @@ export function defaultLayout(): Layout {
     version: 1,
     toolbar: 'left',
     locked: false,
+    windows: [],
     docks: {
+      leftOuter: { slots: [], size: 240 },
+      rightOuter: { slots: [], size: 260 },
       left: { slots: [], size: 220 },
       right: {
         size: 392,
@@ -65,7 +71,12 @@ class LayoutStore {
 
   /** Drops unknown panels and duplicates, keeps every panel id at most once. */
   private repair(l: Layout): Layout {
+    // layouts saved before the outer docks and windows existed
+    l.docks.leftOuter ??= { slots: [], size: 240 };
+    l.docks.rightOuter ??= { slots: [], size: 260 };
+    l.windows = Array.isArray(l.windows) ? l.windows : [];
     const seen = new Set<string>();
+    for (const w of l.windows) seen.add(w.panel);
     for (const d of Object.values(l.docks)) {
       for (const s of d.slots) {
         for (const st of s.stacks) {
@@ -79,6 +90,7 @@ class LayoutStore {
       d.slots = d.slots.filter((s) => s.stacks.length);
     }
     if (!['left', 'right', 'top', 'bottom'].includes(l.toolbar)) l.toolbar = 'left';
+    l.windows = l.windows.filter((w, i, a) => (PANEL_IDS as readonly string[]).includes(w.panel) && a.findIndex((x) => x.panel === w.panel) === i);
     return l;
   }
 
@@ -107,7 +119,7 @@ class LayoutStore {
   }
 
   isShown(p: PanelId): boolean {
-    return Object.values(this.l.docks).some((d) => d.slots.some((s) => s.stacks.some((st) => st.tabs.includes(p))));
+    return this.inWindow(p) || Object.values(this.l.docks).some((d) => d.slots.some((s) => s.stacks.some((st) => st.tabs.includes(p))));
   }
 
   /** Shows a hidden panel at the end of the right dock, or brings a shown panel to the front. */
@@ -127,8 +139,36 @@ class LayoutStore {
     });
   }
 
+  inWindow(p: PanelId): boolean {
+    return this.l.windows.some((w) => w.panel === p);
+  }
+
+  /** Takes a panel out of the docks into its own window entry. */
+  detach(p: PanelId, at: Omit<PanelWindow, 'panel'>): void {
+    this.commit((l) => {
+      for (const d of Object.values(l.docks)) for (const s of d.slots) for (const st of s.stacks) st.tabs = st.tabs.filter((x) => x !== p);
+      l.windows = [...l.windows.filter((w) => w.panel !== p), { panel: p, ...at }];
+    });
+  }
+
+  /** The window was closed or the panel is docked again: back to the right dock. */
+  reattach(p: PanelId, show = true): void {
+    this.commit((l) => {
+      l.windows = l.windows.filter((w) => w.panel !== p);
+      if (show && !Object.values(l.docks).some((d) => d.slots.some((s) => s.stacks.some((st) => st.tabs.includes(p))))) l.docks.right.slots.push(slot([stack([p])]));
+    });
+  }
+
+  setWindowRect(p: PanelId, r: Omit<PanelWindow, 'panel'>): void {
+    const w = this.l.windows.find((x) => x.panel === p);
+    if (!w) return;
+    Object.assign(w, r);
+    this.save();
+  }
+
   hide(p: PanelId): void {
     this.commit((l) => {
+      l.windows = l.windows.filter((w) => w.panel !== p);
       for (const d of Object.values(l.docks)) for (const s of d.slots) for (const st of s.stacks) st.tabs = st.tabs.filter((x) => x !== p);
     });
   }
@@ -165,7 +205,7 @@ class LayoutStore {
 
   setDockSize(dock: DockId, size: number): void {
     const min = dock === 'bottom' ? 80 : 160;
-    this.l.docks[dock].size = Math.max(min, Math.min(900, Math.round(size)));
+    this.l.docks[dock].size = Math.max(min, Math.min(1400, Math.round(size)));
   }
 
   setWeights(dock: DockId, slotWeights: number[] | null, slotId?: string, stackWeights?: number[]): void {
@@ -185,7 +225,8 @@ class LayoutStore {
   /** Moves a panel to a drop target. */
   drop(panel: PanelId, target: DropTarget): void {
     this.commit((l) => {
-      // take the panel out first
+      // take the panel out first (from a dock or its own window)
+      l.windows = l.windows.filter((w) => w.panel !== panel);
       for (const d of Object.values(l.docks)) for (const s of d.slots) for (const st of s.stacks) st.tabs = st.tabs.filter((x) => x !== panel);
       const fresh = stack([panel]);
       if (target.kind === 'tab') {

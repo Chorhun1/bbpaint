@@ -27,15 +27,14 @@
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const d = ed.doc;
-    const px = ed.readComposite();
+    const src = ed.compositeImage();
     const b = fitBox();
     // checker background
     ctx.fillStyle = '#cfcdd6';
     ctx.fillRect(b.x, b.y, b.bw, b.bh);
-    if (px) {
-      const img = new ImageData(new Uint8ClampedArray(px), d.width, d.height);
-      const tmp = new OffscreenCanvas(d.width, d.height);
+    if (src) {
+      const img = new ImageData(new Uint8ClampedArray(src.data), src.w, src.h);
+      const tmp = new OffscreenCanvas(src.w, src.h);
       tmp.getContext('2d')!.putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = b.k < 1;
       ctx.save();
@@ -87,9 +86,7 @@
     const b = fitBox();
     const dx = (e.clientX - r.left - b.x) / b.k, dy = (e.clientY - r.top - b.y) / b.k;
     const z = ed.view.zoom;
-    ed.view = { zoom: z, panX: Math.round(ed.stageSize.w / 2 - dx * z), panY: Math.round(ed.stageSize.h / 2 - dy * z) };
-    ed.overlayRev++;
-    ed.requestRender();
+    ed.setView({ zoom: z, panX: Math.round(ed.stageSize.w / 2 - dx * z), panY: Math.round(ed.stageSize.h / 2 - dy * z) });
   }
 
   function down(e: PointerEvent) {

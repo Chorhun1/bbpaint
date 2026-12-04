@@ -10,6 +10,9 @@ export type AppSettings = {
   uiFont: string;
   uiFontSize: number; // px at scale 1
   autosaveMinutes: number; // 0 = off
+  autosaveToFile: boolean; // also save projects that have a file to that file
+  backupOnSave: boolean;
+  backupKeep: number;
   confirmOnExit: boolean;
   startScreen: 'home' | 'last';
   wheel: 'zoom' | 'scroll';
@@ -33,6 +36,8 @@ export type AppSettings = {
   recentColors: string[];
   colorPickerShape: 'square' | 'wheel';
   colorSliderTab: 'rgb' | 'hsv' | 'linear';
+  brushCursorColor: string; // brush outline and Alt+right drag size circle
+  brushCursorInvert: boolean; // show the opposite of what is behind instead
   labelColors: string[]; // 16 layer marker colours
   labelPresets: { name: string; colors: string[] }[];
 };
@@ -50,6 +55,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiFont: '',
   uiFontSize: 12.5,
   autosaveMinutes: 3,
+  autosaveToFile: false,
+  backupOnSave: true,
+  backupKeep: 10,
   confirmOnExit: true,
   startScreen: 'home',
   wheel: 'zoom',
@@ -73,6 +81,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   recentColors: [],
   colorPickerShape: 'square',
   colorSliderTab: 'rgb',
+  brushCursorColor: '#ff3b3b',
+  brushCursorInvert: false,
   labelColors: [...DEFAULT_LABEL_COLORS],
   labelPresets: []
 };
@@ -97,7 +107,16 @@ class SettingsStore {
   }
 
   /** Changes settings now and saves them shortly after (several quick changes = one write). */
+  /** Called after every local change (panel windows pass changes to each other). */
+  onChange: ((patch: Partial<AppSettings>) => void) | null = null;
+
+  /** A change made in another window: show it, it is already saved there. */
+  applyRemote(patch: Partial<AppSettings>): void {
+    this.v = { ...this.v, ...patch };
+  }
+
   set(patch: Partial<AppSettings>): void {
+    this.onChange?.(patch);
     this.v = { ...this.v, ...patch };
     Object.assign(this.pending, patch);
     clearTimeout(this.timer);

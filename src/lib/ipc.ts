@@ -243,6 +243,27 @@ export async function recoveryDelete(id: string): Promise<void> {
   lsSet('recovery', list);
 }
 
+// ---------- backups ----------
+export type BackupRow = { path: string; savedMs: number; size: number };
+const browserBackups = new Map<string, BackupRow[]>();
+
+/** Copies the file that is about to be overwritten into the backup folder (keeps the newest `keep`). */
+export async function backupBeforeSave(path: string, keep: number): Promise<boolean> {
+  if (isTauri()) return invoke<boolean>('backup_before_save', { path, keep });
+  const old = browserFiles.get(path);
+  if (!old) return false;
+  const p = `backup:${path}:${Date.now()}`;
+  browserFiles.set(p, old);
+  const list = [{ path: p, savedMs: Date.now(), size: old.length }, ...(browserBackups.get(path) ?? [])].slice(0, keep);
+  browserBackups.set(path, list);
+  return true;
+}
+
+export async function backupList(path: string): Promise<BackupRow[]> {
+  if (isTauri()) return invoke<BackupRow[]>('backup_list', { path });
+  return browserBackups.get(path) ?? [];
+}
+
 export async function dataDirMove(target: string): Promise<void> {
   if (isTauri()) return invoke('data_dir_move', { target });
 }

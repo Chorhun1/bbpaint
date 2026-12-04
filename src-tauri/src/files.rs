@@ -83,6 +83,71 @@ pub fn safe_id(id: &str) -> Result<&str, String> {
     }
 }
 
+// ---------- backups ----------
+
+/// Folder for one project's backups: file stem + a short hash of the full path, so two
+/// projects with the same name in different folders do not mix.
+pub fn backup_dir(root: &Path, original: &Path) -> PathBuf {
+    let stem: String = original
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("project")
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(40)
+        .collect();
+    let mut h: u32 = 0x811c9dc5;
+    for b in original.display().to_string().bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x01000193);
+    }
+    root.join(format!("{stem}-{h:08x}"))
+}
+
+/// Copies the file that is about to be overwritten into the backup folder and keeps the newest `keep`.
+pub fn backup_before_save(root: &Path, original: &Path, keep: usize) -> Result<bool, String> {
+    if !original.exists() {
+        return Ok(false);
+    }
+    let dir = backup_dir(root, original);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    fs::copy(original, dir.join(format!("{ms}.bbp"))).map_err(|e| e.to_string())?;
+    let mut list = backup_list(root, original);
+    while list.len() > keep.max(1) {
+        if let Some(old) = list.pop() {
+            let _ = fs::remove_file(old.path);
+        }
+    }
+    Ok(true)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupFile {
+    pub path: String,
+    pub saved_ms: u64,
+    pub size: u64,
+}
+
+/// Newest first.
+pub fn backup_list(root: &Path, original: &Path) -> Vec<BackupFile> {
+    let Ok(entries) = fs::read_dir(backup_dir(root, original)) else { return Vec::new() };
+    let mut out: Vec<BackupFile> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let ms: u64 = p.file_stem()?.to_str()?.parse().ok()?;
+            Some(BackupFile { size: stat(&p).size, saved_ms: ms, path: p.display().to_string() })
+        })
+        .collect();
+    out.sort_by(|a, b| b.saved_ms.cmp(&a.saved_ms));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +166,22 @@ mod tests {
         write(&p, b"abc").unwrap();
         assert_eq!(read(&p).unwrap(), b"abc");
         assert!(stat(&p).exists);
+    }
+
+    #[test]
+    fn backups_keep_the_newest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("backups");
+        let f = tmp.path().join("물약.bbp");
+        assert!(!backup_before_save(&root, &f, 3).unwrap());
+        for i in 0..5 {
+            fs::write(&f, format!("v{i}")).unwrap();
+            assert!(backup_before_save(&root, &f, 3).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        let list = backup_list(&root, &f);
+        assert_eq!(list.len(), 3);
+        assert_eq!(fs::read_to_string(&list[0].path).unwrap(), "v4");
     }
 
     #[test]

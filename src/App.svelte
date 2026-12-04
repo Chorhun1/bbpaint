@@ -7,6 +7,8 @@
   import { setUserIcons } from './ui/icons';
   import { settings } from './editor/settings.svelte';
   import Editor from './editor/Editor.svelte';
+  import Satellite from './editor/Satellite.svelte';
+  import { satellitePanel } from './editor/state.svelte';
   import DevScreen from './DevScreen.svelte';
 
   let screen = $state<'editor' | 'dev'>('editor');
@@ -39,6 +41,8 @@
 
 {#if !settings.loaded}
   <div class="boot"></div>
+{:else if satellitePanel}
+  <Satellite />
 {:else if screen === 'editor'}
   <Editor {iconVersion} onDevScreen={() => (screen = 'dev')} />
 {:else}

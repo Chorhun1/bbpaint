@@ -111,6 +111,16 @@ fn recovery_delete(id: String, state: State<'_, AppState>) -> Res<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn backup_before_save(path: String, keep: usize, state: State<'_, AppState>) -> Res<bool> {
+    files::backup_before_save(&state.paths.data_dir.join("backups"), std::path::Path::new(&path), keep)
+}
+
+#[tauri::command]
+fn backup_list(path: String, state: State<'_, AppState>) -> Vec<files::BackupFile> {
+    files::backup_list(&state.paths.data_dir.join("backups"), std::path::Path::new(&path))
+}
+
 // ---------- library ----------
 
 #[tauri::command]
@@ -191,6 +201,8 @@ pub fn run() {
             recovery_write,
             recovery_list,
             recovery_delete,
+            backup_before_save,
+            backup_list,
             palette_list,
             palette_save,
             palette_delete,

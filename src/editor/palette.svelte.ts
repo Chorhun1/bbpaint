@@ -14,6 +14,8 @@ const DEFAULT_COLORS = [
 ].map((v) => ((v << 8) | 0xff) >>> 0);
 
 class PaletteStore {
+  /** Called after the palette database changed (other windows reload). */
+  onChange: (() => void) | null = null;
   list = $state.raw<PaletteRow[]>([]);
   currentId = $state('');
   loaded = $state(false);
@@ -27,6 +29,7 @@ class PaletteStore {
   }
 
   async load(): Promise<void> {
+    const keep = this.currentId;
     try {
       let rows = await paletteList();
       if (!rows.length) {
@@ -36,7 +39,7 @@ class PaletteStore {
       }
       this.list = rows;
       const last = settings.v.lastPaletteId;
-      this.currentId = rows.some((r) => r.id === last) ? last : rows[0].id;
+      this.currentId = rows.some((r) => r.id === keep) ? keep : rows.some((r) => r.id === last) ? last : rows[0].id;
     } catch (e) {
       console.error(e);
     }
@@ -54,6 +57,7 @@ class PaletteStore {
     } catch (e) {
       console.error(e);
     }
+    this.onChange?.();
   }
 
   select(id: string): void {
@@ -93,6 +97,7 @@ class PaletteStore {
     } catch (e) {
       console.error(e);
     }
+    this.onChange?.();
     if (!this.list.length) await this.create(t('palette.newName'));
     else this.select(this.list[0].id);
   }

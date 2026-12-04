@@ -3,10 +3,10 @@
   // (eye, lock, colour label, thumbnail, name, opacity). Groups nest and fold. Rows can be
   // multi-selected (Ctrl / Shift) and dragged above, below or into groups.
   import { t } from '../../i18n';
-  import { editor as ed, labelColor } from '../state.svelte';
+  import { editor as ed, labelColor, satellitePanel } from '../state.svelte';
   import { layout, type DockId } from '../layout.svelte';
   import { settings } from '../settings.svelte';
-  import { celOf, type LayerNode } from '../../model/doc';
+  import type { LayerNode } from '../../model/doc';
   import { BLEND_MODES, type Blend } from '../../model/blend';
   import Icon from '../../ui/Icon.svelte';
   import TextField from '../../ui/TextField.svelte';
@@ -51,8 +51,7 @@
     const mode = e.ctrlKey || e.metaKey ? 'toggle' : e.shiftKey ? 'range' : 'one';
     if (mode !== 'one' || !ed.selectedLayers.has(node.id)) ed.selectLayer(node.id, mode);
     else {
-      ed.doc.activeLayerId = node.id;
-      ed.rev++;
+      ed.setActiveLayer(node.id);
     }
     const sx = e.clientX, sy = e.clientY;
     let moving = false;
@@ -88,32 +87,19 @@
   function thumb(canvas: HTMLCanvasElement, arg: { node: LayerNode; rev: number }) {
     const draw = ({ node }: { node: LayerNode; rev: number }) => {
       const ctx2 = canvas.getContext('2d');
-      if (!ctx2 || node.kind !== 'pixel') return;
       const S = canvas.width;
-      const d = ed.doc;
-      const grid = celOf(d, node).grid;
-      const k = Math.max(d.width, d.height) / S;
-      const w = Math.max(1, Math.round(d.width / k)), h = Math.max(1, Math.round(d.height / k));
+      const src = ed.layerThumb(node, S);
+      if (!ctx2 || !src) return;
       const img = ctx2.createImageData(S, S);
-      const ox = Math.floor((S - w) / 2), oy = Math.floor((S - h) / 2);
-      const px = [0, 0, 0, 0];
       for (let y = 0; y < S; y++)
         for (let x = 0; x < S; x++) {
           const i = (y * S + x) * 4;
           const light = ((x >> 2) + (y >> 2)) % 2 === 0;
-          let r = light ? 236 : 200, g = light ? 235 : 198, b = light ? 240 : 206;
-          if (x >= ox && y >= oy && x < ox + w && y < oy + h) {
-            grid.read(Math.min(d.width - 1, Math.floor((x - ox + 0.5) * k)), Math.min(d.height - 1, Math.floor((y - oy + 0.5) * k)), px);
-            const a = px[3] / 255;
-            r = px[0] * a + r * (1 - a);
-            g = px[1] * a + g * (1 - a);
-            b = px[2] * a + b * (1 - a);
-          } else {
-            r = g = b = 60;
-          }
-          img.data[i] = r;
-          img.data[i + 1] = g;
-          img.data[i + 2] = b;
+          const a = src.data[i + 3] / 255;
+          const bg = light ? 236 : 200;
+          img.data[i] = src.data[i] * a + bg * (1 - a);
+          img.data[i + 1] = src.data[i + 1] * a + bg * (1 - a);
+          img.data[i + 2] = src.data[i + 2] * a + (light ? 240 : 206) * (1 - a);
           img.data[i + 3] = 255;
         }
       ctx2.putImageData(img, 0, 0);
@@ -159,7 +145,7 @@
     {/if}
     {#if ed.selectedLayers.size > 1}<span class="count">{t('layers.selectedCount', { n: ed.selectedLayers.size })}</span>{/if}
     <span class="sp"></span>
-    {#if !layout.l.locked}
+    {#if !layout.l.locked && !satellitePanel}
       <button class="ib txt" title={t(vertical ? 'layers.toHorizontalTip' : 'layers.toVerticalTip')} onclick={flipOrientation}>{t(vertical ? 'layers.toHorizontal' : 'layers.toVertical')}</button>
     {/if}
   </div>
