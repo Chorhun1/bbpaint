@@ -25,7 +25,7 @@
     if (tool === 'brush' || tool === 'eraser') return t(side === 'left' ? 'brush.hintLeft' : 'brush.hintRight');
     if (tool === 'select' || tool === 'wand') return t('select.hint');
     if (tool === 'lasso') return t(o.lassoMode === 'polygon' ? 'select.hintPolygon' : 'select.hint');
-    const keys: Partial<Record<string, string>> = { bucket: 'bucket.hint', shape: 'shape.hint', eyedropper: 'eyedropper.hint', move: 'move.hint', hand: 'hand.hint' };
+    const keys: Partial<Record<string, string>> = { pointer: 'pointer.hint', bucket: 'bucket.hint', shape: 'shape.hint', eyedropper: 'eyedropper.hint', move: 'move.hint', hand: 'hand.hint' };
     return keys[tool] ? t(keys[tool]!) : '';
   });
 

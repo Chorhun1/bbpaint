@@ -2,6 +2,7 @@
 import { editor as ed, type Side, type ToolId } from './state.svelte';
 
 const ICON: Record<ToolId, string> = {
+  pointer: 'tool-pointer',
   brush: 'tool-brush',
   eraser: 'tool-eraser',
   bucket: 'tool-bucket',

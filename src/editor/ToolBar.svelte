@@ -10,7 +10,7 @@
 
   let { iconVersion = 0, horizontal = false }: { iconVersion?: number; horizontal?: boolean } = $props();
 
-  const GROUP_BREAK = new Set<ToolId>(['eyedropper', 'move']);
+  const GROUP_BREAK = new Set<ToolId>(['brush', 'eyedropper', 'move']);
 
   const tip = (tool: ToolDef) => {
     const name = t(`tools.${tool.id}`);

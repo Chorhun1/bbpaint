@@ -97,7 +97,8 @@
     "notReadySuffix": "(준비 중)",
     "notReady": "{name} 도구는 다음 단계에서 만들어요",
     "assignedRight": "오른쪽 버튼: {name}",
-    "keyRight": "Alt+{key}"
+    "keyRight": "Alt+{key}",
+    "pointer": "선택 화살표"
   },
   "brush": {
     "adjustReadout": "크기 {size}px, 경도 {hardness}%",
@@ -806,5 +807,8 @@
   "tabs": {
     "label": "열린 프로젝트",
     "unsaved": "저장하지 않은 변경 내용이 있어요"
+  },
+  "pointer": {
+    "hint": "일반 마우스 커서예요. 그림을 클릭하면 그 픽셀이 있는 맨 위 레이어를 고르고, 끌면 그 레이어를 옮겨요. 그림은 그려지지 않아요."
   }
 }

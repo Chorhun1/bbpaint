@@ -38,6 +38,7 @@ import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
 
 export type ToolId =
+  | 'pointer'
   | 'brush'
   | 'eraser'
   | 'bucket'
@@ -55,6 +56,7 @@ export type ToolId =
 export type ToolDef = { id: ToolId; key: string; ready: boolean; drawing: boolean };
 
 export const TOOLS: ToolDef[] = [
+  { id: 'pointer', key: 'V', ready: true, drawing: false },
   { id: 'brush', key: 'P', ready: true, drawing: true },
   { id: 'eraser', key: 'E', ready: true, drawing: true },
   { id: 'bucket', key: 'B', ready: true, drawing: true },
@@ -1239,6 +1241,16 @@ export class Editor {
   /** The composite image (export, clipboard, thumbnails). */
   composite(): Image {
     return { width: this.doc.width, height: this.doc.height, data: flatten(this.doc) };
+  }
+
+  /** Topmost visible, unlocked pixel layer with a pixel at (x, y) (arrow tool). */
+  layerAt(x: number, y: number): PixelLayer | null {
+    const layers = allPixelLayers(this.doc).reverse();
+    for (const l of layers) {
+      if (!isEffectivelyVisible(this.doc, l)) continue;
+      if (celOf(this.doc, l).grid.read(x, y)[3]) return l;
+    }
+    return null;
   }
 
   /** Colour of one pixel of the active layer (status bar, tests). */

@@ -592,6 +592,15 @@
       case 'move':
         next = moveSession(ed, p);
         break;
+      case 'pointer': {
+        // plain arrow: pick the layer under the cursor; dragging moves it
+        const hit = ed.layerAt(p.x, p.y);
+        if (hit) {
+          if (!ed.selectedLayers.has(hit.id)) ed.selectLayer(hit.id);
+          next = moveSession(ed, p);
+        }
+        break;
+      }
       default:
         ed.toast('tools.notReady', { name: t(`tools.${tool}`) });
     }
@@ -696,6 +705,8 @@
         return toolCursor('lasso', badge ? [badge] : []);
       case 'move':
         return toolCursor('move', [], 'move');
+      case 'pointer':
+        return 'default';
       case 'text':
         return 'text';
       default:
