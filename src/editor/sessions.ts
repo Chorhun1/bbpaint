@@ -24,6 +24,7 @@ import { ellipseShape, polygonShape, rectShape, wandShape, type Selection, type 
 import { clearArea, extract, stamp } from '../model/pixels';
 import type { Rect } from '../model/tiles';
 import type { Editor, Side } from './state.svelte';
+import { gradColor, type GradientSpec } from '../tools/gradient';
 import { settings } from './settings.svelte';
 
 export type Mods = { shift: boolean; ctrl: boolean; alt: boolean };
@@ -56,7 +57,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
   const clip = ed.doc.selection;
   const tx = new Transaction(erase ? 'history.eraser' : 'history.brush');
-  const newPainter = () => new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip);
+  const newPainter = () => new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
   let painter = newPainter();
   const flush = () => {
     const d = painter.takeDirty();
@@ -103,6 +104,105 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
       ed.commit(tx);
       if (!erase) ed.rememberColor(color);
       lastStrokeEnd = { layerId: layer.id, p: end };
+    },
+    cancel() {
+      tx.revert(ed.markDirty);
+    }
+  };
+}
+
+/** Shading: each pixel the brush passes moves one step along the palette (once per stroke). */
+export function shadingSession(ed: Editor, side: Side, p: Pt, palette: RGBA[]): Session | null {
+  const layer = ed.drawableLayer();
+  if (!layer) return null;
+  if (!palette.length) {
+    ed.toast('shading.noPalette');
+    return null;
+  }
+  const grid = celOf(ed.doc, layer).grid;
+  const dir = ed.opts(side).shadeDir === 'next' ? 1 : -1;
+  const brush: Brush = { ...ed.brushFor(side), hardness: 1 };
+  const tx = new Transaction('history.shading');
+  const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
+  const painter = new Painter(grid, tx, [0, 0, 0, 0], 'paint', false, mirror, ed.doc.selection, ed.wrapStrokes);
+  const keys = palette.map((c) => c.join(','));
+  painter.map = (o, out) => {
+    if (!o[3]) return false;
+    const i = keys.indexOf(`${o[0]},${o[1]},${o[2]},${o[3]}`);
+    const c = palette[i + dir];
+    if (i < 0 || !c) return false;
+    out[0] = c[0];
+    out[1] = c[1];
+    out[2] = c[2];
+    out[3] = c[3];
+    return true;
+  };
+  const stroke = new Stroke(painter, brush, false);
+  const flush = () => {
+    const d = painter.takeDirty();
+    if (d) ed.markDirty(grid, d);
+  };
+  stroke.start(p);
+  flush();
+  return {
+    allPoints: true,
+    move(q) {
+      stroke.to(q);
+      flush();
+    },
+    up() {
+      flush();
+      ed.commit(tx);
+    },
+    cancel() {
+      tx.revert(ed.markDirty);
+    }
+  };
+}
+
+/** Gradient: drag from the start to the end; fills the selection (or the layer). Shift snaps to 45 degrees. */
+export function gradientSession(ed: Editor, side: Side, p: Pt): Session | null {
+  const layer = ed.drawableLayer();
+  if (!layer) return null;
+  const grid = celOf(ed.doc, layer).grid;
+  const o = ed.opts(side);
+  const c0 = ed.colorFor(side), c1 = ed.colorFor(other(side));
+  const sel = ed.doc.selection;
+  const area = sel?.bounds ?? { x: 0, y: 0, w: grid.width, h: grid.height };
+  const tx = new Transaction('history.gradient');
+  const col = [0, 0, 0, 0], cur = [0, 0, 0, 0], res = [0, 0, 0, 0];
+  let end = p;
+  const draw = (mods?: Mods) => {
+    tx.revert(ed.markDirty);
+    const b = mods?.shift ? dragBox(p, end, { shift: true, ctrl: false }, true).b : end;
+    const spec: GradientSpec = { a: p, b, type: o.gradType, steps: o.gradSteps, dither: o.gradDither, c0, c1 };
+    for (let y = area.y; y < area.y + area.h; y++)
+      for (let x = area.x; x < area.x + area.w; x++) {
+        if (sel && !sel.mask[y * grid.width + x]) continue;
+        tx.touchPixel(grid, x, y);
+        grid.read(x, y, cur);
+        if (ed.alphaLock && !cur[3]) continue;
+        gradColor(spec, x, y, col);
+        const sa = col[3] / 255, da = cur[3] / 255;
+        const oa = sa + da * (1 - sa);
+        if (oa <= 0) continue;
+        for (let k = 0; k < 3; k++) res[k] = Math.round((col[k] * sa + cur[k] * da * (1 - sa)) / oa);
+        res[3] = ed.alphaLock ? cur[3] : Math.round(oa * 255);
+        grid.write(x, y, res);
+      }
+    ed.markDirty(grid, area);
+  };
+  draw();
+  return {
+    move(q, mods) {
+      end = q;
+      draw(mods);
+    },
+    up(q, mods) {
+      end = q;
+      draw(mods);
+      ed.commit(tx);
+      ed.rememberColor(c0);
     },
     cancel() {
       tx.revert(ed.markDirty);
@@ -214,13 +314,13 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
     }
     const mode = kind === 'line' ? 'outline' : o().shapeFill;
     if (mode !== 'outline' && fillFn) {
-      const fp = new Painter(grid, tx, fillColor, 'paint', ed.alphaLock, mirror, clip);
+      const fp = new Painter(grid, tx, fillColor, 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
       fillFn((x, y) => fp.plot(x, y));
       const d = fp.takeDirty();
       if (d) ed.markDirty(grid, d);
     }
     if (mode !== 'fill') {
-      const op = new Painter(grid, tx, strokeColor, 'paint', ed.alphaLock, mirror, clip);
+      const op = new Painter(grid, tx, strokeColor, 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
       for (const q of outline) op.dab(q.x, q.y, brush);
       const d = op.takeDirty();
       if (d) ed.markDirty(grid, d);
@@ -475,13 +575,14 @@ export function panSession(ed: Editor, screen: { x: number; y: number }): Sessio
   };
 }
 
-/** Alt + right drag: left/right = size, up/down = hardness. Shift adjusts the right-button brush. */
+/** Alt + right drag: left/right = size only (hardness is changed by typing it). Shift = right-button brush. */
 export function brushAdjustSession(ed: Editor, screen: { x: number; y: number }, side: Side): Session {
   const start = { ...ed.brushFor(side) };
   return {
     move(_p, _m, s) {
       const dx = s.x - screen.x, dy = s.y - screen.y;
-      ed.setBrush(side, { size: start.size + dx / 6, hardness: start.hardness - dy / 200 });
+      void dy;
+      ed.setBrush(side, { size: start.size + dx / 6 });
       ed.brushAdjust = { side, x: screen.x, y: screen.y };
     },
     up() {

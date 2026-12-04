@@ -6,6 +6,7 @@
   import LayerPanel from '../panels/LayerPanel.svelte';
   import NavigatorPanel from '../panels/NavigatorPanel.svelte';
   import HistoryPanel from '../panels/HistoryPanel.svelte';
+  import BrushesPanel from '../panels/BrushesPanel.svelte';
 
   let { id, dock = 'right' }: { id: PanelId; dock?: DockId } = $props();
 </script>
@@ -20,6 +21,8 @@
   <LayerPanel {dock} />
 {:else if id === 'navigator'}
   <NavigatorPanel />
+{:else if id === 'brushes'}
+  <BrushesPanel />
 {:else if id === 'history'}
   <HistoryPanel />
 {/if}

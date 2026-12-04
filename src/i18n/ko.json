@@ -102,16 +102,16 @@
     "pointer": "선택 화살표"
   },
   "brush": {
-    "adjustReadout": "크기 {size}px, 경도 {hardness}%",
+    "adjustReadout": "크기 {size}px",
     "circle": "원",
     "square": "네모",
     "hardness": "경도",
     "size": "크기",
     "preset": "브러시 모양",
-    "hint": "Shift+드래그: 직선, [ ]: 크기, Alt+우클릭 끌기: 크기와 경도, Alt+클릭: 스포이드",
+    "hint": "Shift+드래그: 직선, [ ]: 크기, Alt+우클릭 끌기: 크기, Alt+클릭: 스포이드",
     "sizeToast": "{side} 브러시 {size}px",
-    "hintLeft": "Shift+클릭: 마지막 점에서 직선\n[ ]: 크기 줄이기/키우기\nAlt+우클릭 끌기: 좌우 크기, 상하 경도\nAlt+클릭: 스포이드",
-    "hintRight": "Shift+[ ]: 크기 줄이기/키우기\nAlt+Shift+우클릭 끌기: 좌우 크기, 상하 경도",
+    "hintLeft": "Shift+클릭: 마지막 점에서 직선\n[ ]: 크기 줄이기/키우기\nAlt+우클릭 끌기(좌우): 크기\nAlt+클릭: 스포이드",
+    "hintRight": "Shift+[ ]: 크기 줄이기/키우기\nAlt+Shift+우클릭 끌기(좌우): 크기",
     "leftSmaller": "왼쪽 브러시 작게",
     "leftBigger": "왼쪽 브러시 크게",
     "rightSmaller": "오른쪽 브러시 작게",
@@ -301,7 +301,7 @@
     "shrink": "선택 축소",
     "border": "테두리만 남기기",
     "sameColor": "같은 색 전체 선택 (왼쪽 색)",
-    "layerPixels": "레이어 불투명한 곳 선택",
+    "layerPixels": "레이어 영역 선택",
     "crop": "선택 영역으로 자르기",
     "group": "그룹 만들기",
     "ungroup": "그룹 해제",
@@ -335,7 +335,13 @@
     "toolbarPos": "도구 막대 위치",
     "resetLayout": "기본 배치로",
     "openBackup": "백업에서 열기",
-    "workspace": "워크스페이스"
+    "workspace": "워크스페이스",
+    "pasteInPlace": "제자리에 붙여넣기",
+    "reopen": "최근 프로젝트 다시 열기",
+    "saveNamed": "저장: {name}",
+    "modify": "수정",
+    "centerSelection": "가운데로",
+    "wrapStrokes": "가장자리 넘어 그리기"
   },
   "newDoc": {
     "title": "새로 만들기",
@@ -491,7 +497,10 @@
     "shrinkSelection": "선택 축소",
     "soloLayer": "이 레이어만 보이기",
     "strokeSelection": "선택 외곽선 그리기",
-    "ungroup": "그룹 해제"
+    "ungroup": "그룹 해제",
+    "shading": "쉐이딩",
+    "gradient": "그라데이션",
+    "text": "글자"
   },
   "about": {
     "title": "버전 정보",
@@ -571,7 +580,8 @@
     "unknownType": "열 수 없는 파일이에요: {name}",
     "dropHere": "놓으면 열어요",
     "autoSaved": "자동 저장했어요: {name}",
-    "backupName": "{name} (백업 {time})"
+    "backupName": "{name} (백업 {time})",
+    "nothingToReopen": "다시 열 프로젝트가 없어요"
   },
   "historyPanel": {
     "start": "처음 상태"
@@ -635,7 +645,8 @@
     "dropHere": "여기에 붙이기",
     "resize": "크기 조절",
     "resizeDock": "패널 영역 크기 조절",
-    "tools": "도구 옵션"
+    "tools": "도구 옵션",
+    "brushes": "브러시"
   },
   "props": {
     "title": "프로젝트 속성",
@@ -805,7 +816,7 @@
     "mouseSpaceKey": "Space+끌기, 가운데 버튼 끌기",
     "mouseAltLeft": "임시 스포이드 (왼쪽 색)",
     "mouseAltLeftKey": "Alt+클릭",
-    "mouseAltRight": "브러시 크기(좌우)와 경도(상하)",
+    "mouseAltRight": "브러시 크기 (좌우로 끌기)",
     "mouseAltRightKey": "Alt+우클릭 끌기",
     "mouseAltKey": "도구를 오른쪽 버튼에 배정",
     "mouseAltKeyKey": "Alt+도구 키",
@@ -844,5 +855,62 @@
     "dockBack": "다시 붙이기",
     "dockBackTip": "이 패널을 편집 창에 다시 붙여요",
     "noProject": "열린 프로젝트가 없어요"
+  },
+  "brushes": {
+    "title": "내 브러시",
+    "custom": "내 브러시",
+    "defaultName": "브러시 {n}",
+    "made": "브러시를 만들었어요: {name}",
+    "empty": "브러시로 만들 그림이 없어요. 그린 곳을 선택하세요",
+    "tooBig": "브러시는 64×64까지 만들 수 있어요",
+    "tip": "{name} ({w}×{h}): 클릭은 왼쪽, 우클릭은 오른쪽, 두 번 클릭은 이름 바꾸기, 끌어서 순서 바꾸기",
+    "name": "브러시 이름",
+    "delete": "브러시 지우기",
+    "make": "선택 영역으로 브러시 만들기 (Ctrl+B)",
+    "keepColors": "브러시 색 그대로 쓰기"
+  },
+  "text": {
+    "input": "글자 입력",
+    "hint": "캔버스를 클릭하고 입력해요. Enter: 확정, Shift+Enter: 줄 바꿈, Esc: 취소. 확정하면 지금 레이어의 픽셀이 돼요. 갈무리 같은 픽셀 폰트는 표시된 원래 크기에서 가장 깨끗해요.",
+    "font": "폰트",
+    "search": "폰트 찾기",
+    "pixelOnly": "픽셀 폰트만",
+    "favorite": "즐겨찾기",
+    "nativeSize": "원래 크기 {size}px에서 가장 깨끗해요",
+    "sample": "가나다 Abc 123",
+    "pixelTag": "픽셀",
+    "size": "크기",
+    "style": "모양",
+    "bold": "굵게",
+    "italic": "기울임",
+    "align": "정렬",
+    "left": "왼쪽",
+    "center": "가운데",
+    "right": "오른쪽",
+    "lineHeight": "줄 간격",
+    "spacing": "자간",
+    "render": "표시",
+    "pixel": "픽셀",
+    "smooth": "부드럽게"
+  },
+  "shading": {
+    "dir": "방향",
+    "next": "팔레트 다음 칸",
+    "prev": "팔레트 이전 칸",
+    "noPalette": "팔레트가 비어 있어요",
+    "hint": "지나간 픽셀이 팔레트에서 한 칸씩 옮겨가요(한 번 칠할 때 한 칸). 팔레트에 없는 색은 그대로예요. 밝은 색에서 어두운 색 순서로 팔레트를 만들어 두면 좋아요."
+  },
+  "gradient": {
+    "type": "종류",
+    "linear": "선형",
+    "radial": "원형",
+    "steps": "단계",
+    "dither": "디더링",
+    "d_none": "없음",
+    "d_bayer2": "바이어 2×2",
+    "d_bayer4": "바이어 4×4",
+    "d_bayer8": "바이어 8×8",
+    "d_checker": "체커",
+    "hint": "끌면 누른 버튼의 색에서 반대쪽 버튼 색으로 칠해요. 선택 영역이 있으면 그 안만 칠해요. 단계가 0이면 부드럽게, 2 이상이면 그 수만큼 나누고 디더링으로 섞어요. Shift: 45도 단위"
   }
 }

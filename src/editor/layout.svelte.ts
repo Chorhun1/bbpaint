@@ -3,7 +3,7 @@
 import { newId } from '../model/doc';
 import { settings } from './settings.svelte';
 
-export const PANEL_IDS = ['tools', 'color', 'palette', 'layers', 'navigator', 'history'] as const;
+export const PANEL_IDS = ['tools', 'color', 'palette', 'brushes', 'layers', 'navigator', 'history'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 export type DockId = 'leftOuter' | 'left' | 'right' | 'rightOuter' | 'bottom';
 export const DOCK_IDS: DockId[] = ['leftOuter', 'left', 'right', 'rightOuter', 'bottom'];
@@ -32,7 +32,7 @@ export function defaultLayout(): Layout {
       left: { slots: [], size: 220 },
       right: {
         size: 392,
-        slots: [slot([stack(['tools'])], 0.55), slot([stack(['color'])], 1.55), slot([stack(['palette', 'navigator', 'history'])], 0.8)]
+        slots: [slot([stack(['tools'])], 0.55), slot([stack(['color'])], 1.55), slot([stack(['palette', 'brushes', 'navigator', 'history'])], 0.8)]
       },
       bottom: { size: 196, slots: [slot([stack(['layers'])])] }
     }

@@ -26,13 +26,16 @@ import {
 } from '../model/doc';
 import { TileGrid, type Rect } from '../model/tiles';
 import { toHex, type RGBA } from '../model/color';
-import type { Brush } from '../tools/painter';
+import { stamps, type Brush } from '../tools/painter';
 import { mirrorDefaults, type MirrorState } from '../tools/mirror';
 import type { Background } from '../render/renderer';
 import { Selection, combine, selectAll as selAllShape, wandShape, type SelMode } from '../model/selection';
 import { flatten, flattenNodes, bufferToGrid, type Blend } from '../model/blend';
 import { clearArea, cropImage, extract, flipImage, gridToImage, imageToGrid, resizeCanvasGrid, rotateImage, stamp } from '../model/pixels';
 import { resample, type ResampleMethod } from '../model/resample';
+import { opaqueBounds } from '../model/pixels';
+
+const opaqueBoundsOf = (g: TileGrid) => opaqueBounds(gridToImage(g));
 import type { Image } from '../io/png';
 import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
@@ -61,15 +64,15 @@ export const TOOLS: ToolDef[] = [
   { id: 'eraser', key: 'E', ready: true, drawing: true },
   { id: 'bucket', key: 'B', ready: true, drawing: true },
   { id: 'shape', key: 'S', ready: true, drawing: true },
-  { id: 'shading', key: 'U', ready: false, drawing: true },
-  { id: 'gradient', key: '', ready: false, drawing: true },
+  { id: 'shading', key: 'U', ready: true, drawing: true },
+  { id: 'gradient', key: '', ready: true, drawing: true },
   { id: 'eyedropper', key: 'O', ready: true, drawing: false },
   { id: 'wand', key: 'Q', ready: true, drawing: false },
   { id: 'select', key: 'R', ready: true, drawing: false },
   { id: 'lasso', key: 'F', ready: true, drawing: false },
   { id: 'move', key: 'M', ready: true, drawing: false },
   { id: 'hand', key: 'H', ready: true, drawing: false },
-  { id: 'text', key: 'T', ready: false, drawing: false }
+  { id: 'text', key: 'T', ready: true, drawing: false }
 ];
 
 export const toolDef = (id: ToolId): ToolDef => TOOLS.find((x) => x.id === id)!;
@@ -96,6 +99,21 @@ export type ToolOpts = {
   wandContiguous: boolean;
   wandSource: 'layer' | 'composite';
   lassoMode: 'free' | 'polygon';
+  shadeDir: 'next' | 'prev'; // along the palette order
+  gradType: 'linear' | 'radial';
+  gradSteps: number; // 0 = smooth
+  gradDither: 'none' | 'bayer2' | 'bayer4' | 'bayer8' | 'checker';
+};
+
+export type TextOpts = {
+  font: string;
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  align: 'left' | 'center' | 'right';
+  lineHeight: number; // %
+  spacing: number; // px between letters
+  render: 'pixel' | 'smooth';
 };
 
 const defaultOpts = (): ToolOpts => ({
@@ -113,7 +131,11 @@ const defaultOpts = (): ToolOpts => ({
   wandTolerance: 0,
   wandContiguous: true,
   wandSource: 'layer',
-  lassoMode: 'free'
+  lassoMode: 'free',
+  shadeDir: 'next',
+  gradType: 'linear',
+  gradSteps: 0,
+  gradDither: 'bayer4'
 });
 
 export const ZOOM_STEPS = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
@@ -174,9 +196,14 @@ export class Editor {
   leftBrush = $state<Brush>({ shape: 'square', size: 1, hardness: 1 });
   rightBrush = $state<Brush>({ shape: 'square', size: 1, hardness: 1 });
   leftOpts = $state<ToolOpts>(defaultOpts());
-  rightOpts = $state<ToolOpts>(defaultOpts());
+  rightOpts = $state<ToolOpts>({ ...defaultOpts(), shadeDir: 'prev' });
+  textOpts = $state<TextOpts>({ font: 'Galmuri11', size: 12, bold: false, italic: false, align: 'left', lineHeight: 120, spacing: 0, render: 'pixel' });
+  /** Text being typed on the canvas (text tool). */
+  textEdit = $state<{ x: number; y: number; side: Side; value: string } | null>(null);
 
   pixelPerfect = $state(true);
+  /** Strokes that leave one edge come back on the other (handy with tile mode). */
+  wrapStrokes = $state(false);
   /** Stroke stabiliser 0 (off) .. 10: the brush trails the pointer on a short string. */
   smoothing = $state(0);
   alphaLock = $state(false);
@@ -1077,15 +1104,16 @@ export class Editor {
   }
 
   /** Pastes into the active layer (asNewLayer = into a new layer above). The pasted area becomes the selection. */
-  paste(clip: Clip | null = this.clip, asNewLayer = false): void {
+  /** Ctrl+V: in the middle of what is on screen. Ctrl+Alt+V (inPlace): where it was copied from. */
+  paste(clip: Clip | null = this.clip, asNewLayer = false, inPlace = false): void {
     if (!clip) {
       this.toast('edit.nothingToPaste');
       return;
     }
     const d = this.doc;
-    // keep the original spot when it is on the canvas, otherwise centre it in the view
     let { x, y } = clip;
-    if (x < 0 || y < 0 || x + clip.img.width > d.width || y + clip.img.height > d.height) {
+    const off = x < 0 || y < 0 || x + clip.img.width > d.width || y + clip.img.height > d.height;
+    if (!inPlace || off) {
       const c = this.toDoc(this.stageSize.w / 2, this.stageSize.h / 2);
       x = Math.round(Math.max(0, Math.min(d.width - clip.img.width, c.x - clip.img.width / 2)));
       y = Math.round(Math.max(0, Math.min(d.height - clip.img.height, c.y - clip.img.height / 2)));
@@ -1134,6 +1162,42 @@ export class Editor {
       },
       sel ? { before: sel, after: after && !after.isEmpty() ? after : null } : undefined
     );
+  }
+
+  /** Ctrl+B: the selected pixels (or the layer's drawing) become a brush (at most 64 x 64). */
+  makeBrush(): void {
+    const n = this.activeNode;
+    if (n?.kind !== 'pixel') return this.toast('layers.noPixelLayer');
+    const grid = celOf(this.doc, n).grid;
+    const sel = this.doc.selection;
+    let img = extract(grid, sel);
+    if (img && !sel) {
+      const b = opaqueBounds(img);
+      img = b ? { ...cropImage(img, b), x: b.x, y: b.y } : null;
+    }
+    if (!img || !opaqueBounds(img)) return this.toast('brushes.empty');
+    const b = opaqueBounds(img)!;
+    const tight = cropImage(img, b);
+    if (tight.width > 64 || tight.height > 64) return this.toast('brushes.tooBig');
+    const id = newId('brush');
+    const list = settings.v.customBrushes;
+    const name = t('brushes.defaultName', { n: list.length + 1 });
+    let s = '';
+    for (let i = 0; i < tight.data.length; i += 0x8000) s += String.fromCharCode(...tight.data.subarray(i, i + 0x8000));
+    settings.set({ customBrushes: [...list, { id, name, w: tight.width, h: tight.height, b64: btoa(s) }] });
+    syncStamps();
+    this.setBrush('left', { shape: 'custom', customId: id });
+    this.toast('brushes.made', { name });
+  }
+
+  /** Moves the selected pixels (or the whole layer content) to the middle of the canvas. */
+  centerSelection(): void {
+    const n = this.activeNode;
+    if (n?.kind !== 'pixel') return;
+    const b = this.doc.selection?.bounds ?? opaqueBoundsOf(celOf(this.doc, n).grid);
+    if (!b) return;
+    const dx = Math.round((this.doc.width - b.w) / 2 - b.x), dy = Math.round((this.doc.height - b.h) / 2 - b.y);
+    if (dx || dy) this.nudge(dx, dy);
   }
 
   /** Shift+H / Shift+V: flips the selected pixels, or the active layers when nothing is selected. */
@@ -1299,6 +1363,18 @@ export class Editor {
   }
 }
 
+/** Keeps the custom brush pictures in sync with settings. */
+export function syncStamps(): void {
+  stamps.clear();
+  for (const b of settings.v.customBrushes) {
+    try {
+      stamps.set(b.id, { id: b.id, name: b.name, w: b.w, h: b.h, data: Uint8ClampedArray.from(atob(b.b64), (c) => c.charCodeAt(0)) });
+    } catch {
+      /* a broken entry is skipped */
+    }
+  }
+}
+
 // ---------- panel windows ----------
 // A panel moved to its own window runs this same code with ?satellite=<panel>. Its editor only
 // mirrors the main window: actions are sent to the main window, which owns the document.
@@ -1308,7 +1384,7 @@ const FORWARD = new Set([
   'setTool', 'setOpts', 'setColor', 'swapColors', 'setBrush', 'rememberColor', 'selectLayer', 'setActiveLayer', 'toggleVisible', 'toggleLock',
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
-  'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll'
+  'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush'
 ]);
 const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock']);
 

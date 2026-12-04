@@ -7,12 +7,13 @@
   // (left / right / bottom), status bar, dialogs. Shows the start home when asked or when nothing is open.
   import { onMount } from 'svelte';
   import { t } from '../i18n';
-  import { editor as ed } from './state.svelte';
+  import { editor as ed, syncStamps } from './state.svelte';
   import { settings } from './settings.svelte';
   import { layout, PANEL_IDS } from './layout.svelte';
   import { palettes } from './palette.svelte';
   import { ui } from './ui.svelte';
-  import { COMMANDS, comboOf, dispatchKey, setDevScreen } from './commands';
+  import { COMMANDS, comboOf, dispatchKey, setDevScreen, shortcutText } from './commands';
+  import { fileName as fileNameOf } from '../lib/ipc';
   import * as files from './fileOps';
   import { jsonDelete, jsonList, onCloseRequested, onFileDrop, type NamedJson } from '../lib/ipc';
   import MenuBar, { type Menu, type MenuItem } from './MenuBar.svelte';
@@ -31,6 +32,7 @@
   import SettingsDialog from './dialogs/SettingsDialog.svelte';
   import SmallDialogs from './dialogs/SmallDialogs.svelte';
   import { recentList, type RecentRow, type BackupRow } from '../lib/ipc';
+  import { loadFonts } from '../tools/fonts';
   import { broadcast, dockPanelWindow, openPanelWindow, startHub } from './remote';
 
   let { iconVersion = 0, onDevScreen }: { iconVersion?: number; onDevScreen: () => void } = $props();
@@ -54,6 +56,8 @@
     if (booted) return;
     booted = true;
     layout.load();
+    syncStamps();
+    void loadFonts();
     void palettes.load();
     files.startAutosave();
     void onCloseRequested(() => files.confirmQuit());
@@ -81,6 +85,12 @@
     void ed.active;
     void ed.histRev;
     void refreshLists();
+  });
+
+  // custom brush pictures follow the settings (also when another window changed them)
+  $effect(() => {
+    void settings.v.customBrushes;
+    syncStamps();
   });
 
   // panel windows follow every change
@@ -112,6 +122,7 @@
       items: () => [
         cmd('file.new'),
         cmd('file.open'),
+        cmd('file.reopen'),
         {
           kind: 'sub',
           label: t('menu.recent'),
@@ -119,7 +130,7 @@
           items: () => recent.slice(0, 12).map((r) => ({ kind: 'item', label: r.name, action: () => void files.openPath(r.path) }))
         },
         sep,
-        cmd('file.save'),
+        { kind: 'item', label: ed.tabs.length && ed.tab.path ? t('menu.saveNamed', { name: fileNameOf(ed.tab.path) }) : t('menu.save'), shortcut: shortcutText('file.save'), disabled: !ed.tabs.length, action: () => void files.save() },
         cmd('file.saveAs'),
         {
           kind: 'sub',
@@ -153,6 +164,7 @@
         cmd('edit.cut'),
         cmd('edit.copy'),
         cmd('edit.paste'),
+        cmd('edit.pasteInPlace'),
         cmd('edit.pasteNewLayer'),
         cmd('edit.clear'),
         cmd('edit.fill'),
@@ -160,14 +172,26 @@
         sep,
         cmd('edit.flipH'),
         cmd('edit.flipV'),
-        later('menu.makeBrush'),
+        cmd('edit.makeBrush'),
         sep,
-        cmd('edit.shortcuts')
+        cmd('edit.shortcuts'),
+        cmd('file.settings')
       ]
     },
     {
       key: 'menu.select',
-      items: () => [cmd('select.all'), cmd('select.none'), cmd('select.reselect'), cmd('select.invert'), sep, cmd('select.grow'), cmd('select.shrink'), cmd('select.border'), sep, cmd('select.sameColor'), cmd('select.layerPixels'), cmd('select.crop')]
+      items: () => [
+        cmd('select.all'),
+        cmd('select.none'),
+        cmd('select.reselect'),
+        cmd('select.invert'),
+        cmd('select.layerPixels'),
+        cmd('select.sameColor'),
+        cmd('select.wrap'),
+        { kind: 'sub', label: t('menu.modify'), disabled: !ed.tabs.length, items: () => [cmd('select.grow'), cmd('select.shrink'), cmd('select.border'), cmd('select.center')] },
+        sep,
+        cmd('select.crop')
+      ]
     },
     {
       key: 'menu.layer',
@@ -334,6 +358,11 @@
     }
     const combo = comboOf(e);
     // Ctrl+V: the paste event carries images copied in other programs; fall back after a moment
+    if (combo === 'Ctrl+Alt+V') {
+      e.preventDefault();
+      void files.pasteFromSystem(false, null, true);
+      return;
+    }
     if (combo === 'Ctrl+V' || combo === 'Ctrl+Shift+V') {
       pasteHandled = false;
       const asNew = combo === 'Ctrl+Shift+V';

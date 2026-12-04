@@ -10,6 +10,9 @@
   import type { BrushShape } from '../../tools/painter';
   import type { SelMode } from '../../model/selection';
   import { toolIcon } from '../toolIcons';
+  import { settings } from '../settings.svelte';
+  import Select from '../../ui/Select.svelte';
+  import TextOptions from './TextOptions.svelte';
 
   let { side }: { side: Side } = $props();
 
@@ -25,7 +28,7 @@
     if (tool === 'brush' || tool === 'eraser') return t(side === 'left' ? 'brush.hintLeft' : 'brush.hintRight');
     if (tool === 'select' || tool === 'wand') return t('select.hint');
     if (tool === 'lasso') return t(o.lassoMode === 'polygon' ? 'select.hintPolygon' : 'select.hint');
-    const keys: Partial<Record<string, string>> = { pointer: 'pointer.hint', bucket: 'bucket.hint', shape: 'shape.hint', eyedropper: 'eyedropper.hint', move: 'move.hint', hand: 'hand.hint' };
+    const keys: Partial<Record<string, string>> = { shading: 'shading.hint', gradient: 'gradient.hint', text: 'text.hint', pointer: 'pointer.hint', bucket: 'bucket.hint', shape: 'shape.hint', eyedropper: 'eyedropper.hint', move: 'move.hint', hand: 'hand.hint' };
     return keys[tool] ? t(keys[tool]!) : '';
   });
 
@@ -41,10 +44,11 @@
     { value: 'fill', label: t('shape.fill') },
     { value: 'both', label: t('shape.both') }
   ];
-  const brushShapes: { value: BrushShape; label: string }[] = [
+  const brushShapes = $derived<{ value: BrushShape; label: string }[]>([
     { value: 'square', label: t('brush.square') },
-    { value: 'circle', label: t('brush.circle') }
-  ];
+    { value: 'circle', label: t('brush.circle') },
+    ...(settings.v.customBrushes.length ? [{ value: 'custom' as BrushShape, label: t('brushes.custom') }] : [])
+  ]);
   const selModes: { value: SelMode; label: string }[] = [
     { value: 'replace', label: t('select.modeReplace') },
     { value: 'add', label: t('select.modeAdd') },
@@ -68,8 +72,33 @@
 <div class="form">
   {#if !def.ready}
     <span class="dim">{t('tools.notReadySuffix')}</span>
+  {:else if tool === 'shading'}
+    <div class="row">
+      <span class="lbl" style:width="{LW}px">{t('shading.dir')}</span>
+      <Seg label={t('shading.dir')} options={[{ value: 'next', label: t('shading.next') }, { value: 'prev', label: t('shading.prev') }]} value={o.shadeDir} onchange={(v) => set({ shadeDir: v as 'next' | 'prev' })} />
+    </div>
+    <div class="row"><NumberField label={t('brush.size')} labelWidth={LW} unit={t('units.px')} min={1} max={64} width={0} value={brush.size} onchange={(v) => ed.setBrush(side, { size: v })} /></div>
+  {:else if tool === 'gradient'}
+    <div class="row">
+      <span class="lbl" style:width="{LW}px">{t('gradient.type')}</span>
+      <Seg label={t('gradient.type')} options={[{ value: 'linear', label: t('gradient.linear') }, { value: 'radial', label: t('gradient.radial') }]} value={o.gradType} onchange={(v) => set({ gradType: v as 'linear' | 'radial' })} />
+    </div>
+    <div class="row"><NumberField label={t('gradient.steps')} labelWidth={LW} min={0} max={32} width={0} value={o.gradSteps} onchange={(v) => set({ gradSteps: v })} /></div>
+    <div class="row">
+      <span class="lbl" style:width="{LW}px">{t('gradient.dither')}</span>
+      <Select label={t('gradient.dither')} options={(['none', 'bayer2', 'bayer4', 'bayer8', 'checker'] as const).map((d) => ({ value: d, label: t(`gradient.d_${d}`) }))} value={o.gradDither} onchange={(v) => set({ gradDither: v })} />
+    </div>
+  {:else if tool === 'text'}
+    <TextOptions />
   {:else if tool === 'brush' || tool === 'eraser'}
-    <div class="row"><span class="lbl" style:width="{LW}px">{t('brush.shape')}</span><Seg label={t('brush.preset')} options={brushShapes} value={brush.shape} onchange={(v) => ed.setBrush(side, { shape: v })} /></div>
+    <div class="row"><span class="lbl" style:width="{LW}px">{t('brush.shape')}</span><Seg label={t('brush.preset')} options={brushShapes} value={brush.shape} onchange={(v) => ed.setBrush(side, { shape: v, customId: v === 'custom' ? (brush.customId ?? settings.v.customBrushes[0]?.id) : brush.customId })} /></div>
+    {#if brush.shape === 'custom'}
+      <div class="row">
+        <span class="lbl" style:width="{LW}px"></span>
+        <Select label={t('brushes.title')} options={settings.v.customBrushes.map((b) => ({ value: b.id, label: b.name }))} value={brush.customId ?? ''} onchange={(v) => ed.setBrush(side, { customId: v })} />
+      </div>
+      {#if tool === 'brush'}<div class="row"><span class="lbl" style:width="{LW}px"></span><Check label={t('brushes.keepColors')} checked={!!brush.keepColors} onchange={(v) => ed.setBrush(side, { keepColors: v })} /></div>{/if}
+    {/if}
     <div class="row"><NumberField label={t('brush.size')} labelWidth={LW} unit={t('units.px')} min={1} max={64} width={0} value={brush.size} onchange={(v) => ed.setBrush(side, { size: v })} /></div>
     <div class="row"><NumberField label={t('brush.hardness')} labelWidth={LW} unit={t('units.percent')} min={0} max={100} width={0} value={Math.round(brush.hardness * 100)} onchange={(v) => ed.setBrush(side, { hardness: v / 100 })} /></div>
   {:else if tool === 'bucket'}

@@ -243,6 +243,11 @@ export async function recoveryDelete(id: string): Promise<void> {
   lsSet('recovery', list);
 }
 
+export async function fontList(): Promise<string[]> {
+  if (isTauri()) return invoke<string[]>('font_list');
+  return [];
+}
+
 // ---------- backups ----------
 export type BackupRow = { path: string; savedMs: number; size: number };
 const browserBackups = new Map<string, BackupRow[]>();

@@ -121,6 +121,22 @@ fn backup_list(path: String, state: State<'_, AppState>) -> Vec<files::BackupFil
     files::backup_list(&state.paths.data_dir.join("backups"), std::path::Path::new(&path))
 }
 
+/// Font files the user put in the data folder's fonts folder.
+#[tauri::command]
+fn font_list(state: State<'_, AppState>) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(state.paths.data_dir.join("fonts")) else { return Vec::new() };
+    let mut out: Vec<String> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            matches!(p.extension().and_then(|x| x.to_str()).map(|x| x.to_ascii_lowercase()).as_deref(), Some("ttf" | "otf" | "woff" | "woff2"))
+        })
+        .map(|p| p.display().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
 // ---------- library ----------
 
 #[tauri::command]
@@ -202,6 +218,7 @@ pub fn run() {
             recovery_list,
             recovery_delete,
             backup_before_save,
+            font_list,
             backup_list,
             palette_list,
             palette_save,

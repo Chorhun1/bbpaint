@@ -8,15 +8,39 @@ import type { Selection } from '../model/selection';
 
 export type PaintMode = 'paint' | 'erase';
 
-export type BrushShape = 'square' | 'circle';
-export type Brush = { shape: BrushShape; size: number; hardness: number }; // hardness 0..1
+export type BrushShape = 'square' | 'circle' | 'custom';
+/** hardness 0..1. A custom brush is a small picture (customId) used as the stamp. */
+export type Brush = { shape: BrushShape; size: number; hardness: number; customId?: string; keepColors?: boolean };
 
-export type Footprint = { dx: number; dy: number; cov: number }[];
+/** Custom brush pictures by id (RGBA straight alpha). Filled from settings. */
+export type Stamp = { id: string; name: string; w: number; h: number; data: Uint8ClampedArray };
+export const stamps = new Map<string, Stamp>();
+
+export type Footprint = { dx: number; dy: number; cov: number; c?: [number, number, number, number] }[];
 
 const footprintCache = new Map<string, Footprint>();
 
 /** Pixels covered by a brush centred on a point. Odd sizes centre exactly; even sizes lean up-left. */
 export function footprint(b: Brush): Footprint {
+  if (b.shape === 'custom') {
+    const st = b.customId ? stamps.get(b.customId) : undefined;
+    if (st) {
+      const key = `custom:${st.id}:${st.w}x${st.h}`;
+      const hit = footprintCache.get(key);
+      if (hit) return hit;
+      const out: Footprint = [];
+      const ox = Math.floor((st.w - 1) / 2), oy = Math.floor((st.h - 1) / 2);
+      for (let y = 0; y < st.h; y++)
+        for (let x = 0; x < st.w; x++) {
+          const i = (y * st.w + x) * 4;
+          const a = st.data[i + 3];
+          if (a) out.push({ dx: x - ox, dy: y - oy, cov: a / 255, c: [st.data[i], st.data[i + 1], st.data[i + 2], 255] });
+        }
+      footprintCache.set(key, out);
+      return out;
+    }
+    b = { ...b, shape: 'square' };
+  }
   const key = `${b.shape}:${b.size}:${b.hardness}`;
   const hit = footprintCache.get(key);
   if (hit) return hit;
@@ -59,7 +83,8 @@ export class Painter {
     private mode: PaintMode,
     private alphaLock: boolean,
     private mirror: MirrorState | null,
-    private clip: Selection | null = null
+    private clip: Selection | null = null,
+    private wrap = false
   ) {}
 
   private original(x: number, y: number, out: number[]): void {
@@ -87,6 +112,17 @@ export class Painter {
     }
   }
 
+  /** Colour mapping instead of painting (shading): return false to leave the pixel alone. */
+  map: ((orig: number[], out: number[]) => boolean) | null = null;
+
+  /** Paints one pixel with its own colour (custom brushes that keep their colours). */
+  plotColor(x: number, y: number, c: RGBA, coverage = 1): void {
+    const keep = this.color;
+    this.color = c;
+    this.plot(x, y, coverage);
+    this.color = keep;
+  }
+
   /** Paints one pixel (and its mirror images) with the given coverage 0..1. */
   plot(x: number, y: number, coverage = 1): void {
     const pts = this.mirror ? mirrorPixels(this.mirror, x, y) : [[x, y] as [number, number]];
@@ -98,6 +134,10 @@ export class Painter {
 
   private plotOne(x: number, y: number, coverage: number): void {
     const g = this.grid;
+    if (this.wrap) {
+      x = ((x % g.width) + g.width) % g.width;
+      y = ((y % g.height) + g.height) % g.height;
+    }
     if (!g.inBounds(x, y)) return;
     const idx = y * g.width + x;
     if (this.clip && !this.clip.mask[idx]) return;
@@ -109,7 +149,9 @@ export class Painter {
     if (this.alphaLock && o[3] === 0) return;
     this.cov.set(idx, coverage);
     const r = this.res;
-    if (this.mode === 'erase') {
+    if (this.map) {
+      if (!this.map(o, r)) return;
+    } else if (this.mode === 'erase') {
       r[0] = o[0];
       r[1] = o[1];
       r[2] = o[2];
@@ -148,7 +190,11 @@ export class Painter {
   }
 
   dab(x: number, y: number, brush: Brush): void {
-    for (const p of footprint(brush)) this.plot(x + p.dx, y + p.dy, p.cov);
+    const keep = brush.shape === 'custom' && brush.keepColors && this.mode === 'paint' && !this.map;
+    for (const p of footprint(brush)) {
+      if (keep && p.c) this.plotColor(x + p.dx, y + p.dy, p.c, p.cov);
+      else this.plot(x + p.dx, y + p.dy, p.cov);
+    }
   }
 
   takeDirty(): Rect | null {

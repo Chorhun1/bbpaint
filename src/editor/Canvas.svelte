@@ -14,6 +14,8 @@
     brushSession,
     bucketSession,
     eyedropperSession,
+    gradientSession,
+    shadingSession,
     lassoSession,
     moveSession,
     panSession,
@@ -26,6 +28,11 @@
     type Session
   } from './sessions';
   import { toolCursor } from './cursors';
+  import { palettes } from './palette.svelte';
+  import { rasterText, fontCss } from '../tools/text';
+  import { Transaction } from '../model/history';
+  import { celOf } from '../model/doc';
+  import { stamp } from '../model/pixels';
   import { t } from '../i18n';
 
   let { spaceDown = false, altDown = false, shiftDown = false, ctrlDown = false }: { spaceDown?: boolean; altDown?: boolean; shiftDown?: boolean; ctrlDown?: boolean } = $props();
@@ -138,6 +145,8 @@
     void ed.leftTool;
     void ed.selRev;
     void ed.active;
+    void ed.textEdit;
+    void ed.textOpts;
     void settings.v;
     schedule();
   });
@@ -339,6 +348,33 @@
       ctx.strokeRect(Math.round(x) - 0.5, Math.round(y) - 0.5, Math.max(1, w) + 1, Math.max(1, h) + 1);
       ctx.strokeStyle = '#fff';
       ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
+    }
+
+    // text being typed: show it as it will become pixels
+    const te = ed.textEdit;
+    if (te) {
+      const img = rasterText(te.value || ' ', ed.textOpts, ed.colorFor(te.side));
+      if (img) {
+        const tmp = document.createElement('canvas');
+        tmp.width = img.width;
+        tmp.height = img.height;
+        tmp.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        const [x, y, w, h] = rectOf(te.x, te.y, img.width, img.height);
+        if (ed.flipView) {
+          ctx.translate(x * 2 + w, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(tmp, x, y, w, h);
+        ctx.restore();
+      }
+      const [bx, by, bw, bh] = rectOf(te.x, te.y, Math.max(4, img?.width ?? ed.textOpts.size), Math.max(4, img?.height ?? ed.textOpts.size));
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = accent();
+      ctx.strokeRect(Math.round(bx) - 0.5, Math.round(by) - 0.5, Math.round(bw) + 1, Math.round(bh) + 1);
+      ctx.restore();
     }
 
     // mouse guide: lines through the pointer
@@ -594,6 +630,19 @@
       case 'bucket':
         next = bucketSession(ed, side, p, md);
         break;
+      case 'shading':
+        next = shadingSession(ed, side, p, palettes.colors());
+        break;
+      case 'gradient':
+        next = gradientSession(ed, side, p);
+        break;
+      case 'text':
+        if (ed.textEdit) commitText();
+        else if (ed.drawableLayer()) {
+          ed.textEdit = { x: p.x, y: p.y, side, value: '' };
+          requestAnimationFrame(() => textArea?.focus());
+        }
+        break;
       case 'shape':
         next = shapeSession(ed, side, p);
         break;
@@ -680,6 +729,38 @@
     else ed.pan(-e.deltaX, -e.deltaY);
   }
 
+  let textArea: HTMLTextAreaElement | undefined = $state();
+
+  /** Turns the typed text into pixels on the active layer (one undo step). */
+  function commitText() {
+    const te = ed.textEdit;
+    ed.textEdit = null;
+    if (!te || !te.value.trim()) return;
+    const layer = ed.drawableLayer();
+    if (!layer) return;
+    const img = rasterText(te.value, ed.textOpts, ed.colorFor(te.side));
+    if (!img) return;
+    const grid = celOf(ed.doc, layer).grid;
+    const tx = new Transaction('history.text');
+    const r = stamp(grid, tx, img, te.x, te.y);
+    if (r) ed.markDirty(grid, r);
+    ed.commit(tx);
+    ed.rememberColor(ed.colorFor(te.side));
+  }
+
+  function onTextKey(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      ed.textEdit = null;
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      // Enter finishes; Shift+Enter makes a new line. The last syllable is in the value already.
+      e.preventDefault();
+      requestAnimationFrame(commitText);
+    }
+  }
+
   function onKey(e: KeyboardEvent) {
     if (!poly.active) return;
     if (e.key === 'Escape') {
@@ -730,6 +811,9 @@
         return 'default';
       case 'text':
         return 'text';
+      case 'shading':
+      case 'gradient':
+        return toolCursor('cross');
       default:
         return toolCursor('cross');
     }
@@ -765,6 +849,24 @@
     <canvas bind:this={glCanvas}></canvas>
     <canvas bind:this={overlay} class="overlay"></canvas>
     <canvas bind:this={cursorCv} class="overlay" class:invert={settings.v.brushCursorInvert}></canvas>
+    {#if ed.textEdit}
+      {@const te = ed.textEdit}
+      <textarea
+        bind:this={textArea}
+        class="textin"
+        style:left="{ed.docX(te.x)}px"
+        style:top="{ed.docY(te.y)}px"
+        style:font={fontCss(ed.textOpts)}
+        style:transform="scale({ed.view.zoom})"
+        spellcheck="false"
+        aria-label={t('text.input')}
+        value={te.value}
+        oninput={(e) => {
+          ed.textEdit = { ...te, value: (e.currentTarget as HTMLTextAreaElement).value };
+        }}
+        onkeydown={onTextKey}
+        onpointerdown={(e) => e.stopPropagation()}></textarea>
+    {/if}
     {#if empty}
       <div class="empty">
         <p>{t('layers.emptyCanvas')}</p>
@@ -838,6 +940,23 @@
   }
   .overlay.invert {
     mix-blend-mode: difference;
+  }
+  .textin {
+    position: absolute;
+    transform-origin: 0 0;
+    min-width: 40px;
+    min-height: 1.2em;
+    padding: 0;
+    border: 0;
+    outline: none;
+    resize: none;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--ui-accent);
+    white-space: pre;
+    overflow: hidden;
+    line-height: 1.2;
+    field-sizing: content;
   }
   .empty {
     position: absolute;

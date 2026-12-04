@@ -8,6 +8,7 @@ import {
   quitApp,
   readFile,
   recentAdd,
+  recentList,
   recentRemove,
   recoveryDelete,
   recoveryList,
@@ -208,8 +209,19 @@ export async function closeTab(i = ed.active): Promise<boolean> {
     if (r === 'save' && !(await save(tab))) return false;
   }
   await recoveryDelete(tab.doc.id).catch(() => undefined);
+  if (tab.path) closedPaths.push(tab.path);
   ed.dropTab(ed.tabs.indexOf(tab));
   return true;
+}
+
+const closedPaths: string[] = [];
+/** Ctrl+Shift+T: opens the project closed last (or the most recent one). */
+export async function reopenLast(): Promise<void> {
+  const p = closedPaths.pop();
+  if (p) return openPath(p);
+  const r = (await recentList().catch(() => [])).find((x) => !ed.tabs.some((tab) => tab.path === x.path));
+  if (r) await openPath(r.path);
+  else ed.toast('files.nothingToReopen');
 }
 
 /** Window close button / File > Quit. Returns true when the app may close. */
@@ -287,7 +299,7 @@ export async function copyToSystem(cut = false): Promise<void> {
 }
 
 /** Paste from the system clipboard when it holds an image copied elsewhere, otherwise from bbpaint's own. */
-export async function pasteFromSystem(asNewLayer: boolean, file?: File | null): Promise<void> {
+export async function pasteFromSystem(asNewLayer: boolean, file?: File | null, inPlace = false): Promise<void> {
   if (!ed.clipFresh) {
     try {
       let blob: Blob | null = file ?? null;
@@ -306,14 +318,14 @@ export async function pasteFromSystem(asNewLayer: boolean, file?: File | null): 
           ed.openTab(docFromImage(img, t('files.pastedImage'), t('layers.defaultName', { n: 1 })));
           return;
         }
-        ed.paste({ img, x: -1, y: -1 }, asNewLayer);
+        ed.paste({ img, x: -1, y: -1 }, asNewLayer, false);
         return;
       }
     } catch {
       /* no permission or no image: fall back to the internal clipboard */
     }
   }
-  ed.paste(ed.clip, asNewLayer);
+  ed.paste(ed.clip, asNewLayer, inPlace);
 }
 
 /** bbpaint's own clipboard is newer than anything copied in other programs until the window loses focus. */
