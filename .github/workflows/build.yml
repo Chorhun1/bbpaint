@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -49,3 +52,20 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
+
+      # Also publish the installers as the "latest build" release, so they can be downloaded
+      # from the Releases page at any time (Actions build files expire).
+      - name: Publish latest build
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          cp src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi out/
+          (cd out && 7z a ../bbpaint-windows.zip ./*)
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build bbpaint-windows.zip out/* \
+            --title "bbpaint 최신 빌드 (${GITHUB_SHA::7})" \
+            --notes "main 브랜치에 올라온 최신 코드로 만든 설치 파일이에요. exe를 실행해서 설치하세요." \
+            --prerelease --target "$GITHUB_SHA"

@@ -208,7 +208,7 @@
     // guides
     if (ed.showGuides) {
       for (const g of ed.doc.guides) {
-        ctx.strokeStyle = g.id === nearGuide ? '#ffffff' : '#36c0ff';
+        ctx.strokeStyle = g.id === draggingGuide && guideOut ? 'rgba(255,80,80,0.7)' : g.id === nearGuide || g.id === draggingGuide ? '#ffffff' : '#36c0ff';
         ctx.beginPath();
         if (g.axis === 'x') {
           const X = Math.round(ed.docX(g.pos)) + 0.5;
@@ -433,25 +433,38 @@
     dragGuide(g.id, axis, e);
   }
 
+  /** Drags a guide. Letting go outside the picture (or on a ruler) removes it. */
   function dragGuide(id: string, axis: 'x' | 'y', e: PointerEvent) {
     sessionKind = 'guide';
+    draggingGuide = id;
+    let out = false;
     const move = (ev: PointerEvent) => {
       const r = host.getBoundingClientRect();
       const d = ed.toDoc(ev.clientX - r.left, ev.clientY - r.top);
       const pos = Math.round(axis === 'x' ? d.fx : d.fy);
-      ed.moveGuide(id, Math.max(0, Math.min(axis === 'x' ? ed.doc.width : ed.doc.height, pos)));
+      const max = axis === 'x' ? ed.doc.width : ed.doc.height;
+      const outside = ev.clientX < r.left || ev.clientY < r.top || ev.clientX > r.right || ev.clientY > r.bottom;
+      out = outside || pos < 0 || pos > max;
+      guideOut = out;
+      ed.moveGuide(id, Math.max(-1, Math.min(max + 1, pos)));
     };
-    const up = (ev: PointerEvent) => {
+    const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       sessionKind = null;
-      const r = host.getBoundingClientRect();
-      if (ev.clientX < r.left || ev.clientY < r.top || ev.clientX > r.right || ev.clientY > r.bottom) ed.moveGuide(id, null);
+      draggingGuide = null;
+      guideOut = false;
+      if (out) {
+        ed.moveGuide(id, null);
+        ed.toast('canvas.guideRemoved');
+      }
     };
     move(e);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   }
+  let draggingGuide: string | null = null;
+  let guideOut = $state(false);
 
   // ---------- input ----------
   function local(e: PointerEvent | WheelEvent | MouseEvent) {
@@ -478,7 +491,7 @@
     if (!ed.showGuides) return null;
     for (const g of ed.doc.guides) {
       const d = g.axis === 'x' ? Math.abs(ed.docX(g.pos) - s.x) : Math.abs(ed.docY(g.pos) - s.y);
-      if (d <= 3) return g.id;
+      if (d <= 4) return g.id;
     }
     return null;
   }
@@ -524,10 +537,16 @@
       sessionKind = 'axis';
       return;
     }
-    const g = e.button === 0 ? guideAt(s) : null;
-    if (g && (ed.leftTool === 'move' || md.ctrl)) {
+    const g = !spaceDown ? guideAt(s) : null;
+    if (g && e.button === 0) {
       const guide = ed.doc.guides.find((x) => x.id === g)!;
       dragGuide(g, guide.axis, e);
+      return;
+    }
+    if (g && e.button === 2) {
+      ed.moveGuide(g, null);
+      nearGuide = null;
+      ed.toast('canvas.guideRemoved');
       return;
     }
 
@@ -641,7 +660,10 @@
     void ed.overlayRev;
     if (!ed.tabs.length) return 'default';
     if (sessionKind === 'pan') return 'grabbing';
-    if (sessionKind === 'guide' || nearGuide) return 'move';
+    if (sessionKind === 'guide' || nearGuide) {
+      const g = ed.doc.guides.find((x) => x.id === (draggingGuide ?? nearGuide));
+      return g?.axis === 'x' ? 'col-resize' : 'row-resize';
+    }
     if (spaceDown) return 'grab';
     if (sessionKind === 'axis') return 'move';
     const tool = effectiveTool('left');
