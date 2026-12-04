@@ -3,6 +3,7 @@
 // then drawn on screen with nearest sampling.
 import { celOf, type Doc, type GroupNode } from '../model/doc';
 import { blendIndex, type Blend } from '../model/blend';
+import { ADJUST_GLSL, adjustIndex, type AdjustParams } from '../model/adjust';
 import { clipRect, unionRect, type Rect, type TileGrid } from '../model/tiles';
 
 export type View = { zoom: number; panX: number; panY: number };
@@ -25,6 +26,8 @@ uniform sampler2D uSrc;   // layer (straight alpha) or group result (premultipli
 uniform bool uSrcPremul;
 uniform float uOpacity;
 uniform int uMode;
+uniform sampler2D uBase;  // clipping base (its alpha limits the layer)
+uniform int uClip;        // 0 off, 1 base straight, 2 base premultiplied (same alpha either way)
 out vec4 outColor;
 float bl(int m, float cb, float cs) {
   if (m == 1) return cb * cs;
@@ -41,6 +44,7 @@ void main() {
   vec4 s = texture(uSrc, vUv);
   vec3 cs = uSrcPremul ? (s.a > 0.0 ? s.rgb / s.a : vec3(0.0)) : s.rgb;
   float as = s.a * uOpacity;
+  if (uClip > 0) as *= texture(uBase, vUv).a;
   float ab = d.a;
   vec3 cb = ab > 0.0 ? d.rgb / ab : vec3(0.0);
   vec3 mixed = vec3(
@@ -48,6 +52,27 @@ void main() {
     (1.0 - ab) * cs.g + ab * bl(uMode, cb.g, cs.g),
     (1.0 - ab) * cs.b + ab * bl(uMode, cb.b, cs.b));
   outColor = vec4(mixed * as + d.rgb * (1.0 - as), as + ab * (1.0 - as));
+}`;
+
+const ADJUST_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uDst;   // accumulated result, premultiplied
+uniform sampler2D uBase;
+uniform int uClip;
+uniform int uAdjType;
+uniform vec3 uAdj;
+uniform float uOpacity;
+out vec4 outColor;
+${ADJUST_GLSL}
+void main() {
+  vec4 d = texture(uDst, vUv);
+  if (d.a <= 0.0) { outColor = d; return; }
+  vec3 c = d.rgb / d.a;
+  float k = uOpacity;
+  if (uClip > 0) k *= texture(uBase, vUv).a;
+  vec3 r = mix(c, adjust(uAdjType, uAdj, c), k);
+  outColor = vec4(r * d.a, d.a);
 }`;
 
 const PRESENT_FS = `#version 300 es
@@ -95,6 +120,10 @@ export class Renderer {
   private gl: WebGL2RenderingContext;
   private layerProg: WebGLProgram;
   private presentProg: WebGLProgram;
+  private adjustProg: WebGLProgram;
+  /** Copies of group results used as clipping bases, one per depth. */
+  private bases: Target[] = [];
+  private emptyTex: WebGLTexture | null = null;
   private vao: WebGLVertexArrayObject;
   private celTex = new WeakMap<TileGrid, CelTex>();
   private allTex = new Set<WebGLTexture>();
@@ -110,12 +139,13 @@ export class Renderer {
     this.gl = gl;
     this.layerProg = this.program(QUAD_VS, LAYER_FS);
     this.presentProg = this.program(QUAD_VS, PRESENT_FS);
+    this.adjustProg = this.program(QUAD_VS, ADJUST_FS);
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    for (const p of [this.layerProg, this.presentProg]) {
+    for (const p of [this.layerProg, this.presentProg, this.adjustProg]) {
       const a = gl.getAttribLocation(p, 'aPos');
       gl.enableVertexAttribArray(a);
       gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
@@ -172,6 +202,9 @@ export class Renderer {
       this.gl.deleteFramebuffer(l.b.fbo);
     }
     this.levels = [];
+    for (const b of this.bases) this.gl.deleteFramebuffer(b.fbo);
+    this.bases = [];
+    this.emptyTex = null;
     this.compositeDirty = true;
   }
 
@@ -229,7 +262,7 @@ export class Renderer {
   }
 
   /** dst = blend(src over read) */
-  private blendInto(read: Target, write: Target, src: WebGLTexture, premul: boolean, opacity: number, mode: Blend) {
+  private blendInto(read: Target, write: Target, src: WebGLTexture, premul: boolean, opacity: number, mode: Blend, base: WebGLTexture | null = null) {
     const gl = this.gl;
     const p = this.layerProg;
     gl.bindFramebuffer(gl.FRAMEBUFFER, write.fbo);
@@ -245,8 +278,55 @@ export class Renderer {
     gl.uniform1i(this.u(p, 'uSrcPremul'), premul ? 1 : 0);
     gl.uniform1f(this.u(p, 'uOpacity'), opacity);
     gl.uniform1i(this.u(p, 'uMode'), blendIndex(mode));
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, base ?? this.empty());
+    gl.uniform1i(this.u(p, 'uBase'), 2);
+    gl.uniform1i(this.u(p, 'uClip'), base ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.activeTexture(gl.TEXTURE0);
+  }
+
+  private empty(): WebGLTexture {
+    if (!this.emptyTex) this.emptyTex = this.newTexture(1, 1, new Uint8Array(4));
+    return this.emptyTex;
+  }
+
+  /** write = adjust(read), mixed in by opacity (and the clipping base when given). */
+  private adjustInto(read: Target, write: Target, a: AdjustParams, opacity: number, base: WebGLTexture | null) {
+    const gl = this.gl;
+    const p = this.adjustProg;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, write.fbo);
+    gl.viewport(0, 0, write.w, write.h);
+    gl.useProgram(p);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, read.tex);
+    gl.uniform1i(this.u(p, 'uDst'), 0);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, base ?? this.empty());
+    gl.uniform1i(this.u(p, 'uBase'), 2);
+    gl.uniform1i(this.u(p, 'uClip'), base ? 1 : 0);
+    gl.uniform1i(this.u(p, 'uAdjType'), adjustIndex(a.type));
+    gl.uniform3f(this.u(p, 'uAdj'), a.a, a.b, a.c);
+    gl.uniform1f(this.u(p, 'uOpacity'), opacity);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  /** Keeps a copy of a group result so a clipping layer above can use its alpha. */
+  private baseCopy(depth: number, src: Target): WebGLTexture {
+    const gl = this.gl;
+    let t = this.bases[depth];
+    if (!t || t.w !== src.w || t.h !== src.h) {
+      t = this.target(src.w, src.h);
+      this.bases[depth] = t;
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, src.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.fbo);
+    gl.blitFramebuffer(0, 0, src.w, src.h, 0, 0, src.w, src.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    return t.tex;
   }
 
   /** Renders a group into its level's targets and returns the one holding the result. */
@@ -254,19 +334,38 @@ export class Renderer {
     const { a, b } = this.level(depth, doc.width, doc.height);
     let read = a, write = b;
     this.clear(read);
-    for (const child of g.children) {
-      if (!child.visible) continue;
+    let base: WebGLTexture | null = null;
+    let baseShown = true;
+    for (let ci = 0; ci < g.children.length; ci++) {
+      const child = g.children[ci];
+      const clipping = !!child.clip && ci > 0;
+      const nextClips = !!g.children[ci + 1]?.clip;
+      if (!clipping) {
+        base = null;
+        baseShown = child.visible;
+      }
+      if (!child.visible || (clipping && !baseShown)) continue;
+      const clipTex = clipping ? base : null;
+      if (child.kind === 'adjust') {
+        if (clipping && !base) continue;
+        this.adjustInto(read, write, child.adjust, child.opacity, clipTex);
+        [read, write] = [write, read];
+        continue;
+      }
       let src: WebGLTexture;
       let premul: boolean;
       if (child.kind === 'group') {
         if (depth > 24) continue;
-        src = this.renderGroup(doc, child, depth + 1).tex;
+        const res = this.renderGroup(doc, child, depth + 1);
+        src = res.tex;
         premul = true;
+        if (!clipping && nextClips) src = this.baseCopy(depth, res);
       } else {
         src = this.textureFor(celOf(doc, child).grid);
         premul = false;
       }
-      this.blendInto(read, write, src, premul, child.opacity, child.blendMode as Blend);
+      if (!clipping && nextClips) base = src;
+      this.blendInto(read, write, src, premul, child.opacity, child.blendMode as Blend, clipTex);
       [read, write] = [write, read];
     }
     return read;

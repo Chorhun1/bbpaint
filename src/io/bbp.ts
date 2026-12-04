@@ -3,7 +3,8 @@
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { decodePng, encodePng, type Image } from './png';
 import { BLEND_MODES, flatten, type Blend } from '../model/blend';
-import { newId, type Cel, type Doc, type Frame, type GroupNode, type LayerNode, type PixelLayer } from '../model/doc';
+import { newId, type AdjustLayer, type Cel, type Doc, type Frame, type GroupNode, type LayerNode, type PixelLayer } from '../model/doc';
+import { ADJUST_DEFAULTS, ADJUST_TYPES, type AdjustParams } from '../model/adjust';
 import { gridToImage, imageToGrid } from '../model/pixels';
 import { nearest } from '../model/resample';
 import { TileGrid } from '../model/tiles';
@@ -14,7 +15,7 @@ export const MAX_SIDE = 8192;
 
 type NodeJson = {
   id: string;
-  kind: 'pixel' | 'group';
+  kind: 'pixel' | 'group' | 'adjust';
   name: string;
   visible: boolean;
   locked: boolean;
@@ -24,6 +25,8 @@ type NodeJson = {
   collapsed?: boolean;
   children?: NodeJson[];
   cels?: Record<string, string | null>; // frame id -> file name (null = empty)
+  clip?: boolean;
+  adjust?: AdjustParams;
 };
 
 type Manifest = {
@@ -70,9 +73,11 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
       locked: n.locked,
       colorLabel: n.colorLabel,
       opacity: n.opacity,
-      blendMode: n.blendMode
+      blendMode: n.blendMode,
+      ...(n.clip ? { clip: true } : {})
     };
     if (n.kind === 'group') return { ...base, collapsed: n.collapsed, children: n.children.map(nodeJson) };
+    if (n.kind === 'adjust') return { ...base, adjust: { ...n.adjust } };
     const cels: Record<string, string | null> = {};
     for (const f of doc.frames) {
       const cel = n.cels.get(f.id);
@@ -148,8 +153,16 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
       locked: !!j.locked,
       colorLabel: Math.max(0, Math.min(16, j.colorLabel | 0)),
       opacity: Math.max(0, Math.min(1, Number.isFinite(j.opacity) ? j.opacity : 1)),
-      blendMode: (BLEND_MODES as readonly string[]).includes(j.blendMode) ? (j.blendMode as Blend) : ('normal' as Blend)
+      blendMode: (BLEND_MODES as readonly string[]).includes(j.blendMode) ? (j.blendMode as Blend) : ('normal' as Blend),
+      ...(j.clip ? { clip: true } : {})
     };
+    if (j.kind === 'adjust') {
+      const a = j.adjust;
+      const type = a && (ADJUST_TYPES as readonly string[]).includes(a.type) ? a.type : 'hsv';
+      const num = (v: unknown, d: number) => (Number.isFinite(v) ? Number(v) : d);
+      const def = ADJUST_DEFAULTS[type];
+      return { ...base, kind: 'adjust', adjust: { type, a: num(a?.a, def.a), b: num(a?.b, def.b), c: num(a?.c, def.c) } } as AdjustLayer;
+    }
     if (j.kind === 'group') return { ...base, kind: 'group', collapsed: !!j.collapsed, children: (j.children ?? []).map(node) };
     const cels = new Map<string, Cel>();
     for (const f of frames) {
@@ -173,12 +186,13 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
   const children = (m.root ?? []).map(node);
   const root: GroupNode = { kind: 'group', id: newId('group'), name: 'root', visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', collapsed: false, children };
   const ids = new Set<string>();
-  const collect = (ns: LayerNode[]) => ns.forEach((n) => (ids.add(n.id), n.kind === 'group' && collect(n.children)));
+  const collect = (ns: LayerNode[]): void => ns.forEach((n) => (ids.add(n.id), n.kind === 'group' && collect(n.children)));
   collect(children);
   const firstPixel = (ns: LayerNode[]): string | null => {
     for (let i = ns.length - 1; i >= 0; i--) {
       const n = ns[i];
       if (n.kind === 'pixel') return n.id;
+      if (n.kind !== 'group') continue;
       const inner = firstPixel(n.children);
       if (inner) return inner;
     }

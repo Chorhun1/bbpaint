@@ -234,7 +234,12 @@
     "toHorizontal": "가로로",
     "toVerticalTip": "레이어 패널을 오른쪽 세로형으로 옮겨요",
     "toHorizontalTip": "레이어 패널을 아래쪽 가로형으로 옮겨요",
-    "renameMenu": "이름 바꾸기"
+    "renameMenu": "이름 바꾸기",
+    "adjustCannotDraw": "조정 레이어에는 그릴 수 없어요. 그림 레이어를 골라 주세요",
+    "clipped": "아래 레이어 모양대로만 보여요 (클리핑 마스크)",
+    "clip": "클리핑 마스크 만들기",
+    "unclip": "클리핑 마스크 풀기",
+    "clipToggle": "클리핑 마스크"
   },
   "menu": {
     "label": "메뉴",
@@ -353,7 +358,8 @@
     "wrapStrokes": "가장자리 넘어 그리기",
     "frame": "프레임",
     "animationMode": "애니메이션 모드",
-    "importAnim": "애니메이션 불러오기"
+    "importAnim": "애니메이션 불러오기",
+    "newAdjust": "새 조정 레이어"
   },
   "newDoc": {
     "title": "새로 만들기",
@@ -521,7 +527,10 @@
     "frameDuration": "프레임 길이",
     "linkCels": "프레임 연결",
     "unlinkCel": "연결 끊기",
-    "tag": "태그"
+    "tag": "태그",
+    "newAdjust": "새 조정 레이어",
+    "adjust": "조정 레이어 설정",
+    "clip": "클리핑 마스크"
   },
   "about": {
     "title": "버전 정보",
@@ -1086,5 +1095,25 @@
     "working": "FFmpeg로 처리하는 중이에요...",
     "failed": "영상 처리에 실패했어요: {why}",
     "tooBig": "영상 크기가 너무 커요 (2048 × 2048 까지)"
+  },
+  "adjust": {
+    "hsv": "색조/채도/명도",
+    "brightness": "밝기/대비",
+    "invert": "색 반전",
+    "posterize": "포스터화",
+    "tint": "색 입히기",
+    "threshold": "경계값",
+    "title": "조정 레이어",
+    "edit": "조정 레이어 설정",
+    "type": "종류",
+    "hue": "색조",
+    "saturation": "채도",
+    "value": "명도",
+    "brightnessValue": "밝기",
+    "contrast": "대비",
+    "levels": "단계 수",
+    "color": "색",
+    "strength": "세기",
+    "note": "아래 레이어들의 색만 바꾸고 원래 그림은 그대로 둬요. 클리핑 마스크로 바로 아래 레이어에만 적용할 수 있어요."
   }
 }

@@ -12,6 +12,7 @@ import {
   findNode,
   isEffectivelyLocked,
   isEffectivelyVisible,
+  newAdjustLayer,
   newGroup,
   newId,
   newPixelLayer,
@@ -31,7 +32,7 @@ import { stamps, type Brush } from '../tools/painter';
 import { mirrorDefaults, type MirrorState } from '../tools/mirror';
 import type { Background } from '../render/renderer';
 import { Selection, combine, selectAll as selAllShape, wandShape, type SelMode } from '../model/selection';
-import { flatten, flattenNodes, bufferToGrid, type Blend } from '../model/blend';
+import { compositeAt, flatten, flattenNodes, bufferToGrid, type Blend } from '../model/blend';
 import { clearArea, cropImage, extract, flipImage, gridToImage, imageToGrid, resizeCanvasGrid, rotateImage, stamp } from '../model/pixels';
 import { resample, type ResampleMethod } from '../model/resample';
 import { opaqueBounds } from '../model/pixels';
@@ -40,6 +41,7 @@ const opaqueBoundsOf = (g: TileGrid) => opaqueBounds(gridToImage(g));
 import type { Image } from '../io/png';
 import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
+import { ADJUST_DEFAULTS, type AdjustParams, type AdjustType } from '../model/adjust';
 import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
 
@@ -195,7 +197,8 @@ export type DialogKind =
   | 'saveLayout'
   | 'labels'
   | 'effect'
-  | 'sheetImport';
+  | 'sheetImport'
+  | 'adjust';
 
 export class Editor {
   tabs = $state.raw<DocTab[]>([]);
@@ -527,7 +530,7 @@ export class Editor {
       return null;
     }
     if (!n || n.kind !== 'pixel') {
-      this.toast('layers.noPixelLayer');
+      this.toast(n?.kind === 'adjust' ? 'layers.adjustCannotDraw' : 'layers.noPixelLayer');
       return null;
     }
     if (!isEffectivelyVisible(this.doc, n)) {
@@ -613,6 +616,52 @@ export class Editor {
     this.selectedLayers = new Set([layer.id]);
   }
 
+  /** New adjustment layer above the active layer; opens its settings. */
+  addAdjustLayer(type: AdjustType): void {
+    const n = newAdjustLayer(t(`adjust.${type}`), ADJUST_DEFAULTS[type]);
+    this.structural('history.newAdjust', () => {
+      const { parent, index } = this.insertPoint();
+      parent.children.splice(index, 0, n);
+      this.doc.activeLayerId = n.id;
+    });
+    this.selectedLayers = new Set([n.id]);
+    this.dialog = 'adjust';
+  }
+
+  /** Live change of an adjustment layer (no undo step); `commitAdjust` records it. */
+  previewAdjust(id: string, p: AdjustParams): void {
+    const f = findNode(this.doc, id);
+    if (f?.node.kind !== 'adjust') return;
+    f.node.adjust = { ...p };
+    this.invalidateHook?.();
+    this.rev++;
+    this.requestRender();
+  }
+
+  commitAdjust(id: string, before: AdjustParams, after: AdjustParams): void {
+    const f = findNode(this.doc, id);
+    if (f?.node.kind !== 'adjust') return;
+    f.node.adjust = { ...before };
+    if (JSON.stringify(before) === JSON.stringify(after)) return this.bump();
+    this.structural('history.adjust', () => {
+      const g = findNode(this.doc, id);
+      if (g?.node.kind === 'adjust') g.node.adjust = { ...after };
+    });
+  }
+
+  /** Ctrl+Alt+G: the selected layers clip to the layer under them (or stop clipping). */
+  toggleClip(): void {
+    const nodes = this.selectionRoots();
+    if (!nodes.length) return;
+    const on = !nodes.every((n) => n.clip);
+    this.structural('history.clip', () => {
+      for (const n of nodes) {
+        const f = findNode(this.doc, n.id);
+        if (f) f.node.clip = on;
+      }
+    });
+  }
+
   addGroup(): void {
     const g = newGroup(t('layers.groupName', { n: this.countGroups() + 1 }));
     this.structural('history.newGroup', () => {
@@ -685,6 +734,7 @@ export class Editor {
     if (n.kind === 'group') {
       return { ...n, id: newId('group'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, children: n.children.map((c) => this.cloneNode(c, false)) };
     }
+    if (n.kind === 'adjust') return { ...n, id: newId('adjust'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, adjust: { ...n.adjust } };
     const cels = new Map<string, Cel>();
     for (const [frameId, cel] of n.cels) cels.set(frameId, { id: newId('cel'), grid: cel.grid.clone() });
     return { ...n, id: newId('layer'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, cels };
@@ -1656,6 +1706,11 @@ export class Editor {
     return px ? { data: px, w: this.doc.width, h: this.doc.height } : null;
   }
 
+  /** Colour of one pixel of the whole picture, computed on the CPU (tests compare it with the screen). */
+  compositeAt(x: number, y: number): RGBA {
+    return compositeAt(this.doc, x, y) as RGBA;
+  }
+
   /** Colour of one pixel of the active layer (status bar, tests). */
   pixelAt(x: number, y: number): RGBA {
     const n = this.activeNode;
@@ -1686,7 +1741,7 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
 const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange']);
 

@@ -110,6 +110,7 @@ export const COMMANDS: Command[] = [
   { id: 'layer.rotateCcw', label: 'menu.rotateCcw', group: 'menu.layer', keys: [], run: () => ed.rotateCanvas('ccw'), enabled: hasDoc },
   { id: 'layer.rotate180', label: 'menu.rotate180', group: 'menu.layer', keys: [], run: () => ed.rotateCanvas('180'), enabled: hasDoc },
   { id: 'layer.flipCanvasH', label: 'menu.flipCanvasH', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('h'), enabled: hasDoc },
+  { id: 'layer.clip', label: 'layers.clipToggle', group: 'menu.layer', keys: ['Ctrl+Alt+G'], run: () => ed.toggleClip(), enabled: () => hasDoc() && ed.hasLayers, checked: () => hasDoc() && !!ed.activeNode?.clip },
   { id: 'layer.flipCanvasV', label: 'menu.flipCanvasV', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('v'), enabled: hasDoc },
   // frames (animation)
   { id: 'frame.mode', label: 'menu.animationMode', group: 'menu.frame', keys: [], run: () => ed.setMode(ed.doc.mode === 'animation' ? 'image' : 'animation'), enabled: hasDoc, checked: () => hasDoc() && ed.doc.mode === 'animation' },

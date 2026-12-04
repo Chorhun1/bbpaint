@@ -2,6 +2,7 @@
 import { TileGrid } from './tiles';
 import type { Blend } from './blend';
 import type { Selection } from './selection';
+import type { AdjustParams } from './adjust';
 
 let seq = 0;
 export const newId = (prefix: string): string =>
@@ -20,10 +21,14 @@ type NodeBase = {
   colorLabel: number; // 0 = none
   opacity: number; // 0..1
   blendMode: BlendMode;
+  /** Clipping mask: only shows where the layer below (the base) has pixels. */
+  clip?: boolean;
 };
 export type PixelLayer = NodeBase & { kind: 'pixel'; cels: Map<string, Cel> };
 export type GroupNode = NodeBase & { kind: 'group'; children: LayerNode[]; collapsed: boolean };
-export type LayerNode = PixelLayer | GroupNode;
+/** Changes the colours of everything below it in its group; holds no pixels. */
+export type AdjustLayer = NodeBase & { kind: 'adjust'; adjust: AdjustParams };
+export type LayerNode = PixelLayer | GroupNode | AdjustLayer;
 
 export type DocMode = 'image' | 'animation';
 
@@ -52,6 +57,10 @@ export function newPixelLayer(name: string, frames: Frame[], width: number, heig
   const cels = new Map<string, Cel>();
   for (const f of frames) cels.set(f.id, { id: newId('cel'), grid: new TileGrid(width, height) });
   return { kind: 'pixel', id: newId('layer'), name, visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', cels };
+}
+
+export function newAdjustLayer(name: string, adjust: AdjustParams): AdjustLayer {
+  return { kind: 'adjust', id: newId('adjust'), name, visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', adjust: { ...adjust } };
 }
 
 export function newGroup(name: string, children: LayerNode[] = []): GroupNode {
@@ -124,7 +133,7 @@ export function renderList(doc: Doc): { layer: PixelLayer; opacity: number }[] {
     for (const c of g.children) {
       if (!c.visible) continue;
       if (c.kind === 'group') visit(c, opacity * c.opacity);
-      else out.push({ layer: c, opacity: opacity * c.opacity });
+      else if (c.kind === 'pixel') out.push({ layer: c, opacity: opacity * c.opacity });
     }
   };
   visit(doc.root, 1);
@@ -147,7 +156,7 @@ export function allPixelLayers(doc: Doc): PixelLayer[] {
 export function cloneStructure(g: GroupNode): GroupNode {
   return {
     ...g,
-    children: g.children.map((c) => (c.kind === 'group' ? cloneStructure(c) : { ...c, cels: new Map(c.cels) }))
+    children: g.children.map((c) => (c.kind === 'group' ? cloneStructure(c) : c.kind === 'adjust' ? { ...c, adjust: { ...c.adjust } } : { ...c, cels: new Map(c.cels) }))
   };
 }
 

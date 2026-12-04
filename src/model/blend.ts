@@ -2,6 +2,7 @@
 // thumbnails and the eyedropper always match what is on screen.
 import { TileGrid, TILE } from './tiles';
 import { celOf, type Doc, type GroupNode, type LayerNode } from './doc';
+import { adjustColor, type AdjustParams } from './adjust';
 
 export const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'add', 'subtract', 'lighten', 'darken'] as const;
 export type Blend = (typeof BLEND_MODES)[number];
@@ -46,19 +47,76 @@ export function compositePixel(dst: Float32Array, di: number, sr: number, sg: nu
   dst[di + 3] = as + ab * (1 - as);
 }
 
+/** Applies an adjustment to a premultiplied buffer, mixed in by `opacity`. */
+function adjustBuffer(acc: Float32Array, p: AdjustParams, opacity: number): void {
+  for (let i = 0; i < acc.length; i += 4) {
+    const a = acc[i + 3];
+    if (a <= 0) continue;
+    const [r, g, b] = adjustColor(p, acc[i] / a, acc[i + 1] / a, acc[i + 2] / a);
+    acc[i] += (r * a - acc[i]) * opacity;
+    acc[i + 1] += (g * a - acc[i + 1]) * opacity;
+    acc[i + 2] += (b * a - acc[i + 2]) * opacity;
+  }
+}
+
+/** A layer's own picture as premultiplied floats (for clipping bases). */
+function layerAlpha(doc: Doc, n: LayerNode, W: number, H: number, inner: Float32Array | null): Float32Array {
+  const out = new Float32Array(W * H);
+  if (inner) {
+    for (let i = 0; i < W * H; i++) out[i] = inner[i * 4 + 3];
+    return out;
+  }
+  if (n.kind !== 'pixel') return out;
+  const grid = celOf(doc, n).grid;
+  for (const [key, tile] of grid.tiles) {
+    const [tx, ty] = key.split(',').map(Number);
+    const x0 = tx * TILE, y0 = ty * TILE;
+    for (let y = y0; y < Math.min(H, y0 + TILE); y++)
+      for (let x = x0; x < Math.min(W, x0 + TILE); x++) out[y * W + x] = tile[TileGrid.offset(x, y) + 3] / 255;
+  }
+  return out;
+}
+
 /** Renders a group (and its children, groups isolated) into a premultiplied float buffer. */
 function renderGroup(doc: Doc, g: GroupNode, W: number, H: number): Float32Array {
   const acc = new Float32Array(W * H * 4);
-  for (const child of g.children) {
-    if (!child.visible) continue;
+  // clipping: alpha of the nearest non-clipping layer below; null = no base (or a hidden one)
+  let base: Float32Array | null = null;
+  let baseShown = true;
+  for (let ci = 0; ci < g.children.length; ci++) {
+    const child = g.children[ci];
+    const clipping = !!child.clip && ci > 0;
+    const nextClips = !!g.children[ci + 1]?.clip;
+    if (!clipping) {
+      base = null;
+      baseShown = child.visible;
+    }
+    if (!child.visible || (clipping && !baseShown)) continue;
+    if (child.kind === 'adjust') {
+      if (!clipping) adjustBuffer(acc, child.adjust, child.opacity);
+      else if (base) {
+        // adjust only where the base has pixels
+        const before = acc.slice();
+        adjustBuffer(acc, child.adjust, child.opacity);
+        for (let i = 0; i < W * H; i++) {
+          const k = base[i];
+          for (let c = 0; c < 3; c++) acc[i * 4 + c] = before[i * 4 + c] + (acc[i * 4 + c] - before[i * 4 + c]) * k;
+        }
+      }
+      continue;
+    }
     if (child.kind === 'group') {
       const inner = renderGroup(doc, child, W, H);
+      if (!clipping && nextClips) base = layerAlpha(doc, child, W, H, inner);
       for (let i = 0; i < W * H; i++) {
-        const a = inner[i * 4 + 3];
+        let a = inner[i * 4 + 3];
+        if (clipping && base) a = Math.min(a, a * base[i]);
         if (a <= 0) continue;
-        compositePixel(acc, i * 4, (inner[i * 4] / a) * 255, (inner[i * 4 + 1] / a) * 255, (inner[i * 4 + 2] / a) * 255, a * 255, child.opacity, child.blendMode as Blend);
+        const ia = inner[i * 4 + 3];
+        compositePixel(acc, i * 4, (inner[i * 4] / ia) * 255, (inner[i * 4 + 1] / ia) * 255, (inner[i * 4 + 2] / ia) * 255, a * 255, child.opacity, child.blendMode as Blend);
       }
     } else {
+      if (!clipping && nextClips) base = layerAlpha(doc, child, W, H, null);
       const grid = celOf(doc, child).grid;
       for (const [key, tile] of grid.tiles) {
         const [tx, ty] = key.split(',').map(Number);
@@ -67,8 +125,10 @@ function renderGroup(doc: Doc, g: GroupNode, W: number, H: number): Float32Array
         for (let y = y0; y < y1; y++) {
           for (let x = x0; x < x1; x++) {
             const o = TileGrid.offset(x, y);
-            const a = tile[o + 3];
+            let a = tile[o + 3];
             if (!a) continue;
+            if (clipping && base) a *= base[y * W + x];
+            if (a <= 0) continue;
             compositePixel(acc, (y * W + x) * 4, tile[o], tile[o + 1], tile[o + 2], a, child.opacity, child.blendMode as Blend);
           }
         }
@@ -113,23 +173,49 @@ export function bufferToGrid(buf: Uint8ClampedArray, W: number, H: number): Tile
 
 /** The composite colour of one pixel, same rules as flatten() (eyedropper). */
 export function compositeAt(doc: Doc, x: number, y: number): [number, number, number, number] {
+  if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return [0, 0, 0, 0];
   const px = [0, 0, 0, 0];
+  const ownAlpha = (n: LayerNode, inner: Float32Array | null): number => {
+    if (inner) return inner[3];
+    if (n.kind !== 'pixel') return 0;
+    return celOf(doc, n).grid.read(x, y, px)[3] / 255;
+  };
   const visit = (g: GroupNode): Float32Array => {
     const acc = new Float32Array(4);
-    for (const child of g.children) {
-      if (!child.visible) continue;
+    let base = -1;
+    let baseShown = true;
+    g.children.forEach((child, ci) => {
+      const clipping = !!child.clip && ci > 0;
+      if (!clipping) {
+        base = -1;
+        baseShown = child.visible;
+      }
+      if (!child.visible || (clipping && !baseShown)) return;
+      const k = clipping && base >= 0 ? base : 1;
+      if (child.kind === 'adjust') {
+        const a = acc[3];
+        if (a > 0) {
+          const [r, gg, b] = adjustColor(child.adjust, acc[0] / a, acc[1] / a, acc[2] / a);
+          const m = child.opacity * k;
+          acc[0] += (r * a - acc[0]) * m;
+          acc[1] += (gg * a - acc[1]) * m;
+          acc[2] += (b * a - acc[2]) * m;
+        }
+        return;
+      }
       if (child.kind === 'group') {
         const inner = visit(child);
+        if (!clipping) base = ownAlpha(child, inner);
         const a = inner[3];
-        if (a > 0) compositePixel(acc, 0, (inner[0] / a) * 255, (inner[1] / a) * 255, (inner[2] / a) * 255, a * 255, child.opacity, child.blendMode as Blend);
+        if (a > 0) compositePixel(acc, 0, (inner[0] / a) * 255, (inner[1] / a) * 255, (inner[2] / a) * 255, a * 255 * k, child.opacity, child.blendMode as Blend);
       } else {
         celOf(doc, child).grid.read(x, y, px);
-        if (px[3]) compositePixel(acc, 0, px[0], px[1], px[2], px[3], child.opacity, child.blendMode as Blend);
+        if (!clipping) base = px[3] / 255;
+        if (px[3]) compositePixel(acc, 0, px[0], px[1], px[2], px[3] * k, child.opacity, child.blendMode as Blend);
       }
-    }
+    });
     return acc;
   };
-  if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return [0, 0, 0, 0];
   const acc = visit(doc.root);
   const a = acc[3];
   if (a <= 0) return [0, 0, 0, 0];

@@ -32,6 +32,8 @@
   import SettingsDialog from './dialogs/SettingsDialog.svelte';
   import EffectDialog from './dialogs/EffectDialog.svelte';
   import SheetImportDialog from './dialogs/SheetImportDialog.svelte';
+  import AdjustDialog from './dialogs/AdjustDialog.svelte';
+  import { ADJUST_TYPES } from '../model/adjust';
   import { EFFECT_GROUPS } from '../model/effects';
   import SmallDialogs from './dialogs/SmallDialogs.svelte';
   import { recentList, type RecentRow, type BackupRow } from '../lib/ipc';
@@ -220,6 +222,13 @@
       items: () => [
         cmd('layer.new'),
         cmd('layer.newGroup'),
+        {
+          kind: 'sub',
+          label: t('menu.newAdjust'),
+          disabled: !ed.tabs.length,
+          items: () => ADJUST_TYPES.map((type) => ({ kind: 'item', label: t(`adjust.${type}`), action: () => ed.addAdjustLayer(type) }))
+        },
+        cmd('layer.clip'),
         cmd('layer.group'),
         cmd('layer.ungroup'),
         cmd('layer.duplicate'),
@@ -525,6 +534,8 @@
   <ExportDialog onclose={closeDialog} />
 {:else if ed.dialog === 'effect' && ed.tabs.length}
   {#key ed.effectId}<EffectDialog id={ed.effectId} onclose={closeDialog} />{/key}
+{:else if ed.dialog === 'adjust' && ed.tabs.length && ed.activeNode?.kind === 'adjust'}
+  {#key ed.doc.activeLayerId}<AdjustDialog onclose={closeDialog} />{/key}
 {:else if ed.dialog === 'sheetImport' && ed.sheetImport}
   <SheetImportDialog onclose={closeDialog} />
 {:else if ed.dialog === 'settings'}

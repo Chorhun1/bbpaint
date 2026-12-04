@@ -172,7 +172,10 @@
         class:labelled={node.colorLabel > 0}
         style:--lc={labelColor(node.colorLabel) || 'transparent'}
         onpointerdown={(e) => rowDown(e, node)}
-        ondblclick={() => (renaming = node.id)}
+        ondblclick={() => {
+          if (node.kind === 'adjust') ed.dialog = 'adjust';
+          else renaming = node.id;
+        }}
         oncontextmenu={(e) => {
           e.preventDefault();
           if (!ed.selectedLayers.has(node.id)) ed.selectLayer(node.id);
@@ -199,7 +202,12 @@
           <Icon id={node.locked || locked ? 'layer-lock' : 'layer-unlock'} size={14} />
         </button>
         <span class="indent" style:width="{depth * 14}px"></span>
-        {#if node.kind === 'group'}
+        {#if node.clip}<span class="clipmark" title={t('layers.clipped')}><Icon id="layer-clip" size={12} /></span>{/if}
+        {#if node.kind === 'adjust'}
+          <button class="ib adj" title={t('adjust.edit')} aria-label={t('adjust.edit')} onpointerdown={(e) => e.stopPropagation()} onclick={() => { ed.setActiveLayer(node.id); ed.dialog = 'adjust'; }}>
+            <Icon id="layer-adjust" size={16} />
+          </button>
+        {:else if node.kind === 'group'}
           <button class="ib" title={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} aria-label={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} onpointerdown={(e) => e.stopPropagation()} onclick={() => ed.toggleCollapsed(node.id)}>
             <Icon id={node.collapsed ? 'layer-group-closed' : 'layer-group-open'} size={14} />
           </button>
@@ -250,6 +258,8 @@
     <button role="menuitem" onclick={() => menuAction(() => ed.duplicateLayer())}>{t('layers.duplicate')}</button>
     <button role="menuitem" onclick={() => menuAction(() => ed.groupSelected())}>{t('layers.groupSelected')}</button>
     {#if n?.kind === 'group'}<button role="menuitem" onclick={() => menuAction(() => ed.ungroup())}>{t('layers.ungroup')}</button>{/if}
+    {#if n?.kind === 'adjust'}<button role="menuitem" onclick={() => menuAction(() => (ed.dialog = 'adjust'))}>{t('adjust.edit')}</button>{/if}
+    <button role="menuitem" onclick={() => menuAction(() => ed.toggleClip())}>{t(n?.clip ? 'layers.unclip' : 'layers.clip')}</button>
     <button role="menuitem" onclick={() => menuAction(() => ed.mergeDown())}>{t('layers.mergeDown')}</button>
     <button role="menuitem" onclick={() => { const id = ctx!.id; menuAction(() => ed.selectLayerPixels(id)); }}>{t('layers.selectPixels')}</button>
     <div class="labels">
@@ -425,6 +435,17 @@
     margin: 0 4px 0 1px;
     border: 1px solid var(--ui-border);
     image-rendering: pixelated;
+  }
+  .clipmark {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    color: var(--ui-text-dim);
+    flex: none;
+  }
+  .ib.adj {
+    width: 40px;
+    height: 28px;
   }
   .name {
     flex: 1;
