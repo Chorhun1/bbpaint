@@ -73,7 +73,8 @@
           const d = Math.hypot(dx, dy) / r;
           if (d > 1) continue;
           const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-          const [cr, cg, cb] = hsvToRgb({ h: hue, s: d, v });
+          // drawn at full brightness so the wheel never turns black; brightness is the bar below
+          const [cr, cg, cb] = hsvToRgb({ h: hue, s: d, v: 1 });
           const i = (y * w + x) * 4;
           img.data[i] = cr;
           img.data[i + 1] = cg;
@@ -100,7 +101,7 @@
           if (d > 1) continue;
           if (d > 0.985) a = Math.round((1 - d) * 255 * 66);
           const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-          c = shape === 'vhs' ? hsvToRgb({ h: hue, s: hsv.s, v: d }) : oklchToRgbRaw({ L: lch.L, C: d * C_MAX, h: hue });
+          c = shape === 'vhs' ? hsvToRgb({ h: hue, s: hsv.s < 0.04 ? 1 : hsv.s, v: d }) : oklchToRgbRaw({ L: lch.L < 0.08 ? 0.7 : lch.L, C: d * C_MAX, h: hue });
         } else {
           const hue = (x / w) * 360, f = 1 - y / hh;
           c = shape === 'okhs' ? oklchToRgbRaw({ L: lch.L, C: f * C_MAX, h: hue }) : oklchToRgbRaw({ L: f, C: lch.C, h: hue });
@@ -157,6 +158,16 @@
 
   function drag(el: HTMLElement, fn: (x: number, y: number) => void) {
     return (e: PointerEvent) => {
+      if (e.button !== 0 && e.button !== 2) return;
+      // left button changes the left colour, right button the right colour
+      const side = e.button === 2 ? 'right' : 'left';
+      if (ed.pickerTarget !== side) {
+        ed.pickerTarget = side;
+        const c = side === 'left' ? ed.leftColor : ed.rightColor;
+        lastSynced = c.join(',');
+        hsv = rgbToHsv(c[0], c[1], c[2], hsv.h);
+        lch = rgbToOklch(c[0], c[1], c[2], lch.h);
+      }
       el.setPointerCapture(e.pointerId);
       const move = (ev: PointerEvent) => {
         const r = el.getBoundingClientRect();
@@ -178,17 +189,18 @@
     if (shape === 'square') applyHsv({ ...hsv, s: x, v: 1 - y });
     else if (shape === 'vhs') {
       const q = polar();
-      applyHsv({ ...hsv, h: q.h, v: q.d });
+      applyHsv({ ...hsv, h: q.h, v: q.d, s: hsv.s < 0.04 ? 1 : hsv.s });
     } else if (shape === 'okwheel') {
       const q = polar();
-      applyLch({ ...lch, h: q.h, C: q.d * C_MAX });
+      applyLch({ ...lch, h: q.h, C: q.d * C_MAX, L: lch.L < 0.08 ? 0.7 : lch.L });
     } else if (shape === 'okhs') applyLch({ ...lch, h: x * 359.9, C: (1 - y) * C_MAX });
     else if (shape === 'okhl') applyLch({ ...lch, h: x * 359.9, L: 1 - y });
     else {
       const dx = x - 0.5, dy = y - 0.5;
       const d = Math.min(1, Math.hypot(dx, dy) * 2);
       const h = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-      applyHsv({ ...hsv, h, s: d });
+      // picking on the wheel while the colour is black would change nothing visible
+      applyHsv({ ...hsv, h, s: d, v: hsv.v < 0.04 ? 1 : hsv.v });
     }
   }
 
@@ -246,29 +258,29 @@
   </div>
 
   <div class="shape" class:wheel={shape === 'wheel'}>
-    <canvas class="area" class:round style:width="{round ? areaH : size}px" style:height="{areaH}px" bind:this={area} onpointerdown={(e) => drag(area, onArea)(e)}></canvas>
+    <canvas class="area" class:round style:width="{round ? areaH : size}px" style:height="{areaH}px" bind:this={area} onpointerdown={(e) => drag(area, onArea)(e)} oncontextmenu={(e) => e.preventDefault()}></canvas>
   </div>
   {#if shape === 'vhs'}
     {@const s1 = hsvToRgb({ h: hsv.h, s: 1, v: hsv.v })}
-    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.saturation')} aria-valuenow={Math.round(hsv.s * 100)} style:background="linear-gradient(90deg, {rgbCss(hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[0], hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[1], hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[2])}, {rgbCss(s1[0], s1[1], s1[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, s: x }))(e)}>
+    <div class="bar" oncontextmenu={(e) => e.preventDefault()} bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.saturation')} aria-valuenow={Math.round(hsv.s * 100)} style:background="linear-gradient(90deg, {rgbCss(hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[0], hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[1], hsvToRgb({ h: hsv.h, s: 0, v: hsv.v })[2])}, {rgbCss(s1[0], s1[1], s1[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, s: x }))(e)}>
       <i style:left="{hsv.s * 100}%"></i>
     </div>
   {:else if shape === 'okhs' || shape === 'okwheel'}
-    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.lightness')} aria-valuenow={Math.round(lch.L * 100)} style:background="linear-gradient(90deg, #000, #fff)" onpointerdown={(e) => drag(sideBar!, (x) => applyLch({ ...lch, L: x }))(e)}>
+    <div class="bar" oncontextmenu={(e) => e.preventDefault()} bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.lightness')} aria-valuenow={Math.round(lch.L * 100)} style:background="linear-gradient(90deg, #000, #fff)" onpointerdown={(e) => drag(sideBar!, (x) => applyLch({ ...lch, L: x }))(e)}>
       <i style:left="{lch.L * 100}%"></i>
     </div>
   {:else if shape === 'okhl'}
     {@const c1 = oklchToRgb({ ...lch, C: C_MAX })}
-    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.chroma')} aria-valuenow={Math.round((lch.C / C_MAX) * 100)} style:background="linear-gradient(90deg, #888, {rgbCss(c1[0], c1[1], c1[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyLch({ ...lch, C: x * C_MAX }))(e)}>
+    <div class="bar" oncontextmenu={(e) => e.preventDefault()} bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.chroma')} aria-valuenow={Math.round((lch.C / C_MAX) * 100)} style:background="linear-gradient(90deg, #888, {rgbCss(c1[0], c1[1], c1[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyLch({ ...lch, C: x * C_MAX }))(e)}>
       <i style:left="{(lch.C / C_MAX) * 100}%"></i>
     </div>
   {:else if shape === 'square'}
-    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.hue')} aria-valuenow={Math.round(hsv.h)} style:background={hueGrad} onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, h: x * 359.9 }))(e)}>
+    <div class="bar" oncontextmenu={(e) => e.preventDefault()} bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.hue')} aria-valuenow={Math.round(hsv.h)} style:background={hueGrad} onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, h: x * 359.9 }))(e)}>
       <i style:left="{(hsv.h / 360) * 100}%"></i>
     </div>
   {:else}
     {@const full = hsvToRgb({ h: hsv.h, s: hsv.s, v: 1 })}
-    <div class="bar" bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.value')} aria-valuenow={Math.round(hsv.v * 100)} style:background="linear-gradient(90deg, #000, {rgbCss(full[0], full[1], full[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, v: x }))(e)}>
+    <div class="bar" oncontextmenu={(e) => e.preventDefault()} bind:this={sideBar} role="slider" tabindex="-1" aria-label={t('color.value')} aria-valuenow={Math.round(hsv.v * 100)} style:background="linear-gradient(90deg, #000, {rgbCss(full[0], full[1], full[2])})" onpointerdown={(e) => drag(sideBar!, (x) => applyHsv({ ...hsv, v: x }))(e)}>
       <i style:left="{hsv.v * 100}%"></i>
     </div>
   {/if}

@@ -46,6 +46,7 @@ import type { Image } from '../io/png';
 import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
 import { ADJUST_DEFAULTS, type AdjustParams, type AdjustType } from '../model/adjust';
+import { BRUSH_PRESETS, b64ToBytes, rowsToB64 } from '../tools/brushPresets';
 import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
 
@@ -202,7 +203,8 @@ export type DialogKind =
   | 'labels'
   | 'effect'
   | 'sheetImport'
-  | 'adjust';
+  | 'adjust'
+  | 'brushEditor';
 
 export class Editor {
   tabs = $state.raw<DocTab[]>([]);
@@ -257,6 +259,8 @@ export class Editor {
   brushAdjust = $state<{ side: Side; x: number; y: number } | null>(null);
   overlayRev = $state(0); // overlay needs redraw (cursor, axes, brush size)
   dialog = $state<DialogKind | null>(null);
+  /** Brush being drawn in the brush editor (id set when changing a saved brush). */
+  brushEdit: { id: string | null; name: string; w: number; h: number; data: Uint8ClampedArray } | null = null;
   /** Picture waiting in the sprite sheet import dialog. */
   sheetImport: { name: string; img: Image } | null = null;
   effectId = $state<EffectId>('outline');
@@ -1804,6 +1808,10 @@ export class Editor {
 /** Keeps the custom brush pictures in sync with settings. */
 export function syncStamps(): void {
   stamps.clear();
+  for (const pr of BRUSH_PRESETS) {
+    const b = rowsToB64(pr.rows);
+    stamps.set(pr.id, { id: pr.id, name: t(`brushes.p_${pr.key}`), w: b.w, h: b.h, data: b64ToBytes(b.b64) });
+  }
   for (const b of settings.v.customBrushes) {
     try {
       stamps.set(b.id, { id: b.id, name: b.name, w: b.w, h: b.h, data: Uint8ClampedArray.from(atob(b.b64), (c) => c.charCodeAt(0)) });

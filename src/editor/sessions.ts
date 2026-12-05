@@ -72,8 +72,9 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   if (lineMode) stroke.lineTo(anchor, p);
   else stroke.start(p);
   flush();
-  // stabiliser: the brush follows the pointer on a string of this length (screen pixels)
-  const rope = ed.smoothing * 5;
+  // stabiliser: the brush follows the pointer on a string of this length (screen pixels).
+  // The eraser follows the pointer directly.
+  const rope = erase ? 0 : ed.smoothing * 5;
   let bx = p.x + 0.5, by = p.y + 0.5;
 
   return {

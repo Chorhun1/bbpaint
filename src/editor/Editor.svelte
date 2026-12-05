@@ -33,6 +33,7 @@
   import EffectDialog from './dialogs/EffectDialog.svelte';
   import SheetImportDialog from './dialogs/SheetImportDialog.svelte';
   import AdjustDialog from './dialogs/AdjustDialog.svelte';
+  import BrushEditorDialog from './dialogs/BrushEditorDialog.svelte';
   import { ADJUST_TYPES } from '../model/adjust';
   import { EFFECT_GROUPS } from '../model/effects';
   import SmallDialogs from './dialogs/SmallDialogs.svelte';
@@ -545,6 +546,8 @@
   {#key ed.effectId}<EffectDialog id={ed.effectId} onclose={closeDialog} />{/key}
 {:else if ed.dialog === 'adjust' && ed.tabs.length && ed.activeNode?.kind === 'adjust'}
   {#key ed.doc.activeLayerId}<AdjustDialog onclose={closeDialog} />{/key}
+{:else if ed.dialog === 'brushEditor' && ed.brushEdit}
+  <BrushEditorDialog onclose={closeDialog} />
 {:else if ed.dialog === 'sheetImport' && ed.sheetImport}
   <SheetImportDialog onclose={closeDialog} />
 {:else if ed.dialog === 'settings'}

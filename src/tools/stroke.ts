@@ -6,6 +6,9 @@ import type { Brush, Painter } from './painter';
 export class Stroke {
   private last: Pt | null = null;
   private placed: Pt[] = []; // recent single pixels, for pixel-perfect
+  /** How many times this stroke painted each pixel: a corner is only removed if painted once,
+   *  so crossing an earlier part of the same stroke never cuts a hole in it. */
+  private hits = new Map<number, number>();
 
   constructor(
     private painter: Painter,
@@ -51,6 +54,8 @@ export class Stroke {
     const prev = pl[pl.length - 1];
     if (prev && prev.x === p.x && prev.y === p.y) return;
     this.painter.dab(p.x, p.y, this.brush);
+    const k = (p.x + 32768) * 65536 + (p.y + 32768);
+    this.hits.set(k, (this.hits.get(k) ?? 0) + 1);
     pl.push(p);
     if (pl.length >= 3) {
       const a = pl[pl.length - 3], b = pl[pl.length - 2], c = pl[pl.length - 1];
@@ -60,7 +65,12 @@ export class Stroke {
         Math.abs(a.x - c.x) === 1 &&
         Math.abs(a.y - c.y) === 1;
       if (corner) {
-        this.painter.restore(b.x, b.y);
+        const kb = (b.x + 32768) * 65536 + (b.y + 32768);
+        const n = this.hits.get(kb) ?? 1;
+        if (n <= 1) {
+          this.painter.restore(b.x, b.y);
+          this.hits.delete(kb);
+        } else this.hits.set(kb, n - 1);
         pl.splice(pl.length - 2, 1);
       }
     }
