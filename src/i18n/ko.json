@@ -1227,7 +1227,10 @@
     "cel_none": "그룹",
     "cel_empty": "빈 칸",
     "cel_filled": "그림 있음",
-    "cel_linked": "다른 프레임과 연결됨"
+    "cel_linked": "다른 프레임과 연결됨",
+    "frameTip": "{n}번 프레임 ({ms}ms): 누르면 선택, 끌면 이동, Shift+누르기로 범위 선택",
+    "celN": "{layer}, {n}번 프레임",
+    "layersHead": "레이어"
   },
   "frames": {
     "keepOne": "프레임은 하나 이상 있어야 해요"

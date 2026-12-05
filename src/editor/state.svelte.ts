@@ -1098,6 +1098,7 @@ export class Editor {
   selectLayer(id: string, mode: 'one' | 'toggle' | 'range' = 'one'): void {
     this.finishText();
     const d = this.doc;
+    if (id !== d.activeLayerId) this.maskEdit = this.maskView = false;
     if (mode === 'one') {
       this.selectedLayers = new Set([id]);
       d.activeLayerId = id;

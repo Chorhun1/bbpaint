@@ -1,7 +1,10 @@
 <script lang="ts">
-  // Animation timeline (shown under the layer list in animation mode): playback controls,
-  // onion skin, tag band and one cell per frame. Click picks a frame, Shift+click picks a range,
-  // dragging a cell moves the frame, right-click opens the frame menu.
+  // Animation timeline. Along the bottom it works like Aseprite: the controls run across the top
+  // (part "bar") and a grid (part "grid") sits next to the layer list, one row per layer and one
+  // column per frame, with tags and frame numbers on top. Filled dots are cels with pixels, hollow
+  // dots empty cels, and linked cels are joined by a line. In a side dock (part "all") the controls
+  // sit above a strip of frame pictures. Click picks a frame (and layer), Shift+click or dragging
+  // over cels picks a range, dragging a frame number moves the frame, right-click opens the menu.
   import { t } from '../../i18n';
   import { editor as ed, labelColor } from '../state.svelte';
   import { settings } from '../settings.svelte';
@@ -9,6 +12,65 @@
   import NumberField from '../../ui/NumberField.svelte';
   import Select from '../../ui/Select.svelte';
   import TextField from '../../ui/TextField.svelte';
+  import type { LayerNode } from '../../model/doc';
+
+  let {
+    part = 'all',
+    rows = [],
+    onvscroll,
+    gridEl = $bindable()
+  }: { part?: 'all' | 'bar' | 'grid'; rows?: LayerNode[]; onvscroll?: (top: number) => void; gridEl?: HTMLElement } = $props();
+
+  const COL = 28;
+  /** For every listed layer: per frame 0 no cel, 1 empty, 2 pixels; and whether it is the same cel as the next frame. */
+  const cels = $derived.by(() => {
+    void ed.rev;
+    void ed.histRev;
+    const fr = ed.doc.frames;
+    return rows.map((n) =>
+      n.kind !== 'pixel'
+        ? null
+        : fr.map((f, i) => {
+            const c = n.cels.get(f.id);
+            const next = i + 1 < fr.length ? n.cels.get(fr[i + 1].id) : undefined;
+            return { s: !c ? 0 : c.grid.isBlank() ? 1 : 2, link: !!c && c === next };
+          })
+    );
+  });
+
+  /** Click on a cel: that layer and frame; drag sideways or Shift+click for a frame range. */
+  function celDown(e: PointerEvent, node: LayerNode, i: number) {
+    if (e.button === 2) return;
+    if (node.id !== ed.doc.activeLayerId) ed.selectLayer(node.id, 'one');
+    if (e.shiftKey) {
+      ed.frameRange = [ed.frameRange?.[0] ?? info.active, i];
+      ed.setFrame(i);
+      return;
+    }
+    ed.frameRange = null;
+    ed.setFrame(i);
+    const move = (ev: PointerEvent) => {
+      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-col]');
+      if (!el) return;
+      const j = Number(el.dataset.col);
+      ed.frameRange = j === i ? null : [i, j];
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  function frameMenu(e: MouseEvent, i: number) {
+    e.preventDefault();
+    if (!inRange(i)) {
+      ed.frameRange = null;
+      ed.setFrame(i);
+    }
+    menu = { x: e.clientX, y: e.clientY, frame: i };
+  }
 
   const info = $derived.by(() => {
     void ed.rev;
@@ -109,7 +171,8 @@
 
 <svelte:window onpointerdown={(e) => { if (menu && !(e.target as HTMLElement).closest?.('.tctx')) menu = null; }} />
 
-<div class="tl">
+{#if part !== 'grid'}
+<div class="tl" class:baronly={part === 'bar'}>
   <div class="bar">
     <button class="ib" title={t('timeline.first')} aria-label={t('timeline.first')} onclick={() => ed.setFrame(0)}><Icon id="anim-first" size={18} /></button>
     <button class="ib" title={t('timeline.prev')} aria-label={t('timeline.prev')} onclick={() => ed.setFrame(info.active - 1)}><Icon id="anim-prev" size={18} /></button>
@@ -141,6 +204,7 @@
     {/if}
   </div>
 
+  {#if part === 'all'}
   <div class="strip">
     <div class="inner" style:width="{info.frames.length * CELL + 8}px">
       {#if info.tags.length}
@@ -186,7 +250,82 @@
       </div>
     </div>
   </div>
+  {/if}
 </div>
+{/if}
+
+{#if part === 'grid'}
+  <div class="tg" bind:this={gridEl} onscroll={(e) => onvscroll?.((e.currentTarget as HTMLElement).scrollTop)}>
+    <div class="gin" style:width="{info.frames.length * COL + 12}px">
+      <div class="ghead">
+        <div class="gtags">
+          {#each info.tags as tg (tg.id)}
+            <button
+              class="tagbar"
+              style:left="{tg.from * COL + 1}px"
+              style:width="{(tg.to - tg.from + 1) * COL - 2}px"
+              style:--tc={tg.color}
+              title={tg.name}
+              onclick={() => { ed.frameRange = [tg.from, tg.to]; ed.setFrame(tg.from); }}
+              ondblclick={() => (tagEdit = tg.id)}
+              oncontextmenu={(e) => { e.preventDefault(); menu = { x: e.clientX, y: e.clientY, tag: tg.id }; }}>
+              {#if tagEdit === tg.id}
+                <TextField value={tg.name} width={Math.max(60, (tg.to - tg.from + 1) * COL - 12)} autofocus label={t('timeline.tagRename')} oncommit={(v) => { tagEdit = null; if (v.trim()) ed.editTag(tg.id, { name: v.trim() }); }} oncancel={() => (tagEdit = null)} />
+              {:else}
+                {tg.name}
+              {/if}
+            </button>
+          {/each}
+        </div>
+        <div class="gnums">
+          {#each info.frames as f, i (f.id)}
+            <div
+              class="gnum"
+              class:on={i === info.active}
+              class:range={inRange(i)}
+              class:drop={dropAt === i && dragFrom !== null && dragFrom !== i}
+              data-frame={i}
+              data-col={i}
+              role="button"
+              tabindex="-1"
+              title={t('timeline.frameTip', { n: i + 1, ms: f.ms })}
+              aria-label={t('timeline.frameN', { n: i + 1 })}
+              onpointerdown={(e) => cellDown(e, i)}
+              oncontextmenu={(e) => frameMenu(e, i)}>
+              {i + 1}
+            </div>
+          {/each}
+        </div>
+      </div>
+      <div class="grows">
+        {#each rows as node, r (node.id)}
+          {@const row = cels[r]}
+          <div class="grow" class:on={node.id === ed.doc.activeLayerId} class:group={node.kind !== 'pixel'}>
+            {#each info.frames as f, i (f.id)}
+              {@const c = row?.[i]}
+              <div
+                class="gc"
+                class:col={i === info.active}
+                class:range={inRange(i)}
+                class:cur={i === info.active && node.id === ed.doc.activeLayerId}
+                data-col={i}
+                role="button"
+                tabindex="-1"
+                aria-label={t('timeline.celN', { layer: node.name, n: i + 1 })}
+                onpointerdown={(e) => celDown(e, node, i)}
+                oncontextmenu={(e) => { if (node.id !== ed.doc.activeLayerId) ed.selectLayer(node.id, 'one'); frameMenu(e, i); }}>
+                {#if c}
+                  {#if c.link}<i class="lnk"></i>{/if}
+                  <i class="dot s{c.s}" class:linked={c.link || (i > 0 && row?.[i - 1]?.link)}></i>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/each}
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if menu}
   <div class="tctx" role="menu" use:fit style:left="{menu.x}px" style:top="{menu.y}px">
@@ -217,6 +356,141 @@
 {/if}
 
 <style>
+  .tl.baronly {
+    border-top: 0;
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .tl.baronly .bar {
+    border-bottom: 0;
+  }
+  /* ---------- grid (Aseprite-like) ---------- */
+  .tg {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+  .gin {
+    position: relative;
+    min-height: 100%;
+  }
+  .ghead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: var(--tl-head);
+    background: var(--ui-panel);
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .gtags {
+    position: relative;
+    height: 17px;
+  }
+  .gtags .tagbar {
+    top: 1px;
+    height: 15px;
+    font-size: 10.5px;
+    padding: 0 4px;
+  }
+  .gnums {
+    display: flex;
+    height: calc(var(--tl-head) - 18px);
+  }
+  .gnum {
+    flex: none;
+    width: 28px;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-text-dim);
+    border-right: 1px solid color-mix(in srgb, var(--ui-border) 55%, transparent);
+    cursor: pointer;
+    user-select: none;
+  }
+  .gnum:hover {
+    background: color-mix(in srgb, var(--ui-text) 8%, transparent);
+  }
+  .gnum.range {
+    background: color-mix(in srgb, var(--ui-accent) 20%, transparent);
+  }
+  .gnum.on {
+    background: var(--ui-accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .gnum.drop {
+    box-shadow: inset 3px 0 0 var(--ui-accent);
+  }
+  .grows {
+    padding: 2px 0 8px;
+  }
+  .grow {
+    display: flex;
+    height: calc(var(--ui-row-h) + 4px);
+  }
+  .grow.on {
+    background: color-mix(in srgb, var(--ui-text) 9%, transparent);
+  }
+  .grow.group .gc {
+    background: color-mix(in srgb, var(--ui-text) 3%, transparent);
+  }
+  .gc {
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 100%;
+    display: grid;
+    place-items: center;
+    border-right: 1px solid color-mix(in srgb, var(--ui-border) 55%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 35%, transparent);
+    cursor: pointer;
+  }
+  .gc:hover {
+    background: color-mix(in srgb, var(--ui-text) 8%, transparent);
+  }
+  .gc.col {
+    background: color-mix(in srgb, var(--ui-accent) 9%, transparent);
+  }
+  .gc.range {
+    background: color-mix(in srgb, var(--ui-accent) 20%, transparent);
+  }
+  .gc.cur {
+    background: color-mix(in srgb, var(--ui-accent) 32%, transparent);
+    box-shadow: inset 0 0 0 1px var(--ui-accent);
+  }
+  .dot {
+    position: relative;
+    z-index: 1;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+  }
+  .dot.s2 {
+    background: var(--ui-text);
+  }
+  .dot.s1 {
+    border: 1.5px solid var(--ui-text-dim);
+  }
+  .dot.s0 {
+    width: 3px;
+    height: 3px;
+    background: color-mix(in srgb, var(--ui-text-dim) 50%, transparent);
+  }
+  .dot.linked.s2 {
+    background: var(--ui-accent);
+  }
+  .dot.linked.s1 {
+    border-color: var(--ui-accent);
+  }
+  .lnk {
+    position: absolute;
+    left: 50%;
+    width: 28px;
+    top: calc(50% - 1px);
+    height: 2px;
+    background: var(--ui-accent);
+  }
   .tl {
     flex: none;
     min-height: 0;

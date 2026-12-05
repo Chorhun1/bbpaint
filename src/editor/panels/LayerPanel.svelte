@@ -43,6 +43,8 @@
     return ed.doc.mode === 'animation';
   });
 
+  let listEl = $state<HTMLElement>();
+  let gridEl = $state<HTMLElement>();
   let renaming = $state<string | null>(null);
   let ctx = $state<{ x: number; y: number; id: string } | null>(null);
   let drag = $state<{ ids: string[]; target: string | null; where: 'above' | 'below' | 'into' } | null>(null);
@@ -166,8 +168,12 @@
     {/if}
   </div>
 
-  <div class="body" class:anim={isAnim}>
-  <div class="list" role="tree" aria-label={t('layers.title')} aria-multiselectable="true">
+  {#if isAnim && !vertical}
+    <Timeline part="bar" />
+  {/if}
+  <div class="body" class:anim={isAnim} class:grid={isAnim && !vertical}>
+  <div class="list" role="tree" aria-label={t('layers.title')} aria-multiselectable="true" bind:this={listEl} onscroll={() => { if (gridEl && listEl && gridEl.scrollTop !== listEl.scrollTop) gridEl.scrollTop = listEl.scrollTop; }}>
+    {#if isAnim && !vertical}<div class="lhead">{t('timeline.layersHead')}</div>{/if}
     {#each rows as { node, depth, hidden, locked } (node.id)}
       {@const sel = ed.selectedLayers.has(node.id)}
       <div
@@ -281,11 +287,12 @@
         {/if}
         {#if node.blendMode !== 'normal'}<span class="tag">{t(`blend.${node.blendMode}`)}</span>{/if}
         <span class="op" class:full={node.opacity >= 1}>{Math.round(node.opacity * 100)}%</span>
-        {#if isAnim}<span class="cels"></span>{/if}
       </div>
     {/each}
   </div>
-  {#if isAnim}
+  {#if isAnim && !vertical}
+    <Timeline part="grid" rows={rows.map((r) => r.node)} bind:gridEl onvscroll={(top) => { if (listEl && listEl.scrollTop !== top) listEl.scrollTop = top; }} />
+  {:else if isAnim}
     <Timeline />
   {/if}
   </div>
@@ -383,6 +390,28 @@
     flex: 0 0 auto;
     width: clamp(220px, 32%, 420px);
     border-right: 1px solid var(--ui-border);
+    padding-top: 0;
+    scrollbar-width: none;
+  }
+  .lp:not(.vertical) .body.anim .list::-webkit-scrollbar {
+    display: none;
+  }
+  .body.grid {
+    --tl-head: 38px;
+  }
+  .lhead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: var(--tl-head);
+    margin-bottom: 2px;
+    display: flex;
+    align-items: flex-end;
+    padding: 0 10px 4px;
+    font-size: 11px;
+    color: var(--ui-text-dim);
+    background: var(--ui-panel);
+    border-bottom: 1px solid var(--ui-border);
   }
   .lp:not(.vertical) .body.anim :global(.tl) {
     flex: 1;
