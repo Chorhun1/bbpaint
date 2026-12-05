@@ -86,7 +86,7 @@
     <div class="row"><NumberField label={t('gradient.steps')} labelWidth={LW} min={0} max={32} width={0} value={o.gradSteps} onchange={(v) => set({ gradSteps: v })} /></div>
     <div class="row">
       <span class="lbl" style:width="{LW}px">{t('gradient.dither')}</span>
-      <Select label={t('gradient.dither')} options={(['none', 'bayer2', 'bayer4', 'bayer8', 'checker'] as const).map((d) => ({ value: d, label: t(`gradient.d_${d}`) }))} value={o.gradDither} onchange={(v) => set({ gradDither: v })} />
+      <Select label={t('gradient.dither')} options={(['none', 'bayer2', 'bayer4', 'bayer8', 'checker', 'hlines', 'vlines', 'diag', 'cluster', 'noise'] as const).map((d) => ({ value: d, label: t(`gradient.d_${d}`) }))} value={o.gradDither} onchange={(v) => set({ gradDither: v })} />
     </div>
   {:else if tool === 'text'}
     <TextOptions />

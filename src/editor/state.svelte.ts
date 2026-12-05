@@ -46,6 +46,7 @@ import type { Image } from '../io/png';
 import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
 import { ADJUST_DEFAULTS, type AdjustParams, type AdjustType } from '../model/adjust';
+import type { Dither } from '../tools/gradient';
 import { BRUSH_PRESETS, b64ToBytes, rowsToB64 } from '../tools/brushPresets';
 import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
@@ -112,7 +113,7 @@ export type ToolOpts = {
   shadeDir: 'next' | 'prev'; // along the palette order
   gradType: 'linear' | 'radial';
   gradSteps: number; // 0 = smooth
-  gradDither: 'none' | 'bayer2' | 'bayer4' | 'bayer8' | 'checker';
+  gradDither: Dither;
 };
 
 export type TextOpts = {

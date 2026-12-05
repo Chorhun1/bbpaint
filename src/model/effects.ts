@@ -65,10 +65,10 @@ export const DEFAULTS: Record<EffectId, Params> = {
     y1: -1,
     repeat: 'none',
     steps: 0,
-    dither: 'bayer4',
+    dither: 'none',
     blend: 'replace'
   },
-  gradientMap: { stops: [S(0, [20, 16, 36, 255]), S(0.5, [216, 56, 74, 255]), S(1, [255, 230, 160, 255])], steps: 0, dither: 'none' },
+  gradientMap: { stops: [S(0, [20, 16, 36, 255]), S(0.5, [216, 56, 74, 255]), S(1, [255, 230, 160, 255])], steps: 0, dither: 'none', repeat: 'none', count: 1 },
   outline: { stops: [S(0, [0, 0, 0, 255]), S(1, [80, 40, 120, 255])], gradient: false, thickness: 1, where: 'outside', shape: 'square', threshold: 1 },
   blur: { kind: 'gaussian', radius: 2, alpha: true, keepColors: false },
   motionBlur: { angle: 0, length: 4, alpha: true, keepColors: false },
@@ -77,7 +77,7 @@ export const DEFAULTS: Record<EffectId, Params> = {
   radialShadow: { cx: -1, cy: -1, length: 4, color: [0, 0, 0, 255], opacity: 50 }
 };
 
-export const DITHERS = ['none', 'bayer2', 'bayer4', 'bayer8', 'checker', 'floyd'] as const;
+export const DITHERS = ['none', 'bayer2', 'bayer4', 'bayer8', 'checker', 'hlines', 'vlines', 'diag', 'cluster', 'noise', 'floyd'] as const;
 
 const at = (img: Image, x: number, y: number) => (y * img.width + x) * 4;
 const copy = (img: Image): Image => ({ width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) });
@@ -113,8 +113,31 @@ export function stopColor(stops: Stop[], t: number, out: number[], steps = 0, di
   while (i < list.length - 1 && t > list[i + 1].pos) i++;
   const a = list[i], b = list[Math.min(list.length - 1, i + 1)];
   const span = b.pos - a.pos;
-  const u = span > 0 ? clamp((t - a.pos) / span, 0, 1) : 0;
+  let u = span > 0 ? clamp((t - a.pos) / span, 0, 1) : 0;
+  // no steps but a dither pattern: only the stop colours are used, mixed by the pattern
+  if (steps <= 1 && dither !== 'none' && dither !== 'floyd') u = u > threshold(dither as Dither, x, y) ? 1 : 0;
   for (let k = 0; k < 4; k++) out[k] = a.color[k] + (b.color[k] - a.color[k]) * u;
+}
+
+/** Fast colour lookup for many pixels: a table when no pattern is involved, otherwise stopColor. */
+export function gradientSampler(stops: Stop[], steps: number, dither: string): (t: number, x: number, y: number, out: number[]) => void {
+  const sorted = sortStops(stops);
+  const patterned = dither !== 'none' && dither !== 'floyd';
+  if (patterned) return (t, x, y, out) => stopColor(sorted, t, out, steps, dither, x, y);
+  const N = 1024;
+  const lut = new Float32Array((N + 1) * 4);
+  const c = [0, 0, 0, 0];
+  for (let i = 0; i <= N; i++) {
+    stopColor(sorted, i / N, c, steps, 'none');
+    lut.set(c, i * 4);
+  }
+  return (t, _x, _y, out) => {
+    const i = Math.round(clamp(t, 0, 1) * N) * 4;
+    out[0] = lut[i];
+    out[1] = lut[i + 1];
+    out[2] = lut[i + 2];
+    out[3] = lut[i + 3];
+  };
 }
 
 export function sortStops(stops: Stop[]): Stop[] {
@@ -126,6 +149,25 @@ export function gradientEnds(p: Params, W: number, H: number): [number, number, 
   const n = (k: string) => p[k] as number;
   if (n('x0') < 0 && n('x1') < 0) return [0, H / 2, W, H / 2];
   return [n('x0'), n('y0'), n('x1'), n('y1')];
+}
+
+/** Fast per-pixel position: everything that does not depend on the pixel is worked out once. */
+export function gradientMapper(p: Params, W: number, H: number): (x: number, y: number) => number {
+  const [x0, y0, x1, y1] = gradientEnds(p, W, H);
+  const dx = x1 - x0, dy = y1 - y0;
+  const len2 = dx * dx + dy * dy || 1, len = Math.sqrt(len2);
+  const base = Math.atan2(dy, dx), mode = p.repeat as string;
+  const kind = p.type as string;
+  return (x, y) => {
+    const px = x + 0.5 - x0, py = y + 0.5 - y0;
+    let t: number;
+    if (kind === 'radial') t = Math.sqrt(px * px + py * py) / len;
+    else if (kind === 'angle') t = ((Math.atan2(py, px) - base) / (Math.PI * 2) + 2) % 1;
+    else if (kind === 'diamond') t = (Math.abs(px * dx + py * dy) + Math.abs(-px * dy + py * dx)) / len2;
+    else if (kind === 'reflect') t = Math.abs((px * dx + py * dy) / len2);
+    else t = (px * dx + py * dy) / len2;
+    return repeatT(t, mode);
+  };
 }
 
 /** Position 0..1 along the gradient for pixel (x, y). */
@@ -151,25 +193,34 @@ export function gradientT(p: Params, x: number, y: number, W: number, H: number)
     default:
       t = ((px - x0) * dx + (py - y0) * dy) / (len * len);
   }
-  if (p.repeat === 'repeat') t = ((t % 1) + 1) % 1;
-  else if (p.repeat === 'mirror') {
+  return repeatT(t, p.repeat as string);
+}
+
+/** Applies the repeat mode; 'clip' gives NaN outside 0..1 (those pixels are left alone). */
+export function repeatT(t: number, mode: string): number {
+  if (mode === 'repeat') return ((t % 1) + 1) % 1;
+  if (mode === 'mirror') {
     const m = ((t % 2) + 2) % 2;
-    t = m > 1 ? 2 - m : m;
+    return m > 1 ? 2 - m : m;
   }
+  if (mode === 'clip') return t < -1e-6 || t > 1 + 1e-6 ? NaN : clamp(t, 0, 1);
   return clamp(t, 0, 1);
 }
 
 function gradientFill(img: Image, p: Params): Image {
   const out = copy(img);
   const W = img.width, H = img.height;
-  const stops = sortStops(p.stops as Stop[]);
+  const sample = gradientSampler(p.stops as Stop[], p.steps as number, p.dither as string);
+  const tAt = gradientMapper(p, W, H);
   const c = [0, 0, 0, 0];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = at(img, x, y);
       const has = img.data[i + 3] > 0;
       if (p.blend === 'inside' && !has) continue;
-      stopColor(stops, gradientT(p, x, y, W, H), c, p.steps as number, p.dither as string, x, y);
+      const t = tAt(x, y);
+      if (Number.isNaN(t)) continue;
+      sample(t, x, y, c);
       if (p.blend === 'inside') {
         out.data[i] = c[0];
         out.data[i + 1] = c[1];
@@ -311,20 +362,45 @@ function perPixel(img: Image, fn: (c: number[]) => void): Image {
   return out;
 }
 
-/** Monotone curve through points (x, y in 0..255) as a 256-entry table. */
+/** Smooth curve through the points (x, y in 0..255) as a 256-entry table: a monotone cubic
+ *  spline (Fritsch-Carlson), so it bends softly through every point without overshooting. */
 export function curveLut(points: number[][]): Uint8ClampedArray {
-  const pts = [...points].sort((a, b) => a[0] - b[0]);
   const lut = new Uint8ClampedArray(256);
+  const pts = [...points].sort((a, b) => a[0] - b[0]).filter((p, i, a) => i === 0 || p[0] > a[i - 1][0]);
+  const n = pts.length;
+  if (n === 0) {
+    for (let v = 0; v < 256; v++) lut[v] = v;
+    return lut;
+  }
+  if (n === 1) return lut.fill(pts[0][1]);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const d = new Array(n - 1).fill(0).map((_, i) => (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  const m = new Array(n).fill(0);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) {
+      m[i] = m[i + 1] = 0;
+      continue;
+    }
+    const a = m[i] / d[i], b = m[i + 1] / d[i];
+    const h = Math.hypot(a, b);
+    if (h > 3) {
+      m[i] = (3 / h) * a * d[i];
+      m[i + 1] = (3 / h) * b * d[i];
+    }
+  }
+  let k = 0;
   for (let v = 0; v < 256; v++) {
-    let i = 0;
-    while (i < pts.length - 2 && v > pts[i + 1][0]) i++;
-    const [x0, y0] = pts[Math.max(0, i)], [x1, y1] = pts[Math.min(pts.length - 1, i + 1)];
-    if (v <= pts[0][0]) lut[v] = pts[0][1];
-    else if (v >= pts[pts.length - 1][0]) lut[v] = pts[pts.length - 1][1];
+    if (v <= xs[0]) lut[v] = ys[0];
+    else if (v >= xs[n - 1]) lut[v] = ys[n - 1];
     else {
-      const t = (v - x0) / Math.max(1, x1 - x0);
-      const s = t * t * (3 - 2 * t);
-      lut[v] = Math.round(y0 + (y1 - y0) * (0.35 * t + 0.65 * s));
+      while (k < n - 2 && v > xs[k + 1]) k++;
+      const h = xs[k + 1] - xs[k], t = (v - xs[k]) / h;
+      const t2 = t * t, t3 = t2 * t;
+      const y = (2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * h * m[k] + (-2 * t3 + 3 * t2) * ys[k + 1] + (t3 - t2) * h * m[k + 1];
+      lut[v] = Math.round(y);
     }
   }
   return lut;
@@ -822,14 +898,19 @@ export function applyEffect(id: EffectId, img: Image, p: Params, palette: RGBA[]
     case 'gradient':
       return gradientFill(img, p);
     case 'gradientMap': {
-      const stops = sortStops(p.stops as Stop[]);
+      const sample = gradientSampler(p.stops as Stop[], p.steps as number, p.dither as string);
+      const count = Math.max(1, (p.count as number) || 1);
+      const mode = (p.repeat as string) || 'none';
       const out = copy(img);
       const c = [0, 0, 0, 0];
       for (let y = 0; y < img.height; y++)
         for (let x = 0; x < img.width; x++) {
           const i = at(img, x, y);
           if (!img.data[i + 3]) continue;
-          stopColor(stops, (0.299 * img.data[i] + 0.587 * img.data[i + 1] + 0.114 * img.data[i + 2]) / 255, c, p.steps as number, p.dither as string, x, y);
+          const l = (0.299 * img.data[i] + 0.587 * img.data[i + 1] + 0.114 * img.data[i + 2]) / 255;
+          const t = mode === 'none' ? l : repeatT(l * count - (mode === 'repeat' && l >= 1 ? 1e-6 : 0), mode);
+          if (Number.isNaN(t)) continue;
+          sample(t, x, y, c);
           out.data[i] = c[0];
           out.data[i + 1] = c[1];
           out.data[i + 2] = c[2];

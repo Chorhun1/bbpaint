@@ -2,7 +2,7 @@
 // optionally in a few steps with an ordered-dither pattern between steps.
 import type { RGBA } from '../model/color';
 
-export type Dither = 'none' | 'bayer2' | 'bayer4' | 'bayer8' | 'checker';
+export type Dither = 'none' | 'bayer2' | 'bayer4' | 'bayer8' | 'checker' | 'hlines' | 'vlines' | 'diag' | 'cluster' | 'noise';
 
 const B2 = [0, 2, 3, 1];
 const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -16,6 +16,9 @@ function bayer8(): number[] {
   return out;
 }
 const B8 = bayer8();
+const LINES = [0, 2, 1, 3];
+// clustered dots: grows a round dot from the middle of each 4x4 cell
+const CLUSTER = [12, 5, 6, 13, 4, 0, 1, 7, 11, 3, 2, 8, 15, 10, 9, 14];
 
 /** Threshold 0..1 for pixel (x, y). */
 export function threshold(d: Dither, x: number, y: number): number {
@@ -28,6 +31,20 @@ export function threshold(d: Dither, x: number, y: number): number {
       return (B8[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
     case 'checker':
       return (x + y) & 1 ? 0.75 : 0.25;
+    case 'hlines':
+      return (LINES[y & 3] + 0.5) / 4;
+    case 'vlines':
+      return (LINES[x & 3] + 0.5) / 4;
+    case 'diag':
+      return (LINES[(x + y) & 3] + 0.5) / 4;
+    case 'cluster':
+      return (CLUSTER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+    case 'noise': {
+      // stable per-pixel hash (white noise)
+      let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
     default:
       return 0.5;
   }

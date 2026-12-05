@@ -11,6 +11,7 @@
   import Seg from '../../ui/Seg.svelte';
   import Select from '../../ui/Select.svelte';
   import GradientEditor from '../../ui/GradientEditor.svelte';
+  import Slider from '../../ui/Slider.svelte';
   import { editor as ed } from '../state.svelte';
   import { settings } from '../settings.svelte';
   import { palettes } from '../palette.svelte';
@@ -141,6 +142,7 @@
   }
   let pv: HTMLCanvasElement | undefined = $state();
   const work = document.createElement('canvas');
+  let checker: CanvasPattern | null = null;
 
   $effect(() => {
     const c = pv;
@@ -153,13 +155,23 @@
     const ctx = c.getContext('2d')!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, BOX, BOX);
-    // checkerboard under the picture
-    const cs = 8;
-    for (let y = 0; y < H * scale; y += cs)
-      for (let x = 0; x < W * scale; x += cs) {
-        ctx.fillStyle = ((x / cs + y / cs) & 1) === 0 ? '#d4d4da' : '#f2f2f5';
-        ctx.fillRect(ox + x, oy + y, Math.min(cs, W * scale - x), Math.min(cs, H * scale - y));
-      }
+    // checkerboard under the picture (one cached pattern)
+    if (!checker) {
+      const t = document.createElement('canvas');
+      t.width = t.height = 16;
+      const tc = t.getContext('2d')!;
+      tc.fillStyle = '#f2f2f5';
+      tc.fillRect(0, 0, 16, 16);
+      tc.fillStyle = '#d4d4da';
+      tc.fillRect(0, 0, 8, 8);
+      tc.fillRect(8, 8, 8, 8);
+      checker = ctx.createPattern(t, 'repeat');
+    }
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.fillStyle = checker!;
+    ctx.fillRect(0, 0, W * scale, H * scale);
+    ctx.restore();
     work.width = W;
     work.height = H;
     work.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), W, H), 0, 0);
@@ -252,6 +264,18 @@
       dot(ctx, cx + Math.cos(a) * L, cy + Math.sin(a) * L, 5);
     }
   }
+
+  // gradient start point, angle and length (or radius), as numbers to type or slide
+  const geom = $derived.by(() => {
+    const [x0, y0, x1, y1] = gradientEnds(p, W, H);
+    return { x0, y0, angle: Math.round((Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI), len: Math.round(Math.hypot(x1 - x0, y1 - y0)) };
+  });
+  function setGeom(patch: Partial<{ x0: number; y0: number; angle: number; len: number }>) {
+    const g = { ...geom, ...patch };
+    const a = (g.angle * Math.PI) / 180;
+    Object.assign(p, { x0: g.x0, y0: g.y0, x1: Math.round((g.x0 + Math.cos(a) * g.len) * 2) / 2, y1: Math.round((g.y0 + Math.sin(a) * g.len) * 2) / 2 });
+  }
+  const maxLen = Math.ceil(Math.hypot(W, H) * 1.5);
 
   // svelte-ignore state_referenced_locally
   const draggable = ['rotate', 'gradient', 'radialShadow', 'dropShadow', 'offset', 'motionBlur'].includes(id);
@@ -400,7 +424,7 @@
   const flatDither = ditherOptions.filter((o) => o.value !== 'floyd');
   const targetOptions = (['cels', 'frame', 'frames', 'project'] as const).map((v) => ({ value: v, label: t(`effects.t_${v}`) }));
   // svelte-ignore state_referenced_locally
-  const controlsW = ['gradient', 'curves', 'brightness', 'outline', 'gradientMap'].includes(id) ? 440 : 360;
+  const controlsW = ['gradient', 'curves', 'brightness', 'outline', 'gradientMap'].includes(id) ? 470 : 420;
   const dialogWidth = $derived(BOX + controlsW + 60);
 </script>
 
@@ -413,7 +437,19 @@
 {/snippet}
 
 {#snippet field(label: string, key: string, min: number, max: number, unit: string)}
-  <div class="row"><span class="lbl">{label}</span><NumberField {unit} {min} {max} width={92} value={num(key)} onchange={(v) => (p[key] = v)} /></div>
+  <div class="row">
+    <span class="lbl">{label}</span>
+    <Slider {label} {min} {max} value={num(key)} reset={DEFAULTS[id][key] as number} onchange={(v) => (p[key] = v)} />
+    <NumberField {unit} {min} {max} width={78} value={num(key)} onchange={(v) => (p[key] = v)} />
+  </div>
+{/snippet}
+
+{#snippet slide(label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void, resetTo?: number)}
+  <div class="row">
+    <span class="lbl">{label}</span>
+    <Slider {label} {min} {max} {value} reset={resetTo} onchange={set} />
+    <NumberField {unit} {min} {max} width={78} {value} onchange={set} />
+  </div>
 {/snippet}
 
 {#snippet colorField(label: string, key: string)}
@@ -516,21 +552,28 @@
         <div class="row"><span class="lbl">{t('gradient.dither')}</span><Select label={t('gradient.dither')} options={ditherOptions} value={p.dither as string} onchange={(v) => (p.dither = v)} /></div>
         {#if p.dither !== 'none'}{@render field(t('effects.ditherStrength'), 'strength', 0, 100, '%')}{/if}
       {:else if id === 'gradient' || id === 'gradientMap'}
-        <GradientEditor stops={p.stops as Stop[]} left={ed.leftColor} right={ed.rightColor} onchange={(s) => (p.stops = s)} />
+        <GradientEditor stops={p.stops as Stop[]} left={ed.leftColor} right={ed.rightColor} onchange={(st) => (p.stops = st)} />
         {#if id === 'gradient'}
-          <div class="row"><span class="lbl">{t('effects.gradType')}</span><Select label={t('effects.gradType')} options={['linear', 'radial', 'angle', 'diamond', 'reflect'].map((v) => ({ value: v, label: t(`effects.g_${v}`) }))} value={p.type as string} onchange={(v) => (p.type = v)} /></div>
-          <div class="row"><span class="lbl">{t('effects.repeat')}</span><Seg label={t('effects.repeat')} options={['none', 'repeat', 'mirror'].map((v) => ({ value: v, label: t(`effects.r_${v}`) }))} value={p.repeat as string} onchange={(v) => (p.repeat = v)} /></div>
+          <div class="row"><span class="lbl">{t('effects.gradType')}</span><Seg label={t('effects.gradType')} options={['linear', 'radial', 'angle', 'diamond', 'reflect'].map((v) => ({ value: v, label: t(`effects.g_${v}`) }))} value={p.type as string} onchange={(v) => (p.type = v)} /></div>
+          {@render slide(t(p.type === 'radial' || p.type === 'diamond' ? 'effects.centerX' : 'effects.startX'), geom.x0, -W, W * 2, t('units.px'), (v) => setGeom({ x0: v }))}
+          {@render slide(t(p.type === 'radial' || p.type === 'diamond' ? 'effects.centerY' : 'effects.startY'), geom.y0, -H, H * 2, t('units.px'), (v) => setGeom({ y0: v }))}
+          {@render slide(t(p.type === 'radial' || p.type === 'diamond' ? 'effects.radiusG' : 'effects.lengthG'), geom.len, 1, maxLen, t('units.px'), (v) => setGeom({ len: v }))}
+          {#if p.type !== 'radial'}{@render slide(t('effects.angle'), geom.angle, -180, 180, '°', (v) => setGeom({ angle: v }), 0)}{/if}
+          <div class="row"><span class="lbl">{t('effects.repeat')}</span><Seg label={t('effects.repeat')} options={['none', 'repeat', 'mirror', 'clip'].map((v) => ({ value: v, label: t(`effects.r_${v}`) }))} value={p.repeat as string} onchange={(v) => (p.repeat = v)} /></div>
           <div class="row"><span class="lbl">{t('effects.blend')}</span><Select label={t('effects.blend')} options={['replace', 'over', 'inside', 'behind'].map((v) => ({ value: v, label: t(`effects.b_${v}`) }))} value={p.blend as string} onchange={(v) => (p.blend = v)} /></div>
           <div class="row quick">
             <span class="lbl">{t('effects.place')}</span>
-            <button class="btn small" onclick={() => Object.assign(p, { x0: 0, y0: H / 2, x1: W, y1: H / 2 })}>{t('effects.place_h')}</button>
-            <button class="btn small" onclick={() => Object.assign(p, { x0: W / 2, y0: 0, x1: W / 2, y1: H })}>{t('effects.place_v')}</button>
-            <button class="btn small" onclick={() => Object.assign(p, { x0: 0, y0: 0, x1: W, y1: H })}>{t('effects.place_d')}</button>
+            <button class="btn small" onclick={() => Object.assign(p, { type: 'linear', x0: 0, y0: H / 2, x1: W, y1: H / 2 })}>{t('effects.place_h')}</button>
+            <button class="btn small" onclick={() => Object.assign(p, { type: 'linear', x0: W / 2, y0: 0, x1: W / 2, y1: H })}>{t('effects.place_v')}</button>
+            <button class="btn small" onclick={() => Object.assign(p, { type: 'linear', x0: 0, y0: 0, x1: W, y1: H })}>{t('effects.place_d')}</button>
             <button class="btn small" onclick={() => Object.assign(p, { type: 'radial', x0: W / 2, y0: H / 2, x1: W, y1: H / 2 })}>{t('effects.place_c')}</button>
           </div>
+        {:else}
+          <div class="row"><span class="lbl">{t('effects.repeat')}</span><Seg label={t('effects.repeat')} options={['none', 'repeat', 'mirror'].map((v) => ({ value: v, label: t(`effects.r_${v}`) }))} value={(p.repeat as string) || 'none'} onchange={(v) => (p.repeat = v)} /></div>
+          {#if p.repeat && p.repeat !== 'none'}{@render field(t('effects.count'), 'count', 1, 8, '')}{/if}
         {/if}
-        {@render field(t('effects.steps'), 'steps', 0, 64, '')}
-        {#if num('steps') > 1}<div class="row"><span class="lbl">{t('gradient.dither')}</span><Select label={t('gradient.dither')} options={flatDither} value={p.dither as string} onchange={(v) => (p.dither = v)} /></div>{/if}
+        <div class="row"><span class="lbl">{t('effects.ditherPattern')}</span><Select label={t('effects.ditherPattern')} options={flatDither} value={p.dither as string} onchange={(v) => (p.dither = v)} /></div>
+        {@render field(t('effects.steps'), 'steps', 0, 32, '')}
         <p class="note">{t('effects.stepsNote')}</p>
       {:else if id === 'outline'}
         {@render field(t('effects.thickness'), 'thickness', 1, 32, t('units.px'))}
@@ -648,8 +691,8 @@
     grid-template-columns: 1fr 1fr;
     column-gap: 10px;
   }
-  .grid2 :global(.lbl) {
-    width: 86px !important;
+  .grid2 {
+    grid-template-columns: 1fr;
   }
   .quick {
     flex-wrap: wrap;
