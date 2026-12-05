@@ -6,9 +6,9 @@ import g11 from '../assets/fonts/Galmuri11.woff2?url';
 import g11b from '../assets/fonts/Galmuri11-Bold.woff2?url';
 import g14 from '../assets/fonts/Galmuri14.woff2?url';
 import gm11 from '../assets/fonts/GalmuriMono11.woff2?url';
-import { fileName, fontList, readFile } from '../lib/ipc';
+import { fileName, fontList, isTauri, readFile, systemFonts } from '../lib/ipc';
 
-export type FontEntry = { family: string; source: 'builtin' | 'user' | 'system'; pixel: boolean; size?: number };
+export type FontEntry = { family: string; label?: string; source: 'builtin' | 'user' | 'system'; pixel: boolean; size?: number };
 
 const BUILTIN: [string, string, number, string?][] = [
   ['Galmuri7', g7, 8],
@@ -22,11 +22,12 @@ const BUILTIN: [string, string, number, string?][] = [
 const SYSTEM = ['Malgun Gothic', 'Gulim', 'Dotum', 'Batang', 'Gungsuh', 'Segoe UI', 'Arial', 'Tahoma', 'Verdana', 'Consolas', 'Courier New', 'Times New Roman'];
 const PIXEL_HINT = /pixel|bit|dot|galmuri|dunggeun|neodgm|mona|px/i;
 
+let builtin: Promise<FontEntry[]> | null = null;
 let loaded: Promise<FontEntry[]> | null = null;
 
-/** Loads the bundled and user fonts once; returns every font the text tool can use. */
-export function loadFonts(): Promise<FontEntry[]> {
-  loaded ??= (async () => {
+/** The bundled pixel fonts (fast: shown first while the PC's fonts are still being read). */
+export function loadBuiltinFonts(): Promise<FontEntry[]> {
+  builtin ??= (async () => {
     const out: FontEntry[] = [];
     for (const [family, url, size, weight] of BUILTIN) {
       try {
@@ -37,6 +38,16 @@ export function loadFonts(): Promise<FontEntry[]> {
         console.error(e);
       }
     }
+    return out;
+  })();
+  return builtin;
+}
+
+/** Every font the text tool can use: bundled, the data folder's fonts, then the PC's fonts.
+ *  The PC's fonts are read from the font folders by the app (no browser permission prompt). */
+export function loadFonts(): Promise<FontEntry[]> {
+  loaded ??= (async () => {
+    const out: FontEntry[] = [...(await loadBuiltinFonts())];
     for (const path of await fontList().catch(() => [])) {
       try {
         const family = fileName(path).replace(/\.[^.]+$/, '');
@@ -48,18 +59,13 @@ export function loadFonts(): Promise<FontEntry[]> {
         console.error(e);
       }
     }
-    let system = SYSTEM;
-    try {
-      // Chromium can list installed fonts (asks for permission once); fall back to a short list
-      const q = (window as unknown as { queryLocalFonts?: () => Promise<{ family: string }[]> }).queryLocalFonts;
-      if (q) {
-        const fams = [...new Set((await q()).map((f) => f.family))];
-        if (fams.length) system = fams;
-      }
-    } catch {
-      /* permission refused */
+    let system: { family: string; label: string }[] = SYSTEM.map((family) => ({ family, label: family }));
+    if (isTauri()) {
+      const found = await systemFonts().catch(() => []);
+      if (found.length) system = found;
     }
-    for (const family of system) if (!out.some((f) => f.family === family)) out.push({ family, source: 'system', pixel: PIXEL_HINT.test(family) });
+    for (const f of system)
+      if (!out.some((x) => x.family === f.family)) out.push({ family: f.family, label: f.label !== f.family ? f.label : undefined, source: 'system', pixel: PIXEL_HINT.test(f.family) || PIXEL_HINT.test(f.label) });
     return out;
   })();
   return loaded;

@@ -5,6 +5,7 @@ mod icons;
 mod library;
 mod settings;
 mod video;
+mod sysfonts;
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -136,6 +137,12 @@ fn font_list(state: State<'_, AppState>) -> Vec<String> {
         .collect();
     out.sort();
     out
+}
+
+/// Installed font families (read from the font folders, no web view permission needed).
+#[tauri::command]
+async fn system_fonts() -> Vec<sysfonts::SysFont> {
+    tauri::async_runtime::spawn_blocking(sysfonts::list).await.unwrap_or_default()
 }
 
 // ---------- library ----------
@@ -280,7 +287,8 @@ pub fn run() {
             video_work_dir,
             video_encode,
             video_decode,
-            dir_remove
+            dir_remove,
+            system_fonts
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

@@ -5,7 +5,7 @@
   import { t } from '../../i18n';
   import { editor as ed } from '../state.svelte';
   import { settings } from '../settings.svelte';
-  import { loadFonts, type FontEntry } from '../../tools/fonts';
+  import { loadBuiltinFonts, loadFonts, type FontEntry } from '../../tools/fonts';
   import NumberField from '../../ui/NumberField.svelte';
   import Seg from '../../ui/Seg.svelte';
   import Check from '../../ui/Check.svelte';
@@ -15,7 +15,29 @@
   let query = $state('');
   let pixelOnly = $state(false);
   let open = $state(false);
-  onMount(async () => (fonts = await loadFonts()));
+  onMount(() => {
+    // bundled fonts right away, the rest when ready
+    void loadBuiltinFonts().then((b) => {
+      if (!fonts.length) fonts = b;
+    });
+    void loadFonts().then((all) => (fonts = all));
+  });
+
+  /** Shown fonts load their own typeface only once their row is on screen. */
+  let seen = $state(new Set<string>());
+  let io: IntersectionObserver | null = null;
+  function lazy(el: HTMLElement, family: string) {
+    io ??= new IntersectionObserver(
+      (entries) => {
+        const add = entries.filter((e) => e.isIntersecting).map((e) => (e.target as HTMLElement).dataset.family!);
+        if (add.length) seen = new Set([...seen, ...add]);
+      },
+      { rootMargin: '120px' }
+    );
+    el.dataset.family = family;
+    io.observe(el);
+    return { destroy: () => io?.unobserve(el) };
+  }
 
   const o = $derived(ed.textOpts);
   const set = (p: Partial<typeof ed.textOpts>) => (ed.textOpts = { ...ed.textOpts, ...p });
@@ -23,7 +45,7 @@
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     return fonts
-      .filter((f) => (!pixelOnly || f.pixel) && (!q || f.family.toLowerCase().includes(q)))
+      .filter((f) => (!pixelOnly || f.pixel) && (!q || f.family.toLowerCase().includes(q) || (f.label ?? '').toLowerCase().includes(q)))
       .sort((a, b) => Number(favs.includes(b.family)) - Number(favs.includes(a.family)));
   });
   const toggleFav = (f: string) => settings.set({ fontFavorites: favs.includes(f) ? favs.filter((x) => x !== f) : [...favs, f] });
@@ -46,12 +68,13 @@
           <button class="star" class:y={favs.includes(f.family)} title={t('text.favorite')} aria-label={t('text.favorite')} onclick={() => toggleFav(f.family)}>★</button>
           <button
             class="name"
-            style:font-family="'{f.family}'"
+            use:lazy={f.family}
+            style:font-family={f.source === 'system' && !seen.has(f.family) ? null : `'${f.family}'`}
             title={f.size ? t('text.nativeSize', { size: f.size }) : f.family}
             onclick={() => {
               set({ font: f.family, ...(f.size && o.render === 'pixel' ? { size: f.size } : {}) });
               open = false;
-            }}>{f.family} {t('text.sample')}</button>
+            }}>{f.label ?? f.family} {t('text.sample')}</button>
           {#if f.pixel}<span class="tag">{t('text.pixelTag')}</span>{/if}
         </li>
       {/each}

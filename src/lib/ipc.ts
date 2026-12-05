@@ -377,3 +377,9 @@ export async function videoDecode(path: string, fps: number, maxFrames: number):
 export async function dirRemove(path: string): Promise<void> {
   if (isTauri()) await invoke('dir_remove', { path }).catch(() => {});
 }
+
+/** Fonts installed on the PC (family for CSS, label to show). */
+export async function systemFonts(): Promise<{ family: string; label: string }[]> {
+  if (!isTauri()) return [];
+  return invoke<{ family: string; label: string }[]>('system_fonts');
+}

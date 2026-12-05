@@ -8,38 +8,70 @@ export function fontCss(o: TextOpts): string {
   return `${o.italic ? 'italic ' : ''}${o.bold ? 'bold ' : ''}${o.size}px "${o.font.replace(/"/g, '')}", "Galmuri11", sans-serif`;
 }
 
-/** Rasterises text; (0, 0) of the result is the top-left of the text box. */
-export function rasterText(text: string, o: TextOpts, color: RGBA): Image | null {
+/** Line height in pixels for the text options. */
+export const lineHeightPx = (o: TextOpts): number => Math.max(1, Math.round((o.size * o.lineHeight) / 100));
+
+/**
+ * Text as pixels. Lines are laid out like the typing box (CSS line boxes: the space left over
+ * by the font's ascent and descent is split above and below), so what you type is where it lands.
+ * The picture has spare room around the lines so tall letters are never cut off; `dx`, `dy` give
+ * where its top-left corner sits relative to the text position.
+ */
+export function rasterText(text: string, o: TextOpts, color: RGBA): (Image & { dx: number; dy: number; boxW: number; boxH: number }) | null {
   const lines = text.split('\n');
   if (!text.trim()) return null;
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.font = fontCss(o);
-  (ctx as unknown as { letterSpacing: string }).letterSpacing = `${o.spacing}px`;
+  const setup = () => {
+    ctx.font = fontCss(o);
+    (ctx as unknown as { letterSpacing: string }).letterSpacing = `${o.spacing}px`;
+    ctx.textBaseline = 'alphabetic';
+  };
+  setup();
+  const m = ctx.measureText('Hg\uAC00');
+  const A = Number.isFinite(m.fontBoundingBoxAscent) ? m.fontBoundingBoxAscent : o.size * 0.8;
+  const D = Number.isFinite(m.fontBoundingBoxDescent) ? m.fontBoundingBoxDescent : o.size * 0.2;
   const widths = lines.map((l) => Math.ceil(ctx.measureText(l).width));
-  const W = Math.max(1, ...widths) + 2;
-  const lh = Math.max(1, Math.round((o.size * o.lineHeight) / 100));
-  const H = lh * lines.length + Math.ceil(o.size * 0.4);
+  const boxW = Math.max(1, ...widths);
+  const lh = lineHeightPx(o);
+  const boxH = lh * lines.length;
+  const pad = Math.ceil(o.size) + 2;
+  const W = boxW + pad * 2, H = boxH + pad * 2;
   c.width = W;
   c.height = H;
-  ctx.font = fontCss(o);
-  (ctx as unknown as { letterSpacing: string }).letterSpacing = `${o.spacing}px`;
-  ctx.textBaseline = 'top';
+  setup();
   ctx.fillStyle = '#fff';
+  const half = (lh - (A + D)) / 2;
   lines.forEach((l, i) => {
-    const x = o.align === 'left' ? 0 : o.align === 'center' ? Math.round((W - widths[i]) / 2) : W - widths[i];
-    ctx.fillText(l, x, i * lh);
+    const x = o.align === 'left' ? 0 : o.align === 'center' ? Math.round((boxW - widths[i]) / 2) : boxW - widths[i];
+    ctx.fillText(l, pad + x, pad + Math.round(i * lh + half + A));
   });
   const src = ctx.getImageData(0, 0, W, H).data;
-  const out = new Uint8ClampedArray(W * H * 4);
-  for (let i = 0; i < W * H; i++) {
-    let a = src[i * 4 + 3];
-    if (o.render === 'pixel') a = a >= 128 ? 255 : 0;
-    if (!a) continue;
-    out[i * 4] = color[0];
-    out[i * 4 + 1] = color[1];
-    out[i * 4 + 2] = color[2];
-    out[i * 4 + 3] = Math.round((a * color[3]) / 255);
-  }
-  return { width: W, height: H, data: out };
+  // trim the empty border so the picture is no larger than needed
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      let a = src[(y * W + x) * 4 + 3];
+      if (o.render === 'pixel') a = a >= 128 ? 255 : 0;
+      if (!a) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  if (x1 < 0) return null;
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let a = src[((y + y0) * W + x + x0) * 4 + 3];
+      if (o.render === 'pixel') a = a >= 128 ? 255 : 0;
+      if (!a) continue;
+      const i = (y * w + x) * 4;
+      out[i] = color[0];
+      out[i + 1] = color[1];
+      out[i + 2] = color[2];
+      out[i + 3] = Math.round((a * color[3]) / 255);
+    }
+  return { width: w, height: h, data: out, dx: x0 - pad, dy: y0 - pad, boxW, boxH };
 }

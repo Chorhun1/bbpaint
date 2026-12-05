@@ -29,7 +29,7 @@
   } from './sessions';
   import { toolCursor } from './cursors';
   import { palettes } from './palette.svelte';
-  import { rasterText, fontCss } from '../tools/text';
+  import { rasterText, fontCss, lineHeightPx } from '../tools/text';
   import { Transaction } from '../model/history';
   import { celOf } from '../model/doc';
   import { stamp } from '../model/pixels';
@@ -408,7 +408,7 @@
         tmp.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
         ctx.save();
         ctx.imageSmoothingEnabled = false;
-        const [x, y, w, h] = rectOf(te.x, te.y, img.width, img.height);
+        const [x, y, w, h] = rectOf(te.x + img.dx, te.y + img.dy, img.width, img.height);
         if (ed.flipView) {
           ctx.translate(x * 2 + w, 0);
           ctx.scale(-1, 1);
@@ -416,7 +416,7 @@
         ctx.drawImage(tmp, x, y, w, h);
         ctx.restore();
       }
-      const [bx, by, bw, bh] = rectOf(te.x, te.y, Math.max(4, img?.width ?? ed.textOpts.size), Math.max(4, img?.height ?? ed.textOpts.size));
+      const [bx, by, bw, bh] = rectOf(te.x, te.y, Math.max(4, img?.boxW ?? ed.textOpts.size), Math.max(4, img?.boxH ?? lineHeightPx(ed.textOpts)));
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = accent();
@@ -790,7 +790,7 @@
     if (!img) return;
     const grid = celOf(ed.doc, layer).grid;
     const tx = new Transaction('history.text');
-    const r = stamp(grid, tx, img, te.x, te.y);
+    const r = stamp(grid, tx, img, te.x + img.dx, te.y + img.dy);
     if (r) ed.markDirty(grid, r);
     ed.commit(tx);
     ed.rememberColor(ed.colorFor(te.side));
@@ -905,6 +905,9 @@
         style:left="{ed.docX(te.x)}px"
         style:top="{ed.docY(te.y)}px"
         style:font={fontCss(ed.textOpts)}
+        style:line-height|important="{lineHeightPx(ed.textOpts)}px"
+        style:letter-spacing="{ed.textOpts.spacing}px"
+        style:text-align={ed.textOpts.align}
         style:transform="scale({ed.view.zoom})"
         spellcheck="false"
         aria-label={t('text.input')}
