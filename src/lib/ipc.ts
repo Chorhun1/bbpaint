@@ -98,15 +98,46 @@ export async function userIcons(): Promise<UserIcon[]> {
 
 // ---------- files ----------
 export async function readFile(path: string): Promise<Uint8Array> {
-  if (isTauri()) return new Uint8Array(await invoke<ArrayBuffer>('file_read', { path }));
+  if (isTauri()) {
+    // raw bytes normally; a list or an index-keyed object when the window uses its message channel
+    const r = await invoke<unknown>('file_read', { path });
+    if (r instanceof ArrayBuffer) return new Uint8Array(r);
+    if (ArrayBuffer.isView(r)) return new Uint8Array(r.buffer, r.byteOffset, r.byteLength);
+    if (Array.isArray(r)) return Uint8Array.from(r as number[]);
+    if (r && typeof r === 'object') return Uint8Array.from(Object.values(r as Record<string, number>));
+    return new Uint8Array(0);
+  }
   const b = browserFiles.get(path);
   if (!b) throw new Error('not found');
   return b;
 }
 
+/**
+ * Bytes go to the app on the raw channel. Some PCs (security software, WebView settings) make the
+ * window fall back to its message channel, where raw bytes and headers do not arrive: then the
+ * same data goes as base64 text, and from then on always that way.
+ */
+let rawBroken = false;
+const rawFailed = (e: unknown) => /expected raw body|missing x-|bad body|bad byte/.test(String(e));
+async function sendBytes(raw: () => Promise<unknown>, b64: () => Promise<unknown>): Promise<void> {
+  if (!rawBroken) {
+    try {
+      await raw();
+      return;
+    } catch (e) {
+      if (!rawFailed(e)) throw e;
+      rawBroken = true;
+    }
+  }
+  await b64();
+}
+
 export async function writeFile(path: string, bytes: Uint8Array): Promise<void> {
   if (isTauri()) {
-    await invoke('file_write', bytes, { headers: { 'x-path': b64url(path) } });
+    await sendBytes(
+      () => invoke('file_write', bytes, { headers: { 'x-path': b64url(path) } }),
+      () => invoke('file_write_b64', { path, data: toB64(bytes) })
+    );
     return;
   }
   browserFiles.set(path, bytes);
@@ -229,7 +260,10 @@ export async function recentRemove(path: string): Promise<void> {
 // ---------- recovery ----------
 export async function recoveryWrite(id: string, bytes: Uint8Array): Promise<void> {
   if (isTauri()) {
-    await invoke('recovery_write', bytes, { headers: { 'x-id': id } });
+    await sendBytes(
+      () => invoke('recovery_write', bytes, { headers: { 'x-id': id } }),
+      () => invoke('recovery_write_b64', { id, data: toB64(bytes) })
+    );
     return;
   }
   const list = lsGet<Record<string, { t: number; b: string }>>('recovery', {});
@@ -373,6 +407,15 @@ export async function videoEncode(dir: string, out: string): Promise<void> {
 }
 export async function videoDecode(path: string, fps: number, maxFrames: number): Promise<string> {
   return invoke<string>('video_decode', { path, fps, maxFrames });
+}
+/** <home>/bbpaint: a folder Windows folder protection does not block. Empty outside the app. */
+export async function workFolder(): Promise<string> {
+  if (!isTauri()) return '';
+  return invoke<string>('work_folder').catch(() => '');
+}
+/** Shows the file (or folder) in Explorer. */
+export async function revealPath(path: string): Promise<void> {
+  if (isTauri()) await invoke('reveal_path', { path }).catch(() => {});
 }
 export async function dirRemove(path: string): Promise<void> {
   if (isTauri()) await invoke('dir_remove', { path }).catch(() => {});

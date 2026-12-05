@@ -322,11 +322,17 @@ export class Editor {
     this.renderHook?.();
   };
 
-  toast(key: string, params?: Record<string, string | number>): void {
+  toast(key: string, params?: Record<string, string | number>, action?: { label: string; run: () => void }): void {
     this.toastText = t(key, params);
+    this.toastAction = action ?? null;
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => (this.toastText = ''), 2400);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastText = '';
+      this.toastAction = null;
+    }, action ? 7000 : 2400);
   }
+  /** A button shown in the toast (e.g. open the folder a file went to). */
+  toastAction = $state.raw<{ label: string; run: () => void } | null>(null);
 
   get background(): Background {
     const s = settings.v;

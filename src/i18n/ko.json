@@ -659,7 +659,9 @@
     "saveElsewhere": "다른 곳에 저장",
     "asepriteType": "Aseprite 파일",
     "aseLost": "Aseprite 파일로 저장했어요. Aseprite에 없는 기능은 바뀌어 들어갔어요: 마스크는 그림에 합쳐지고, 조정 레이어와 클리핑은 빠졌어요 (bbp로 저장하면 모두 그대로 남아요)",
-    "writeFailedWhy": "파일을 쓰지 못했어요. 시스템이 알려준 이유: {why}"
+    "writeFailedWhy": "파일을 쓰지 못했어요. 시스템이 알려준 이유: {why}",
+    "redirected": "Windows가 원래 폴더에 쓰는 것을 막아서 '{name}' 파일을 bbpaint 폴더({folder})에 저장했어요. 다음부터는 여기에 저장해요",
+    "openFolder": "폴더 열기"
   },
   "historyPanel": {
     "start": "처음 상태"

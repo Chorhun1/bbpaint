@@ -81,8 +81,44 @@ fn file_write(request: Request<'_>) -> Res<()> {
         .and_then(|v| v.to_str().ok())
         .ok_or("missing x-path")?;
     let path = files::decode_path_header(header)?;
-    let InvokeBody::Raw(bytes) = request.body() else { return Err("expected raw body".into()) };
-    files::write(&path, bytes)
+    files::write(&path, &body_bytes(&request)?)
+}
+
+/// The bytes sent with a command. Normally raw; when the window falls back to its message channel
+/// the bytes arrive as JSON (a list, or an object keyed by index).
+fn body_bytes(request: &Request<'_>) -> Res<Vec<u8>> {
+    match request.body() {
+        InvokeBody::Raw(b) => Ok(b.clone()),
+        InvokeBody::Json(serde_json::Value::Array(a)) => a.iter().map(|v| v.as_u64().filter(|n| *n < 256).map(|n| n as u8).ok_or_else(|| "bad byte".to_string())).collect(),
+        InvokeBody::Json(serde_json::Value::Object(o)) => {
+            let mut out = vec![0u8; o.len()];
+            for (k, v) in o {
+                let i: usize = k.parse().map_err(|_| "bad body")?;
+                let n = v.as_u64().filter(|n| *n < 256).ok_or("bad byte")?;
+                *out.get_mut(i).ok_or("bad body")? = n as u8;
+            }
+            Ok(out)
+        }
+        _ => Err("expected raw body".into()),
+    }
+}
+
+fn b64_bytes(data: &str) -> Res<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("bad data: {e}"))
+}
+
+/// Same as file_write, with the path and the bytes (base64) as ordinary arguments. Used when the
+/// raw channel does not work on a PC.
+#[tauri::command]
+fn file_write_b64(path: String, data: String) -> Res<()> {
+    files::write(std::path::Path::new(&path), &b64_bytes(&data)?)
+}
+
+#[tauri::command]
+fn recovery_write_b64(id: String, data: String, state: State<'_, AppState>) -> Res<()> {
+    let id = files::safe_id(&id)?;
+    files::write(&state.paths.data_dir.join("recovery").join(format!("{id}.bbp")), &b64_bytes(&data)?)
 }
 
 #[tauri::command]
@@ -94,8 +130,7 @@ fn file_stat(path: String) -> files::FileStat {
 fn recovery_write(request: Request<'_>, state: State<'_, AppState>) -> Res<()> {
     let id = request.headers().get("x-id").and_then(|v| v.to_str().ok()).ok_or("missing x-id")?;
     let id = files::safe_id(id)?;
-    let InvokeBody::Raw(bytes) = request.body() else { return Err("expected raw body".into()) };
-    files::write(&state.paths.data_dir.join("recovery").join(format!("{id}.bbp")), bytes)
+    files::write(&state.paths.data_dir.join("recovery").join(format!("{id}.bbp")), &body_bytes(&request)?)
 }
 
 #[tauri::command]
@@ -250,6 +285,42 @@ fn dir_remove(path: String) -> Res<()> {
     Ok(())
 }
 
+/// The app's own folder for pictures and projects (<home>/bbpaint). Windows folder protection
+/// (controlled folder access) does not cover it, so saving there always works.
+#[tauri::command]
+fn work_folder() -> Res<String> {
+    let dir = dirs::home_dir().ok_or("no home folder")?.join("bbpaint");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// Shows a file in the system file manager (selected), or opens its folder.
+#[tauri::command]
+fn reveal_path(path: String) -> Res<()> {
+    let p = std::path::PathBuf::from(&path);
+    #[cfg(target_os = "windows")]
+    {
+        let mut c = std::process::Command::new("explorer");
+        if p.is_file() {
+            c.raw_arg(format!("/select,\"{}\"", p.display()));
+        } else {
+            c.arg(&p);
+        }
+        use std::os::windows::process::CommandExt;
+        c.spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg("-R").arg(&p).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let dir = if p.is_file() { p.parent().map(|d| d.to_path_buf()).unwrap_or(p) } else { p };
+        std::process::Command::new("xdg-open").arg(dir).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -266,7 +337,11 @@ pub fn run() {
             user_icons,
             file_read,
             file_write,
+            file_write_b64,
+            recovery_write_b64,
             file_stat,
+            work_folder,
+            reveal_path,
             recovery_write,
             recovery_list,
             recovery_delete,

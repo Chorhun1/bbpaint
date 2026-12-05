@@ -525,7 +525,13 @@
     <StatusBar />
   {/if}
   {#if ed.toastText}
-    <div class="toast" role="status">{ed.toastText}</div>
+    <div class="toast" role="status">
+      {ed.toastText}
+      {#if ed.toastAction}
+        {@const a = ed.toastAction}
+        <button class="toastbtn" onclick={() => a.run()}>{a.label}</button>
+      {/if}
+    </div>
   {/if}
   {#if ui.dropHover}
     <div class="drop"><span>{t('files.dropHere')}</span></div>
@@ -632,5 +638,14 @@
     background: color-mix(in srgb, var(--ui-bg) 70%, transparent);
     pointer-events: none;
     font-size: 1.2em;
+  }
+  .toastbtn {
+    margin-left: 10px;
+    padding: 2px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--ui-accent);
+    background: transparent;
+    color: var(--ui-accent);
+    pointer-events: auto;
   }
 </style>

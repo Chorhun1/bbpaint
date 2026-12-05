@@ -21,6 +21,8 @@ import {
   backupBeforeSave,
   backupList,
   isTauri,
+  workFolder,
+  revealPath,
   type BackupRow,
   type PickedFile,
   type RecoveryRow
@@ -69,6 +71,19 @@ function writeProblem(e: unknown): { code: string; path: string; why: string } |
 
 /** Reasons where picking another folder fixes it. */
 const tryElsewhere = (e: unknown) => ['denied', 'blocked', 'notfound', 'relative'].includes(writeProblem(e)?.code ?? '');
+
+/**
+ * Windows protection (or a missing folder) refused the file: put it in the app's own folder
+ * (<home>/bbpaint) under the same name, so saving just works, and say where it went.
+ */
+async function writeRedirected(path: string, bytes: Uint8Array): Promise<string | null> {
+  const dir = await workFolder();
+  if (!dir) return null;
+  const target = `${dir}\\${fileName(path)}`;
+  await writeFile(target, bytes);
+  ed.toast('files.redirected', { name: fileName(path), folder: dir }, { label: t('files.openFolder'), run: () => void revealPath(target) });
+  return target;
+}
 
 const isAbsolute = (p: string) => /^[a-zA-Z]:[\\/]|^[\\/]/.test(p);
 
@@ -219,8 +234,9 @@ export function sliceSheet(img: Image, cols: number, rows: number, count: number
 export async function save(tab: DocTab = ed.tab, as = false, quiet = false): Promise<boolean> {
   if (!ed.tabs.includes(tab)) return false;
   let path = tab.path;
+  let redirected = false;
   if (!path || as || !SAVE_EXT.includes(ext(path))) {
-    path = await pickSavePath(t('files.saveTitle'), `${safeName(tab.doc.name)}.bbp`, [PROJECT_FILTER, ASE_FILTER], settings.v.lastFolder || (tab.path ? dirOf(tab.path) : ''));
+    path = await pickSavePath(t('files.saveTitle'), `${safeName(tab.doc.name)}.bbp`, [PROJECT_FILTER, ASE_FILTER], settings.v.lastFolder || (tab.path ? dirOf(tab.path) : '') || (await workFolder()));
     if (!path) return false;
     if (!SAVE_EXT.includes(ext(path))) path += '.bbp';
   }
@@ -232,19 +248,18 @@ export async function save(tab: DocTab = ed.tab, as = false, quiet = false): Pro
       if (r.lost.adjust || r.lost.masks || r.lost.clip) ed.toast('files.aseLost');
       return r.bytes;
     };
-    let bytes = encode(path);
+    const bytes = encode(path);
     // keep the version that is about to be replaced
     if (settings.v.backupOnSave) await backupBeforeSave(path, Math.max(1, settings.v.backupKeep)).catch((e) => console.error(e));
     try {
       await writeFile(path, bytes);
     } catch (e) {
       if (!tryElsewhere(e)) throw e;
-      failed(e, 'files.writeFailed');
-      const other = await pickSavePath(t('files.saveElsewhere'), `${safeName(tab.doc.name)}.${ext(path)}`, [PROJECT_FILTER, ASE_FILTER], '');
-      if (!other) return false;
-      path = SAVE_EXT.includes(ext(other)) ? other : `${other}.bbp`;
-      bytes = encode(path);
-      await writeFile(path, bytes);
+      const moved = await writeRedirected(path, bytes);
+      if (!moved) throw e;
+      path = moved;
+      quiet = true; // the redirect message is the one to show
+      redirected = true;
     }
   } catch (e) {
     failed(e, 'files.writeFailed');
@@ -257,6 +272,7 @@ export async function save(tab: DocTab = ed.tab, as = false, quiet = false): Pro
   await recoveryDelete(tab.doc.id).catch(() => undefined);
   if (tab.recoveredFrom) await recoveryDelete(tab.recoveredFrom).catch(() => undefined);
   await remember(tab);
+  if (redirected) return true;
   if (!quiet) ed.toast('files.saved', { name: fileName(path) });
   else ed.toast('files.autoSaved', { name: fileName(path) });
   return true;
@@ -369,6 +385,19 @@ export function spriteSheet(cfg: ExportCfg, imageName: string): { img: Image; js
 const stem = (p: string) => p.replace(/\.[^./\\]+$/, '');
 
 export async function doExport(cfg: ExportCfg, retried = false): Promise<boolean> {
+  let moved: string | null = null;
+  /** Writes one export file; a refused folder sends it (and the next Ctrl+E) to the app folder. */
+  const put = async (path: string, bytes: Uint8Array) => {
+    if (moved) return void (await writeFile(`${dirOf(moved)}\\${fileName(path)}`, bytes));
+    try {
+      await writeFile(path, bytes);
+    } catch (e) {
+      if (!tryElsewhere(e)) throw e;
+      const m = await writeRedirected(path, bytes);
+      if (!m) throw e;
+      moved = m;
+    }
+  };
   const format: ExportFormat = cfg.format ?? 'png';
   if (!cfg.path || (isTauri() && !isAbsolute(cfg.path))) {
     // a bare name has no folder: ask where it goes
@@ -377,17 +406,17 @@ export async function doExport(cfg: ExportCfg, retried = false): Promise<boolean
     cfg = { ...cfg, path: p };
   }
   try {
-    if (format === 'png') await writeFile(cfg.path, encodePng(exportImage(cfg)));
-    else if (format === 'gif') await writeFile(cfg.path, encodeGif(exportAnim(cfg), cfg.loop ?? true));
-    else if (format === 'apng') await writeFile(cfg.path, encodeApng(exportAnim(cfg), cfg.loop ?? true));
+    if (format === 'png') await put(cfg.path, encodePng(exportImage(cfg)));
+    else if (format === 'gif') await put(cfg.path, encodeGif(exportAnim(cfg), cfg.loop ?? true));
+    else if (format === 'apng') await put(cfg.path, encodeApng(exportAnim(cfg), cfg.loop ?? true));
     else if (format === 'sheet') {
       const sheet = spriteSheet(cfg, fileName(cfg.path));
-      await writeFile(cfg.path, encodePng(sheet.img));
-      if (cfg.sheetJson ?? true) await writeFile(`${stem(cfg.path)}.json`, new TextEncoder().encode(sheet.json));
+      await put(cfg.path, encodePng(sheet.img));
+      if (cfg.sheetJson ?? true) await put(`${stem(cfg.path)}.json`, new TextEncoder().encode(sheet.json));
     } else if (format === 'frames') {
       const frames = exportAnim(cfg);
       const digits = Math.max(3, String(frames.length).length);
-      for (let i = 0; i < frames.length; i++) await writeFile(`${stem(cfg.path)}_${String(i + 1).padStart(digits, '0')}.png`, encodePng(frames[i].img));
+      for (let i = 0; i < frames.length; i++) await put(`${stem(cfg.path)}_${String(i + 1).padStart(digits, '0')}.png`, encodePng(frames[i].img));
     } else if (format === 'video') {
       const { exportVideo } = await import('./video');
       if (!(await exportVideo(cfg, exportAnim(cfg)))) return false;
@@ -400,9 +429,10 @@ export async function doExport(cfg: ExportCfg, retried = false): Promise<boolean
     }
     return false;
   }
+  if (moved) cfg = { ...cfg, path: moved };
   ed.tab.exportCfg = { ...cfg };
   settings.set({ lastExportFolder: dirOf(cfg.path) });
-  ed.toast('files.exported', { name: fileName(cfg.path), scale: cfg.scale });
+  if (!moved) ed.toast('files.exported', { name: fileName(cfg.path), scale: cfg.scale });
   return true;
 }
 
@@ -411,7 +441,7 @@ export const FORMAT_EXT: Record<ExportFormat, string> = { png: 'png', gif: 'gif'
 export async function pickExportPath(current: string, format: ExportFormat = 'png'): Promise<string | null> {
   const want = format === 'video' ? ['mp4', 'webm', 'mov'] : [FORMAT_EXT[format]];
   const base = current ? stem(fileName(current)) : safeName(ed.doc.name);
-  const p = await pickSavePath(t('files.exportTitle'), `${base}.${want[0]}`, [{ name: want[0].toUpperCase(), extensions: want }], current ? dirOf(current) : settings.v.lastExportFolder || settings.v.lastFolder);
+  const p = await pickSavePath(t('files.exportTitle'), `${base}.${want[0]}`, [{ name: want[0].toUpperCase(), extensions: want }], current ? dirOf(current) : settings.v.lastExportFolder || settings.v.lastFolder || (await workFolder()));
   if (!p) return null;
   return want.includes(ext(p)) ? p : `${p}.${want[0]}`;
 }
