@@ -1,5 +1,5 @@
 // Document model (ARCHITECTURE 3): layer tree x frames. A cel is one layer's pixels in one frame.
-import { TileGrid } from './tiles';
+import { TILE, TileGrid } from './tiles';
 import type { Blend } from './blend';
 import type { Selection } from './selection';
 import type { AdjustParams } from './adjust';
@@ -23,7 +23,19 @@ type NodeBase = {
   blendMode: BlendMode;
   /** Clipping mask: only shows where the layer below (the base) has pixels. */
   clip?: boolean;
+  /** Layer mask (like Photoshop): the mask picture's alpha is how much to hide (0 = visible). */
+  mask?: LayerMask;
 };
+
+export type LayerMask = { grid: TileGrid; enabled: boolean };
+
+/** How much of a node is hidden at (x, y) by its mask, 0..1. */
+export function maskHideAt(n: { mask?: LayerMask }, x: number, y: number): number {
+  const m = n.mask;
+  if (!m || !m.enabled) return 0;
+  const t = m.grid.tiles.get(`${(x / TILE) | 0},${(y / TILE) | 0}`);
+  return t ? t[TileGrid.offset(x, y) + 3] / 255 : 0;
+}
 export type PixelLayer = NodeBase & { kind: 'pixel'; cels: Map<string, Cel> };
 export type GroupNode = NodeBase & { kind: 'group'; children: LayerNode[]; collapsed: boolean };
 /** Changes the colours of everything below it in its group; holds no pixels. */

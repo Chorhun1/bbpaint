@@ -7,6 +7,7 @@ import { palettes } from './palette.svelte';
 import { layout, type PanelId, type PanelWindow } from './layout.svelte';
 import { createDoc, newId, type Frame, type GroupNode, type LayerNode, type Tag } from '../model/doc';
 import { t } from '../i18n';
+import { TileGrid } from '../model/tiles';
 import type { AdjustParams } from '../model/adjust';
 
 type Handler = (payload: unknown) => void;
@@ -34,7 +35,7 @@ async function on(name: string, h: Handler): Promise<void> {
 }
 
 // ---------- what the main window sends ----------
-type LiteNode = { id: string; kind: 'pixel' | 'group' | 'adjust'; clip?: boolean; adjust?: AdjustParams; name: string; visible: boolean; locked: boolean; colorLabel: number; opacity: number; blendMode: string; collapsed?: boolean; children?: LiteNode[] };
+type LiteNode = { id: string; kind: 'pixel' | 'group' | 'adjust'; clip?: boolean; mask?: boolean; maskOn?: boolean; adjust?: AdjustParams; name: string; visible: boolean; locked: boolean; colorLabel: number; opacity: number; blendMode: string; collapsed?: boolean; children?: LiteNode[] };
 type Snapshot = {
   tools: Record<string, unknown>;
   view: { zoom: number; panX: number; panY: number };
@@ -73,7 +74,7 @@ const b64 = (a: Uint8ClampedArray): string => {
 const unb64 = (s: string): Uint8ClampedArray => Uint8ClampedArray.from(atob(s), (c) => c.charCodeAt(0));
 
 function lite(n: LayerNode): LiteNode {
-  const base: LiteNode = { id: n.id, kind: n.kind, name: n.name, visible: n.visible, locked: n.locked, colorLabel: n.colorLabel, opacity: n.opacity, blendMode: n.blendMode, clip: !!n.clip };
+  const base: LiteNode = { id: n.id, kind: n.kind, name: n.name, visible: n.visible, locked: n.locked, colorLabel: n.colorLabel, opacity: n.opacity, blendMode: n.blendMode, clip: !!n.clip, ...(n.mask ? { mask: true, maskOn: n.mask.enabled } : {}) };
   if (n.kind === 'adjust') return { ...base, adjust: { ...n.adjust } };
   return n.kind === 'group' ? { ...base, collapsed: n.collapsed, children: n.children.map(lite) } : base;
 }
@@ -118,6 +119,8 @@ function snapshot(): Snapshot {
       const thumbs: Record<string, string> = {};
       const visit = (ns: LayerNode[]) =>
         ns.forEach((n) => {
+          const mt = ed.maskThumb(n, THUMB);
+          if (mt) thumbs[`m:${n.id}`] = b64(mt.data);
           if (n.kind === 'group') visit(n.children);
           else {
             const im = ed.layerThumb(n, THUMB);
@@ -253,7 +256,7 @@ let snap: Snapshot | null = null;
 let navImage: { data: Uint8ClampedArray; w: number; h: number } | null = null;
 
 function toNode(n: LiteNode): LayerNode {
-  const base = { id: n.id, name: n.name, visible: n.visible, locked: n.locked, colorLabel: n.colorLabel, opacity: n.opacity, blendMode: n.blendMode as LayerNode['blendMode'], clip: !!n.clip };
+  const base = { id: n.id, name: n.name, visible: n.visible, locked: n.locked, colorLabel: n.colorLabel, opacity: n.opacity, blendMode: n.blendMode as LayerNode['blendMode'], clip: !!n.clip, ...(n.mask ? { mask: { grid: new TileGrid(1, 1), enabled: !!n.maskOn } } : {}) };
   if (n.kind === 'adjust') return { ...base, kind: 'adjust', adjust: n.adjust ?? { type: 'hsv', a: 0, b: 0, c: 0 } };
   return n.kind === 'group' ? { ...base, kind: 'group', collapsed: !!n.collapsed, children: (n.children ?? []).map(toNode) } : { ...base, kind: 'pixel', cels: new Map() };
 }
@@ -266,6 +269,10 @@ export async function startSatellite(): Promise<void> {
   palettes.onChange = () => void send('bb:palettes', {});
   raw.layerThumb = (node) => {
     const s = snap?.thumbs?.[node.id];
+    return s ? { data: unb64(s), w: THUMB, h: THUMB } : null;
+  };
+  raw.maskThumb = (node) => {
+    const s = snap?.thumbs?.[`m:${node.id}`];
     return s ? { data: unb64(s), w: THUMB, h: THUMB } : null;
   };
   raw.compositeImage = () => navImage;

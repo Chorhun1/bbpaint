@@ -53,6 +53,7 @@ I = {
 'layer-group-open': '<path d="M3 17.5V7.2c0-1.1.9-2 2-2h4l2 2.3h6.5c1.1 0 2 .9 2 2v1.3"/><path d="M3 17.5l2.6-6.1c.3-.7 1-1.1 1.8-1.1h13.1c.9 0 1.4.9 1.1 1.7l-2.4 5.9c-.3.7-1 1.1-1.8 1.1H4.8c-1 0-1.8-.7-1.8-1.5z"/>',
 'layer-adjust': f'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" {F}/>',
 'layer-clip': '<path d="M7 4v8.5a3.5 3.5 0 0 0 3.5 3.5H19"/><path d="M15.5 12.5L19 16l-3.5 3.5"/>',
+'layer-mask': f'<path fill-rule="evenodd" d="M5 4.5h14c1.1 0 2 .9 2 2v11c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2v-11c0-1.1.9-2 2-2zM12 7.6a4.4 4.4 0 1 0 0 8.8a4.4 4.4 0 1 0 0-8.8z" {F}/>',
 'alpha-lock': f'<rect x="3.5" y="3.5" width="13" height="13" rx="1.5"/><rect x="3.5" y="3.5" width="4.3" height="4.3" {F}/><rect x="12.2" y="3.5" width="4.3" height="4.3" {F}/><rect x="7.8" y="7.8" width="4.4" height="4.4" {F}/><rect x="3.5" y="12.2" width="4.3" height="4.3" {F}/><path d="M16.4 15.6v-1.4a2.1 2.1 0 0 1 4.2 0v1.4"/><rect x="14.8" y="15.6" width="7.4" height="5.6" rx="1" {FS} stroke-width="1.2"/>',
 # ---------- frames / animation ----------
 'anim-play': f'<path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.8l10.4-7.2c.6-.4.6-1.2 0-1.6L9.1 4c-.7-.5-1.6 0-1.6.8z" {FS}/>',

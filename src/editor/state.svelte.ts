@@ -24,7 +24,8 @@ import {
   type Tag,
   type GroupNode,
   type LayerNode,
-  type PixelLayer
+  type PixelLayer,
+  type LayerMask
 } from '../model/doc';
 import { TileGrid, TILE, type Rect } from '../model/tiles';
 const tileRectOf = (key: string): Rect => {
@@ -628,6 +629,120 @@ export class Editor {
       return null;
     }
     return n;
+  }
+
+  /** Painting goes to the active layer's mask instead of its pixels. */
+  maskEdit = $state(false);
+  /** Shows the active layer's mask on the canvas (Alt+click on the mask picture). */
+  maskView = $state(false);
+
+  /** Where painting tools draw: the active layer's mask (mask editing) or its pixels. */
+  paintTarget(): { grid: TileGrid; id: string; mask: boolean } | null {
+    const n = this.activeNode;
+    if (this.maskEdit && n?.mask) {
+      if (!isEffectivelyVisible(this.doc, n)) return this.toast('layers.hiddenCannotDraw'), null;
+      if (isEffectivelyLocked(this.doc, n)) return this.toast('layers.lockedCannotDraw'), null;
+      return { grid: n.mask.grid, id: n.id, mask: true };
+    }
+    const l = this.drawableLayer();
+    return l ? { grid: celOf(this.doc, l).grid, id: l.id, mask: false } : null;
+  }
+
+  /** On a mask, a colour's brightness says how much to show: black hides, white shows. */
+  maskColor(c: RGBA): RGBA {
+    const l = Math.round(0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]);
+    return [0, 0, 0, 255 - l];
+  }
+
+  /** Adds a mask to the active layer: showing everything, hiding everything, or showing the selection. */
+  addMask(kind: 'reveal' | 'hide' | 'selection' = this.doc.selection ? 'selection' : 'reveal'): void {
+    const d = this.doc;
+    const n = this.activeNode;
+    if (!n) return;
+    if (n.mask) return this.toast('mask.already');
+    const grid = new TileGrid(d.width, d.height);
+    const sel = d.selection;
+    if (kind !== 'reveal')
+      for (let y = 0; y < d.height; y++)
+        for (let x = 0; x < d.width; x++) if (kind === 'hide' || !sel?.mask[y * d.width + x]) grid.write(x, y, [0, 0, 0, 255]);
+    this.structural('history.maskAdd', () => {
+      const f = findNode(d, n.id);
+      if (f) f.node.mask = { grid, enabled: true };
+    });
+    this.maskEdit = true;
+  }
+
+  private replaceMask(label: string, fn: (m: LayerMask) => LayerMask | undefined): void {
+    const n = this.activeNode;
+    if (!n?.mask) return;
+    const next = fn(n.mask);
+    this.structural(label, () => {
+      const f = findNode(this.doc, n.id);
+      if (f) f.node.mask = next;
+    });
+    if (!next) this.maskEdit = this.maskView = false;
+  }
+
+  deleteMask(): void {
+    this.replaceMask('history.maskDelete', () => undefined);
+  }
+
+  toggleMask(): void {
+    this.replaceMask('history.maskToggle', (m) => ({ grid: m.grid, enabled: !m.enabled }));
+  }
+
+  invertMask(): void {
+    const d = this.doc;
+    this.replaceMask('history.maskInvert', (m) => {
+      const g = new TileGrid(d.width, d.height);
+      const px = [0, 0, 0, 0];
+      for (let y = 0; y < d.height; y++)
+        for (let x = 0; x < d.width; x++) {
+          const a = 255 - m.grid.read(x, y, px)[3];
+          if (a) g.write(x, y, [0, 0, 0, a]);
+        }
+      return { grid: g, enabled: m.enabled };
+    });
+  }
+
+  /** Makes the mask permanent: hidden pixels of every frame are removed, then the mask goes. */
+  applyMask(): void {
+    const d = this.doc;
+    const n = this.activeNode;
+    if (!n?.mask) return;
+    if (n.kind !== 'pixel') return this.toast('mask.applyPixelOnly');
+    const m = n.mask;
+    const cels = new Map<string, Cel>();
+    const done = new Map<Cel, Cel>();
+    const px = [0, 0, 0, 0];
+    for (const [fid, cel] of n.cels) {
+      let c = done.get(cel);
+      if (!c) {
+        const g = cel.grid.clone();
+        for (const [key, tile] of g.tiles) {
+          const [tx, ty] = key.split(',').map(Number);
+          for (let i = 0; i < tile.length; i += 4) {
+            if (!tile[i + 3]) continue;
+            const p = i / 4, x = tx * TILE + (p % TILE), y = ty * TILE + ((p / TILE) | 0);
+            if (x >= d.width || y >= d.height) continue;
+            const hide = m.enabled ? m.grid.read(x, y, px)[3] / 255 : 0;
+            tile[i + 3] = Math.round(tile[i + 3] * (1 - hide));
+            if (!tile[i + 3]) tile[i] = tile[i + 1] = tile[i + 2] = 0;
+          }
+        }
+        c = { id: newId('cel'), grid: g };
+        done.set(cel, c);
+      }
+      cels.set(fid, c);
+    }
+    this.structural('history.maskApply', () => {
+      const f = findNode(d, n.id);
+      if (f?.node.kind === 'pixel') {
+        f.node.cels = cels;
+        f.node.mask = undefined;
+      }
+    });
+    this.maskEdit = this.maskView = false;
   }
 
   /** Selected pixel layers that can be changed (the active one first). */
@@ -1756,10 +1871,16 @@ export class Editor {
       for (const [fid, cel] of l.cels) cels.set(fid, { id: newId('cel'), grid: fn(cel.grid) });
       replacements.set(l, cels);
     }
+    // masks move and resize with the picture
+    const masks = new Map<LayerNode, LayerMask>();
+    walk(d.root, (n) => {
+      if (n.mask) masks.set(n, { grid: fn(n.mask.grid), enabled: n.mask.enabled });
+    });
     this.structural(
       label,
       () => {
         for (const [l, cels] of replacements) l.cels = cels;
+        for (const [n, m] of masks) n.mask = m;
         d.width = W;
         d.height = H;
         if (!keepSelection) d.selection = null;
@@ -1836,6 +1957,7 @@ export class Editor {
 
   setActiveLayer(id: string): void {
     this.finishText();
+    if (id !== this.doc.activeLayerId) this.maskEdit = this.maskView = false;
     this.doc.activeLayerId = id;
     this.rev++;
   }
@@ -1860,6 +1982,25 @@ export class Editor {
       for (let x = 0; x < w; x++) {
         grid.read(Math.min(d.width - 1, Math.floor((x + 0.5) * k)), Math.min(d.height - 1, Math.floor((y + 0.5) * k)), px);
         out.set(px, ((y + oy) * S + x + ox) * 4);
+      }
+    return { data: out, w: S, h: S };
+  }
+
+  /** Small grey preview of a layer's mask: white shows, black hides. */
+  maskThumb(node: LayerNode, S: number): { data: Uint8ClampedArray; w: number; h: number } | null {
+    if (!node.mask) return null;
+    const d = this.doc;
+    const grid = node.mask.grid;
+    const k = Math.max(d.width, d.height) / S;
+    const out = new Uint8ClampedArray(S * S * 4);
+    const w = Math.max(1, Math.round(d.width / k)), h = Math.max(1, Math.round(d.height / k));
+    const ox = Math.floor((S - w) / 2), oy = Math.floor((S - h) / 2);
+    const px = [0, 0, 0, 0];
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        grid.read(Math.min(d.width - 1, Math.floor((x + 0.5) * k)), Math.min(d.height - 1, Math.floor((y + 0.5) * k)), px);
+        const v = 255 - px[3];
+        out.set([v, v, v, 255], ((y + oy) * S + x + ox) * 4);
       }
     return { data: out, w: S, h: S };
   }
@@ -1909,9 +2050,9 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
-const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange']);
+const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
 
 export type RemoteMsg = { method?: string; args?: unknown[]; key?: string; value?: unknown };
 let remoteSend: ((m: RemoteMsg) => void) | null = null;

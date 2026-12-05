@@ -50,15 +50,17 @@ let lastStrokeEnd: { layerId: string; p: Pt } | null = null;
 const other = (side: Side): Side => (side === 'left' ? 'right' : 'left');
 
 export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods: Mods): Session | null {
-  const layer = ed.drawableLayer();
-  if (!layer) return null;
-  const grid = celOf(ed.doc, layer).grid;
+  const target = ed.paintTarget();
+  if (!target) return null;
+  const layer = { id: target.id };
+  const grid = target.grid;
   const brush: Brush = { ...ed.brushFor(side) };
-  const color = ed.colorFor(side);
+  // on a mask the brightness of the colour decides how much is hidden
+  const color = target.mask ? ed.maskColor(ed.colorFor(side)) : ed.colorFor(side);
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
   const clip = ed.doc.selection;
   const tx = new Transaction(erase ? 'history.eraser' : 'history.brush');
-  const ink = erase ? 'simple' : ed.inkFor('brush');
+  const ink = erase ? 'simple' : target.mask ? 'copy' : ed.inkFor('brush');
   const pal = ink === 'shading' ? palettes.colors() : [];
   if (ink === 'shading' && !pal.length) {
     ed.toast('shading.noPalette');
@@ -80,7 +82,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   // pen dynamics: pressure or speed can change size, opacity, or mix towards the other colour
   const dyn = settings.v.dynamics;
   const usesDyn = !mods.shift && (dyn.size !== 'none' || dyn.opacity !== 'none' || dyn.gradient !== 'none');
-  const otherColor = ed.colorFor(other(side));
+  const otherColor = target.mask ? ed.maskColor(ed.colorFor(other(side))) : ed.colorFor(other(side));
   let speed = 0, lastT = ed.pen.time, lastSx = 0, lastSy = 0, firstMove = true;
   const sensor = (kind: string): number => {
     if (kind === 'pressure') {
@@ -161,7 +163,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
     up() {
       flush();
       ed.commit(tx);
-      if (!erase) ed.rememberColor(color);
+      if (!erase && !target.mask) ed.rememberColor(color);
       lastStrokeEnd = { layerId: layer.id, p: end };
     },
     cancel() {
@@ -221,11 +223,12 @@ export function shadingSession(ed: Editor, side: Side, p: Pt, palette: RGBA[]): 
 
 /** Gradient: drag from the start to the end; fills the selection (or the layer). Shift snaps to 45 degrees. */
 export function gradientSession(ed: Editor, side: Side, p: Pt): Session | null {
-  const layer = ed.drawableLayer();
-  if (!layer) return null;
-  const grid = celOf(ed.doc, layer).grid;
+  const target = ed.paintTarget();
+  if (!target) return null;
+  const grid = target.grid;
   const o = ed.opts(side);
-  const c0 = ed.colorFor(side), c1 = ed.colorFor(other(side));
+  const mc = (c: RGBA) => (target.mask ? ed.maskColor(c) : c);
+  const c0 = mc(ed.colorFor(side)), c1 = mc(ed.colorFor(other(side)));
   const sel = ed.doc.selection;
   const area = sel?.bounds ?? { x: 0, y: 0, w: grid.width, h: grid.height };
   const tx = new Transaction('history.gradient');
@@ -240,8 +243,13 @@ export function gradientSession(ed: Editor, side: Side, p: Pt): Session | null {
         if (sel && !sel.mask[y * grid.width + x]) continue;
         tx.touchPixel(grid, x, y);
         grid.read(x, y, cur);
-        if (ed.alphaLock && !cur[3]) continue;
+        if (ed.alphaLock && !cur[3] && !target.mask) continue;
         gradColor(spec, x, y, col);
+        if (target.mask) {
+          // a mask takes the gradient as it is (how much to hide), not blended over
+          grid.write(x, y, col);
+          continue;
+        }
         const sa = col[3] / 255, da = cur[3] / 255;
         const oa = sa + da * (1 - sa);
         if (oa <= 0) continue;
@@ -271,7 +279,7 @@ export function gradientSession(ed: Editor, side: Side, p: Pt): Session | null {
 
 export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Session | null {
   const o = ed.opts(side);
-  const color = ed.colorFor(side);
+  let color = ed.colorFor(side);
   const clip = ed.doc.selection;
   if (mods.ctrl) {
     // Ctrl+click: every pixel with exactly the clicked colour, in the chosen scope
@@ -305,12 +313,13 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
     ed.rememberColor(color);
     return null;
   }
-  const layer = ed.drawableLayer();
-  if (!layer) return null;
-  const grid = celOf(ed.doc, layer).grid;
+  const target = ed.paintTarget();
+  if (!target) return null;
+  const grid = target.grid;
   const tx = new Transaction('history.fill');
   let rect: Rect | null;
-  const ink = ed.inkFor('bucket');
+  const ink = target.mask ? 'copy' : ed.inkFor('bucket');
+  if (target.mask) color = ed.maskColor(color);
   if (ink === 'simple' && o.fillContiguous) rect = floodFill(grid, tx, p.x, p.y, color, o.fillTolerance, clip);
   else {
     // the area to fill, then each pixel goes through the ink
@@ -324,7 +333,7 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
   }
   if (rect) ed.markDirty(grid, rect);
   ed.commit(tx);
-  ed.rememberColor(color);
+  if (!target.mask) ed.rememberColor(color);
   return null;
 }
 
@@ -340,15 +349,16 @@ export function eyedropperSession(ed: Editor, side: Side, p: Pt, source = ed.opt
 }
 
 export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
-  const layer = ed.drawableLayer();
-  if (!layer) return null;
-  const grid = celOf(ed.doc, layer).grid;
+  const target = ed.paintTarget();
+  if (!target) return null;
+  const grid = target.grid;
   const o = () => ed.opts(side);
   const kind = o().shapeKind;
   const brush: Brush = { ...ed.brushFor(side), hardness: 1 };
-  const strokeColor = ed.colorFor(side);
-  const fillColor = o().shapeFill === 'both' ? ed.colorFor(other(side)) : strokeColor;
-  const shapeInk = ed.inkFor('shape');
+  const mc = (c: RGBA) => (target.mask ? ed.maskColor(c) : c);
+  const strokeColor = mc(ed.colorFor(side));
+  const fillColor = o().shapeFill === 'both' ? mc(ed.colorFor(other(side))) : strokeColor;
+  const shapeInk = target.mask ? 'copy' : ed.inkFor('shape');
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
   const clip = ed.doc.selection;
   const tx = new Transaction('history.shape');

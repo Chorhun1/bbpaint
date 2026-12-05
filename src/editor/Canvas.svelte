@@ -67,7 +67,7 @@
     if (renderer && ed.tabs.length) {
       const stage = cssVarRgb('--ui-bg', [22, 21, 26]);
       const darker: [number, number, number] = [Math.round(stage[0] * 0.8), Math.round(stage[1] * 0.8), Math.round(stage[2] * 0.8)];
-      if (ed.hasLayers) renderer.render(ed.doc, ed.view, dpr, ed.background, darker, { tile: ed.tileMode, gray: ed.grayView, flipX: ed.flipView });
+      if (ed.hasLayers) renderer.render(ed.doc, ed.view, dpr, ed.background, darker, { tile: ed.tileMode, gray: ed.grayView, flipX: ed.flipView, mask: ed.maskView && ed.maskEdit ? ed.activeNode?.mask?.grid : null });
       else renderer.clearStage(darker);
     }
     drawOverlay();
@@ -137,6 +137,8 @@
     void ed.mouseGuide;
     void ed.tileMode;
     void ed.grayView;
+    void ed.maskView;
+    void ed.maskEdit;
     void ed.flipView;
     void ed.brushAdjust;
     void ed.leftBrush;

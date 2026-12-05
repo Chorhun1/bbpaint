@@ -14,6 +14,7 @@
   <span>{t('status.canvas')} <b>{size}</b></span>
   <span>{t('status.left')} <b class="l">{t(`tools.${ed.leftTool}`)}</b></span>
   <span>{t('status.right')} <b class="r">{t(`tools.${ed.rightTool}`)}</b></span>
+  {#if ed.maskEdit && ed.activeNode?.mask}<span class="maskchip">{t('mask.editing')}</span>{/if}
   <span class="hint">{t('status.hint')}</span>
   <span class="zoom">
     <button title={t('view.zoomOut')} aria-label={t('view.zoomOut')} onclick={() => ed.zoomStep(-1)}>−</button>
@@ -83,5 +84,12 @@
     background: var(--ui-panel);
     cursor: pointer;
     line-height: 1;
+  }
+  .maskchip {
+    padding: 0 7px;
+    border-radius: 3px;
+    background: var(--ui-accent);
+    color: #fff;
+    flex: none;
   }
 </style>

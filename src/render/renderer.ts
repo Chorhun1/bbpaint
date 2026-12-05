@@ -7,7 +7,7 @@ import { ADJUST_GLSL, adjustIndex, type AdjustParams } from '../model/adjust';
 import { clipRect, unionRect, type Rect, type TileGrid } from '../model/tiles';
 
 export type View = { zoom: number; panX: number; panY: number };
-export type ViewFx = { tile: 'off' | 'x' | 'y' | 'both'; gray: boolean; flipX: boolean };
+export type ViewFx = { tile: 'off' | 'x' | 'y' | 'both'; gray: boolean; flipX: boolean; mask?: TileGrid | null };
 export type Background = { mode: 'checker' | 'solid'; color: [number, number, number]; checkerA: [number, number, number]; checkerB: [number, number, number]; checkerSize: number };
 
 const QUAD_VS = `#version 300 es
@@ -28,6 +28,8 @@ uniform float uOpacity;
 uniform int uMode;
 uniform sampler2D uBase;  // clipping base (its alpha limits the layer)
 uniform int uClip;        // 0 off, 1 base straight, 2 base premultiplied (same alpha either way)
+uniform sampler2D uMask;  // layer mask: its alpha is how much to hide
+uniform int uUseMask;
 out vec4 outColor;
 float bl(int m, float cb, float cs) {
   if (m == 1) return cb * cs;
@@ -45,6 +47,7 @@ void main() {
   vec3 cs = uSrcPremul ? (s.a > 0.0 ? s.rgb / s.a : vec3(0.0)) : s.rgb;
   float as = s.a * uOpacity;
   if (uClip > 0) as *= texture(uBase, vUv).a;
+  if (uUseMask > 0) as *= 1.0 - texture(uMask, vUv).a;
   float ab = d.a;
   vec3 cb = ab > 0.0 ? d.rgb / ab : vec3(0.0);
   vec3 mixed = vec3(
@@ -60,6 +63,8 @@ in vec2 vUv;
 uniform sampler2D uDst;   // accumulated result, premultiplied
 uniform sampler2D uBase;
 uniform int uClip;
+uniform sampler2D uMask;
+uniform int uUseMask;
 uniform int uAdjType;
 uniform vec3 uAdj;
 uniform float uOpacity;
@@ -71,6 +76,7 @@ void main() {
   vec3 c = d.rgb / d.a;
   float k = uOpacity;
   if (uClip > 0) k *= texture(uBase, vUv).a;
+  if (uUseMask > 0) k *= 1.0 - texture(uMask, vUv).a;
   vec3 r = mix(c, adjust(uAdjType, uAdj, c), k);
   outColor = vec4(r * d.a, d.a);
 }`;
@@ -90,6 +96,8 @@ uniform float uCheckSize; // CSS px
 uniform int uTile;        // 0 off, 1 x, 2 y, 3 both
 uniform bool uGray;
 uniform bool uFlipX;
+uniform sampler2D uShowMask; // shown instead of the picture (mask view): white shows, black hides
+uniform bool uMaskView;
 out vec4 outColor;
 void main() {
   vec2 css = vec2(gl_FragCoord.x, uCanvasH - gl_FragCoord.y) / uDpr;
@@ -107,6 +115,7 @@ void main() {
     bg = mod(cell.x + cell.y, 2.0) < 1.0 ? uCheckA : uCheckB;
   }
   vec4 c = texelFetch(uComp, ivec2(floor(doc)), 0);
+  if (uMaskView) c = vec4(vec3(1.0 - texelFetch(uShowMask, ivec2(floor(doc)), 0).a), 1.0);
   vec3 rgb = c.rgb + bg * (1.0 - c.a);
   if (uGray) rgb = vec3(dot(rgb, vec3(0.299, 0.587, 0.114)));
   if (outside) rgb *= 0.82;
@@ -172,7 +181,7 @@ export class Renderer {
   }
 
   private u(p: WebGLProgram, name: string): WebGLUniformLocation | null {
-    const key = (p === this.layerProg ? 'L:' : 'P:') + name;
+    const key = (p === this.layerProg ? 'L:' : p === this.adjustProg ? 'A:' : 'P:') + name;
     if (!this.loc.has(key)) this.loc.set(key, this.gl.getUniformLocation(p, name));
     return this.loc.get(key)!;
   }
@@ -204,6 +213,8 @@ export class Renderer {
     this.levels = [];
     for (const b of this.bases) this.gl.deleteFramebuffer(b.fbo);
     this.bases = [];
+    this.maskedBases = [];
+    this.blank = null;
     this.emptyTex = null;
     this.compositeDirty = true;
   }
@@ -262,7 +273,7 @@ export class Renderer {
   }
 
   /** dst = blend(src over read) */
-  private blendInto(read: Target, write: Target, src: WebGLTexture, premul: boolean, opacity: number, mode: Blend, base: WebGLTexture | null = null) {
+  private blendInto(read: Target, write: Target, src: WebGLTexture, premul: boolean, opacity: number, mode: Blend, base: WebGLTexture | null = null, mask: WebGLTexture | null = null) {
     const gl = this.gl;
     const p = this.layerProg;
     gl.bindFramebuffer(gl.FRAMEBUFFER, write.fbo);
@@ -282,8 +293,29 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, base ?? this.empty());
     gl.uniform1i(this.u(p, 'uBase'), 2);
     gl.uniform1i(this.u(p, 'uClip'), base ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, mask ?? this.empty());
+    gl.uniform1i(this.u(p, 'uMask'), 3);
+    gl.uniform1i(this.u(p, 'uUseMask'), mask ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.activeTexture(gl.TEXTURE0);
+  }
+
+  /** A cleared target of the document size (read side for drawing a layer alone). */
+  private blankTarget(w: number, h: number): Target {
+    if (!this.blank || this.blank.w !== w || this.blank.h !== h) this.blank = this.target(w, h);
+    this.clear(this.blank);
+    return this.blank;
+  }
+  private blank: Target | null = null;
+  private maskedBases: Target[] = [];
+
+  /** The layer drawn alone through its mask, kept as a clipping base. */
+  private maskedBase(depth: number, src: WebGLTexture, premul: boolean, mask: WebGLTexture, w: number, h: number): WebGLTexture {
+    let t = this.maskedBases[depth];
+    if (!t || t.w !== w || t.h !== h) t = this.maskedBases[depth] = this.target(w, h);
+    this.blendInto(this.blankTarget(w, h), t, src, premul, 1, 'normal' as Blend, null, mask);
+    return t.tex;
   }
 
   private empty(): WebGLTexture {
@@ -292,7 +324,7 @@ export class Renderer {
   }
 
   /** write = adjust(read), mixed in by opacity (and the clipping base when given). */
-  private adjustInto(read: Target, write: Target, a: AdjustParams, opacity: number, base: WebGLTexture | null) {
+  private adjustInto(read: Target, write: Target, a: AdjustParams, opacity: number, base: WebGLTexture | null, mask: WebGLTexture | null = null) {
     const gl = this.gl;
     const p = this.adjustProg;
     gl.bindFramebuffer(gl.FRAMEBUFFER, write.fbo);
@@ -306,6 +338,10 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, base ?? this.empty());
     gl.uniform1i(this.u(p, 'uBase'), 2);
     gl.uniform1i(this.u(p, 'uClip'), base ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, mask ?? this.empty());
+    gl.uniform1i(this.u(p, 'uMask'), 3);
+    gl.uniform1i(this.u(p, 'uUseMask'), mask ? 1 : 0);
     gl.uniform1i(this.u(p, 'uAdjType'), adjustIndex(a.type));
     gl.uniform3f(this.u(p, 'uAdj'), a.a, a.b, a.c);
     gl.uniform1f(this.u(p, 'uOpacity'), opacity);
@@ -346,9 +382,10 @@ export class Renderer {
       }
       if (!child.visible || (clipping && !baseShown)) continue;
       const clipTex = clipping ? base : null;
+      const maskTex = child.mask?.enabled ? this.textureFor(child.mask.grid) : null;
       if (child.kind === 'adjust') {
         if (clipping && !base) continue;
-        this.adjustInto(read, write, child.adjust, child.opacity, clipTex);
+        this.adjustInto(read, write, child.adjust, child.opacity, clipTex, maskTex);
         [read, write] = [write, read];
         continue;
       }
@@ -364,8 +401,8 @@ export class Renderer {
         src = this.textureFor(celOf(doc, child).grid);
         premul = false;
       }
-      if (!clipping && nextClips) base = src;
-      this.blendInto(read, write, src, premul, child.opacity, child.blendMode as Blend, clipTex);
+      if (!clipping && nextClips) base = maskTex ? this.maskedBase(depth, src, premul, maskTex, doc.width, doc.height) : src;
+      this.blendInto(read, write, src, premul, child.opacity, child.blendMode as Blend, clipTex, maskTex);
       [read, write] = [write, read];
     }
     return read;
@@ -448,6 +485,13 @@ export class Renderer {
     gl.uniform1i(this.u(p, 'uTile'), { off: 0, x: 1, y: 2, both: 3 }[fx.tile]);
     gl.uniform1i(this.u(p, 'uGray'), fx.gray ? 1 : 0);
     gl.uniform1i(this.u(p, 'uFlipX'), fx.flipX ? 1 : 0);
+    const mt = fx.mask ? this.textureFor(fx.mask) : null;
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, mt ?? this.empty());
+    gl.uniform1i(this.u(p, 'uShowMask'), 4);
+    gl.uniform1i(this.u(p, 'uMaskView'), mt ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

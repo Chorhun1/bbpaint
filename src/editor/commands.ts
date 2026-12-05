@@ -111,6 +111,14 @@ export const COMMANDS: Command[] = [
   { id: 'layer.rotate180', label: 'menu.rotate180', group: 'menu.layer', keys: [], run: () => ed.rotateCanvas('180'), enabled: hasDoc },
   { id: 'layer.flipCanvasH', label: 'menu.flipCanvasH', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('h'), enabled: hasDoc },
   { id: 'layer.clip', label: 'layers.clipToggle', group: 'menu.layer', keys: ['Ctrl+Alt+G'], run: () => ed.toggleClip(), enabled: () => hasDoc() && ed.hasLayers, checked: () => hasDoc() && !!ed.activeNode?.clip },
+  { id: 'layer.maskAdd', label: 'mask.addReveal', group: 'menu.layer', keys: [], run: () => ed.addMask('reveal'), enabled: () => hasDoc() && ed.hasLayers && !ed.activeNode?.mask },
+  { id: 'layer.maskAddHide', label: 'mask.addHide', group: 'menu.layer', keys: [], run: () => ed.addMask('hide'), enabled: () => hasDoc() && ed.hasLayers && !ed.activeNode?.mask },
+  { id: 'layer.maskAddSel', label: 'mask.addSelection', group: 'menu.layer', keys: [], run: () => ed.addMask('selection'), enabled: () => hasDoc() && ed.hasLayers && !ed.activeNode?.mask && !!ed.doc.selection },
+  { id: 'layer.maskEdit', label: 'mask.editToggle', group: 'menu.layer', keys: ['Ctrl+\\'], run: () => (ed.maskEdit = !ed.maskEdit), enabled: () => hasDoc() && !!ed.activeNode?.mask, checked: () => hasDoc() && ed.maskEdit },
+  { id: 'layer.maskToggle', label: 'mask.toggle', group: 'menu.layer', keys: [], run: () => ed.toggleMask(), enabled: () => hasDoc() && !!ed.activeNode?.mask, checked: () => hasDoc() && !!ed.activeNode?.mask?.enabled },
+  { id: 'layer.maskInvert', label: 'mask.invert', group: 'menu.layer', keys: [], run: () => ed.invertMask(), enabled: () => hasDoc() && !!ed.activeNode?.mask },
+  { id: 'layer.maskApply', label: 'mask.apply', group: 'menu.layer', keys: [], run: () => ed.applyMask(), enabled: () => hasDoc() && ed.activeNode?.kind === 'pixel' && !!ed.activeNode?.mask },
+  { id: 'layer.maskDelete', label: 'mask.delete', group: 'menu.layer', keys: [], run: () => ed.deleteMask(), enabled: () => hasDoc() && !!ed.activeNode?.mask },
   { id: 'layer.flipCanvasV', label: 'menu.flipCanvasV', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('v'), enabled: hasDoc },
   // brush preset slots
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(

@@ -3,7 +3,7 @@
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { decodePng, encodePng, type Image } from './png';
 import { BLEND_MODES, flatten, type Blend } from '../model/blend';
-import { newId, type AdjustLayer, type Cel, type Doc, type Frame, type GroupNode, type LayerNode, type PixelLayer } from '../model/doc';
+import { newId, type AdjustLayer, type LayerMask, type Cel, type Doc, type Frame, type GroupNode, type LayerNode, type PixelLayer } from '../model/doc';
 import { ADJUST_DEFAULTS, ADJUST_TYPES, type AdjustParams } from '../model/adjust';
 import { gridToImage, imageToGrid } from '../model/pixels';
 import { nearest } from '../model/resample';
@@ -27,6 +27,7 @@ type NodeJson = {
   cels?: Record<string, string | null>; // frame id -> file name (null = empty)
   clip?: boolean;
   adjust?: AdjustParams;
+  mask?: { file: string; enabled: boolean };
 };
 
 type Manifest = {
@@ -66,6 +67,11 @@ export function thumbnail(doc: Doc, max = 96): Image {
 export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Array {
   const files: Record<string, Uint8Array> = {};
   const written = new Map<Cel, string>(); // linked cels (shared between frames) are stored once
+  const saveMask = (id: string, grid: TileGrid, enabled: boolean) => {
+    const file = `masks/${id}.png`;
+    files[file] = encodePng(gridToImage(grid));
+    return { file, enabled };
+  };
   const nodeJson = (n: LayerNode): NodeJson => {
     const base = {
       id: n.id,
@@ -76,7 +82,8 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
       colorLabel: n.colorLabel,
       opacity: n.opacity,
       blendMode: n.blendMode,
-      ...(n.clip ? { clip: true } : {})
+      ...(n.clip ? { clip: true } : {}),
+      ...(n.mask ? { mask: saveMask(n.id, n.mask.grid, n.mask.enabled) } : {})
     };
     if (n.kind === 'group') return { ...base, collapsed: n.collapsed, children: n.children.map(nodeJson) };
     if (n.kind === 'adjust') return { ...base, adjust: { ...n.adjust } };
@@ -148,6 +155,12 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
   const frames: Frame[] = Array.isArray(m.frames) && m.frames.length ? m.frames.map((f) => ({ id: String(f.id), durationMs: Number(f.durationMs) || 100 })) : [{ id: newId('frame'), durationMs: 100 }];
 
   const loadedCels = new Map<string, Cel>();
+  const loadMask = (m: NodeJson['mask']): { mask?: LayerMask } => {
+    if (!m || typeof m.file !== 'string' || !files[m.file]) return {};
+    const img = decodePng(files[m.file]);
+    if (!img || img.width !== W || img.height !== H) return {};
+    return { mask: { grid: imageToGrid(img), enabled: m.enabled !== false } };
+  };
   const node = (j: NodeJson): LayerNode => {
     const base = {
       id: String(j.id || newId('layer')),
@@ -157,7 +170,8 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
       colorLabel: Math.max(0, Math.min(16, j.colorLabel | 0)),
       opacity: Math.max(0, Math.min(1, Number.isFinite(j.opacity) ? j.opacity : 1)),
       blendMode: (BLEND_MODES as readonly string[]).includes(j.blendMode) ? (j.blendMode as Blend) : ('normal' as Blend),
-      ...(j.clip ? { clip: true } : {})
+      ...(j.clip ? { clip: true } : {}),
+      ...loadMask(j.mask)
     };
     if (j.kind === 'adjust') {
       const a = j.adjust;

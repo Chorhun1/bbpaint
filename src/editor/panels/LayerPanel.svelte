@@ -109,6 +109,20 @@
     return { update: draw };
   }
 
+  /** Small preview of a layer's mask. */
+  function mthumb(canvas: HTMLCanvasElement, arg: { node: LayerNode; rev: number }) {
+    const draw = ({ node }: { node: LayerNode; rev: number }) => {
+      const ctx2 = canvas.getContext('2d');
+      const S = canvas.width;
+      const src = ed.maskThumb(node, S);
+      if (!ctx2) return;
+      if (!src) return ctx2.fillRect(0, 0, S, S);
+      ctx2.putImageData(new ImageData(new Uint8ClampedArray(src.data), S, S), 0, 0);
+    };
+    draw(arg);
+    return { update: draw };
+  }
+
   const blendOptions = BLEND_MODES.map((m) => ({ value: m, label: t(`blend.${m}`) }));
 
   /** Keeps a pop-up menu inside the window. */
@@ -132,6 +146,7 @@
     <button class="ib" title={t('layers.newGroup')} aria-label={t('layers.newGroup')} onclick={() => ed.addGroup()}><Icon id="layer-new-group" size={18} /></button>
     <button class="ib" title={t('layers.duplicate')} aria-label={t('layers.duplicate')} onclick={() => ed.duplicateLayer()}><Icon id="layer-duplicate" size={18} /></button>
     <button class="ib" title={t('layers.mergeDown')} aria-label={t('layers.mergeDown')} onclick={() => ed.mergeDown()}><Icon id="layer-merge" size={18} /></button>
+    <button class="ib" title={t('mask.addTip')} aria-label={t('mask.add')} onclick={() => (active?.mask ? (ed.maskEdit = !ed.maskEdit) : ed.addMask())}><Icon id="layer-mask" size={18} /></button>
     <button class="ib" title={t('layers.delete')} aria-label={t('layers.delete')} onclick={() => ed.deleteLayer()}><Icon id="layer-delete" size={18} /></button>
     <span class="vsep"></span>
     <button class="ib txt" title={t('layers.up')} aria-label={t('layers.up')} onclick={() => ed.moveLayer(1)}>{t('layers.upShort')}</button>
@@ -214,6 +229,7 @@
         {:else}
           <canvas
             class="thumb"
+            class:editing={node.mask && node.id === ed.doc.activeLayerId && !ed.maskEdit}
             width="40"
             height="40"
             title={t('layers.thumbTip')}
@@ -222,7 +238,31 @@
               if (e.ctrlKey || e.metaKey) {
                 e.stopPropagation();
                 ed.selectLayerPixels(node.id);
+              } else if (node.mask) {
+                ed.setActiveLayer(node.id);
+                ed.maskEdit = ed.maskView = false;
               }
+            }}></canvas>
+        {/if}
+        {#if node.mask}
+          <canvas
+            class="thumb mthumb"
+            class:editing={node.id === ed.doc.activeLayerId && ed.maskEdit}
+            class:off={!node.mask.enabled}
+            width="40"
+            height="40"
+            title={t('mask.thumbTip')}
+            use:mthumb={{ node, rev: ed.histRev }}
+            onpointerdown={(e) => {
+              e.stopPropagation();
+              if (e.button !== 0) return;
+              ed.setActiveLayer(node.id);
+              if (e.shiftKey) ed.toggleMask();
+              else if (e.altKey) {
+                ed.maskEdit = true;
+                ed.maskView = !ed.maskView;
+                ed.requestRender();
+              } else ed.maskEdit = true;
             }}></canvas>
         {/if}
         {#if renaming === node.id}
@@ -260,6 +300,19 @@
     {#if n?.kind === 'group'}<button role="menuitem" onclick={() => menuAction(() => ed.ungroup())}>{t('layers.ungroup')}</button>{/if}
     {#if n?.kind === 'adjust'}<button role="menuitem" onclick={() => menuAction(() => (ed.dialog = 'adjust'))}>{t('adjust.edit')}</button>{/if}
     <button role="menuitem" onclick={() => menuAction(() => ed.toggleClip())}>{t(n?.clip ? 'layers.unclip' : 'layers.clip')}</button>
+    <hr />
+    {#if n?.mask}
+      <button role="menuitem" onclick={() => menuAction(() => (ed.maskEdit = !ed.maskEdit))}>{t(ed.maskEdit ? 'mask.editPixels' : 'mask.edit')}</button>
+      <button role="menuitem" onclick={() => menuAction(() => ed.toggleMask())}>{t(n.mask.enabled ? 'mask.disable' : 'mask.enable')}</button>
+      <button role="menuitem" onclick={() => menuAction(() => ed.invertMask())}>{t('mask.invert')}</button>
+      {#if n.kind === 'pixel'}<button role="menuitem" onclick={() => menuAction(() => ed.applyMask())}>{t('mask.apply')}</button>{/if}
+      <button role="menuitem" onclick={() => menuAction(() => ed.deleteMask())}>{t('mask.delete')}</button>
+    {:else}
+      <button role="menuitem" onclick={() => menuAction(() => ed.addMask('reveal'))}>{t('mask.addReveal')}</button>
+      <button role="menuitem" onclick={() => menuAction(() => ed.addMask('hide'))}>{t('mask.addHide')}</button>
+      {#if ed.doc.selection}<button role="menuitem" onclick={() => menuAction(() => ed.addMask('selection'))}>{t('mask.addSelection')}</button>{/if}
+    {/if}
+    <hr />
     <button role="menuitem" onclick={() => menuAction(() => ed.mergeDown())}>{t('layers.mergeDown')}</button>
     <button role="menuitem" onclick={() => { const id = ctx!.id; menuAction(() => ed.selectLayerPixels(id)); }}>{t('layers.selectPixels')}</button>
     <div class="labels">
@@ -435,6 +488,17 @@
     margin: 0 4px 0 1px;
     border: 1px solid var(--ui-border);
     image-rendering: pixelated;
+  }
+  .thumb.editing {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 0;
+  }
+  .mthumb {
+    margin-left: 0;
+  }
+  .mthumb.off {
+    opacity: 0.45;
+    background: repeating-linear-gradient(45deg, transparent 0 3px, #c33 3px 4px);
   }
   .clipmark {
     display: grid;
