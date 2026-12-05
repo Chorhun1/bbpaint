@@ -131,7 +131,8 @@
     "label": "캔버스",
     "webglError": "그래픽 가속을 켤 수 없어요: {message}",
     "rulerTip": "눈금자에서 캔버스 쪽으로 끌면 안내선이 생겨요. 안내선은 끌어서 옮기고, 그림 밖으로 끌거나 우클릭하면 지워져요",
-    "guideRemoved": "안내선을 지웠어요"
+    "guideRemoved": "안내선을 지웠어요",
+    "rotateTip": "선택 영역 모서리 바깥쪽을 끌면 회전해요 (Shift: 15도씩)"
   },
   "color": {
     "title": "색",
@@ -538,7 +539,8 @@
     "maskDelete": "마스크 삭제",
     "maskToggle": "마스크 켜기/끄기",
     "maskInvert": "마스크 반전",
-    "maskApply": "마스크 적용"
+    "maskApply": "마스크 적용",
+    "rotate": "회전"
   },
   "about": {
     "title": "버전 정보",

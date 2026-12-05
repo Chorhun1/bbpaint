@@ -288,6 +288,51 @@ function rotate(img: Image, p: Params): Image {
   return out;
 }
 
+/**
+ * Rotates a picture that sits at (img.x, img.y) around the document point (cx, cy). The result
+ * grows to hold the turned corners. `src` may be the picture already scaled up 8 times with the
+ * pixel-art scaler (smoother edges, like RotSprite); `k` is that scale.
+ */
+export function rotateImageAt(img: Image & { x: number; y: number }, angleDeg: number, cx: number, cy: number, src: Image = img, k = 1): Image & { x: number; y: number } {
+  const a = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(a), sin = Math.sin(a);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [px, py] of [[img.x, img.y], [img.x + img.width, img.y], [img.x, img.y + img.height], [img.x + img.width, img.y + img.height]]) {
+    const dx = px - cx, dy = py - cy;
+    const X = dx * cos - dy * sin + cx, Y = dx * sin + dy * cos + cy;
+    x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y);
+  }
+  const ox = Math.floor(x0 + 1e-6), oy = Math.floor(y0 + 1e-6);
+  const w = Math.max(1, Math.ceil(x1 - 1e-6) - ox), h = Math.max(1, Math.ceil(y1 - 1e-6) - oy);
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const dx = ox + x + 0.5 - cx, dy = oy + y + 0.5 - cy;
+      const sx = (dx * cos + dy * sin + cx - img.x) * k, sy = (-dx * sin + dy * cos + cy - img.y) * k;
+      const ix = Math.floor(sx), iy = Math.floor(sy);
+      if (ix < 0 || iy < 0 || ix >= src.width || iy >= src.height) continue;
+      const si = (iy * src.width + ix) * 4;
+      data.set(src.data.subarray(si, si + 4), (y * w + x) * 4);
+    }
+  return { width: w, height: h, data, x: ox, y: oy };
+}
+
+/**
+ * Centre for turning a box: its middle, nudged by half a pixel when the width and height differ in
+ * evenness so that quarter turns land exactly on the pixel grid.
+ */
+export function rotationCentre(b: { x: number; y: number; w: number; h: number }): [number, number] {
+  const cx = b.x + b.w / 2;
+  let cy = b.y + b.h / 2;
+  if ((b.w - b.h) % 2) cy = Math.floor(cy);
+  return [cx, cy];
+}
+
+/** The picture scaled up 8 times with the pixel-art scaler (for smooth rotation). */
+export function rotspriteSource(img: Image): Image {
+  return nearestScale2x3(img);
+}
+
 function nearestScale2x3(img: Image): Image {
   let cur = img;
   for (let i = 0; i < 3; i++) cur = scale2x(cur);

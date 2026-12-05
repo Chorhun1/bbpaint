@@ -132,3 +132,24 @@ describe('new effects', () => {
     expect(r.data[(2 * 5 + 4) * 4 + 3]).toBe(255);
   });
 });
+
+import { rotateImageAt, rotationCentre } from './effects';
+describe('rotating a placed picture', () => {
+  it('90 degrees turns a bar and keeps it whole', () => {
+    // a 4x1 bar at (2,4) turned around its centre
+    const data = new Uint8ClampedArray(16).fill(255);
+    const [cx, cy] = rotationCentre({ x: 2, y: 4, w: 4, h: 1 });
+    const r = rotateImageAt({ x: 2, y: 4, width: 4, height: 1, data }, 90, cx, cy);
+    expect([r.width, r.height]).toEqual([1, 4]);
+    let n = 0;
+    for (let i = 3; i < r.data.length; i += 4) if (r.data[i]) n++;
+    expect(n).toBe(4);
+    expect([r.x, r.y]).toEqual([3, 2]);
+  });
+  it('0 degrees changes nothing', () => {
+    const data = new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]);
+    const r = rotateImageAt({ x: 1, y: 1, width: 2, height: 1, data }, 0, 2, 1.5);
+    expect([r.x, r.y, r.width, r.height]).toEqual([1, 1, 2, 1]);
+    expect([...r.data]).toEqual([...data]);
+  });
+});

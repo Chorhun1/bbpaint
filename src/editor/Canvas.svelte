@@ -18,6 +18,7 @@
     shadingSession,
     lassoSession,
     moveSession,
+    rotateSession,
     panSession,
     PolygonLasso,
     selectSession,
@@ -49,7 +50,7 @@
   let dpr = 1;
   let raf = 0;
   let session: Session | null = null;
-  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | null>(null);
+  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | null>(null);
   let antsPhase = 0;
   const poly = new PolygonLasso(ed);
   let nearGuide = $state<string | null>(null);
@@ -313,6 +314,20 @@
       ctx.strokeStyle = '#fff';
       ctx.stroke(path);
       ctx.restore();
+      // corner handles for the move tools: drag just outside one to rotate
+      const tl = effectiveTool('left');
+      if (sel.bounds && (tl === 'move' || tl === 'pointer')) {
+        const b = sel.bounds;
+        ctx.save();
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = '#000';
+        for (const [hx, hy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+          const X = Math.round(ed.docX(hx)), Y = Math.round(ed.docY(hy));
+          ctx.fillRect(X - 3, Y - 3, 7, 7);
+          ctx.strokeRect(X - 3.5, Y - 3.5, 8, 8);
+        }
+        ctx.restore();
+      }
     }
     // selection being drawn
     const pv = selPreview();
@@ -592,6 +607,21 @@
     return tool;
   }
 
+  /** Just outside a corner of the selection (move tools): dragging there rotates, like Photoshop. */
+  function rotateZone(s: { x: number; y: number }): boolean {
+    const b = ed.doc.selection?.bounds;
+    const tool = effectiveTool('left');
+    if (!b || (tool !== 'move' && tool !== 'pointer') || spaceDown) return false;
+    const x0 = ed.docX(b.x), y0 = ed.docY(b.y), x1 = ed.docX(b.x + b.w), y1 = ed.docY(b.y + b.h);
+    if (s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1) return false;
+    const R = 30;
+    for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) if (Math.hypot(s.x - cx, s.y - cy) <= R) return true;
+    return false;
+  }
+  let nearRotate = $state(false);
+  let lastScreen = { x: 0, y: 0 };
+  let rotAngle = $state<{ deg: number; x: number; y: number } | null>(null);
+
   function nearAxisHandle(s: { x: number; y: number }): boolean {
     const m = ed.mirror;
     if (!anyMirror(m) || !m.showAxes) return false;
@@ -665,6 +695,15 @@
       return;
     }
 
+    if (e.button === 0 && rotateZone(s)) {
+      const rs = rotateSession(ed, s, (deg) => (rotAngle = deg === null ? null : { deg, x: lastScreen.x, y: lastScreen.y }));
+      if (rs) {
+        host.setPointerCapture(e.pointerId);
+        session = rs;
+        sessionKind = 'rotate';
+        return;
+      }
+    }
     const side: Side = e.button === 2 ? 'right' : 'left';
     const tool = effectiveTool(side);
     const outside = p.x < 0 || p.y < 0 || p.x >= ed.doc.width || p.y >= ed.doc.height;
@@ -742,7 +781,10 @@
     const prev = ed.hover;
     if (!prev || prev.x !== d.x || prev.y !== d.y || !inside) ed.hover = inside || session ? { x: d.x, y: d.y } : null;
     if (poly.active) poly.hover({ x: d.x, y: d.y });
+    lastScreen = s;
     if (!session) {
+      const nr = rotateZone(s);
+      if (nr !== nearRotate) nearRotate = nr;
       const g = guideAt(s);
       if (g !== nearGuide) {
         nearGuide = g;
@@ -853,6 +895,7 @@
     }
     if (spaceDown) return 'grab';
     if (sessionKind === 'axis') return 'move';
+    if (sessionKind === 'rotate' || (nearRotate && !session)) return toolCursor('rotate', [], 'alias');
     const tool = effectiveTool('left');
     const o = ed.opts('left');
     const badge = shiftDown && ctrlDown ? 'intersect' : shiftDown ? 'add' : ctrlDown ? 'subtract' : o.selMode === 'replace' ? '' : o.selMode;
@@ -913,6 +956,9 @@
     <canvas bind:this={glCanvas}></canvas>
     <canvas bind:this={overlay} class="overlay"></canvas>
     <canvas bind:this={cursorCv} class="overlay" class:invert={settings.v.brushCursorInvert}></canvas>
+    {#if rotAngle}
+      <div class="rotlabel" style:left="{rotAngle.x + 18}px" style:top="{rotAngle.y + 18}px">{rotAngle.deg}°</div>
+    {/if}
     {#if ed.textEdit}
       {@const te = ed.textEdit}
       <textarea
@@ -1049,5 +1095,16 @@
     position: absolute;
     inset: 20px;
     color: var(--ui-danger);
+  }
+  .rotlabel {
+    position: absolute;
+    z-index: 5;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
   }
 </style>

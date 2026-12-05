@@ -21,7 +21,8 @@ import {
   type Box,
   type Pt
 } from '../tools/raster';
-import { ellipseShape, polygonShape, rectShape, wandShape, type Selection, type SelMode } from '../model/selection';
+import { ellipseShape, polygonShape, rectShape, wandShape, Selection, type SelMode } from '../model/selection';
+import { rotateImageAt, rotationCentre, rotspriteSource } from '../model/effects';
 import { clearArea, extract, stamp } from '../model/pixels';
 import type { Rect } from '../model/tiles';
 import type { Editor, Side } from './state.svelte';
@@ -632,6 +633,90 @@ export function moveSession(ed: Editor, p: Pt): Session | null {
       if (after?.isEmpty()) doc.selection = null;
     },
     cancel() {
+      tx.revert(ed.markDirty);
+      doc.selection = sel;
+      ed.overlayRev++;
+    }
+  };
+}
+
+/**
+ * Turns the selected pixels (and the selection) around the selection's centre, like Photoshop when
+ * dragging just outside a corner. Shift snaps to 15 degrees. Big selections preview with plain
+ * pixels and get the smooth pixel-art rotation when released.
+ */
+export function rotateSession(ed: Editor, screen: { x: number; y: number }, onAngle?: (deg: number | null) => void): Session | null {
+  const doc = ed.doc;
+  const sel = doc.selection;
+  if (!sel?.bounds) return null;
+  const layers = ed.editableSelectedLayers();
+  if (!layers.length) {
+    ed.toast('layers.lockedCannotDraw');
+    return null;
+  }
+  const b = sel.bounds;
+  const [cx, cy] = rotationCentre(b);
+  const centre = { x: ed.docX(cx), y: ed.docY(cy) };
+  const a0 = Math.atan2(screen.y - centre.y, screen.x - centre.x);
+  const grids = layers.map((l) => celOf(doc, l).grid);
+  const imgs = grids.map((g) => extract(g, sel));
+  const smooth = b.w * b.h <= 160 * 160;
+  const srcs = imgs.map((im) => (im && smooth ? rotspriteSource(im) : null));
+  // the selection itself as a picture (opaque where selected)
+  const selImg = { x: b.x, y: b.y, width: b.w, height: b.h, data: new Uint8ClampedArray(b.w * b.h * 4) };
+  for (let y = 0; y < b.h; y++)
+    for (let x = 0; x < b.w; x++) if (sel.mask[(b.y + y) * doc.width + b.x + x]) selImg.data[(y * b.w + x) * 4 + 3] = 255;
+  const tx = new Transaction('history.rotate');
+  const full = { x: 0, y: 0, w: doc.width, h: doc.height };
+  let angle = 0;
+  const apply = (final: boolean) => {
+    tx.revert(ed.markDirty);
+    grids.forEach((g, i) => {
+      const img = imgs[i];
+      if (!img) return;
+      clearArea(g, tx, sel);
+      const src = srcs[i];
+      const r = src && (final || smooth) ? rotateImageAt(img, angle, cx, cy, src, 8) : rotateImageAt(img, angle, cx, cy);
+      stamp(g, tx, r, r.x, r.y);
+      ed.markDirty(g, full);
+    });
+    const rm = rotateImageAt(selImg, angle, cx, cy);
+    const ns = new Selection(doc.width, doc.height);
+    for (let y = 0; y < rm.height; y++)
+      for (let x = 0; x < rm.width; x++) {
+        const X = rm.x + x, Y = rm.y + y;
+        if (X >= 0 && Y >= 0 && X < doc.width && Y < doc.height && rm.data[(y * rm.width + x) * 4 + 3]) ns.mask[Y * doc.width + X] = 1;
+      }
+    ns.recomputeBounds();
+    doc.selection = ns.isEmpty() ? sel : ns;
+    ed.overlayRev++;
+  };
+  return {
+    move(_q, m, sc) {
+      if (!sc) return;
+      let deg = ((Math.atan2(sc.y - centre.y, sc.x - centre.x) - a0) * 180) / Math.PI;
+      deg = ((deg % 360) + 540) % 360 - 180;
+      if (m.shift) deg = Math.round(deg / 15) * 15;
+      else deg = Math.round(deg);
+      onAngle?.(deg);
+      if (deg === angle) return;
+      angle = deg;
+      apply(false);
+    },
+    up() {
+      onAngle?.(null);
+      if (!angle) {
+        tx.revert(ed.markDirty);
+        doc.selection = sel;
+        ed.overlayRev++;
+        return;
+      }
+      apply(true);
+      const after = doc.selection;
+      ed.commit(tx, { before: sel, after });
+    },
+    cancel() {
+      onAngle?.(null);
       tx.revert(ed.markDirty);
       doc.selection = sel;
       ed.overlayRev++;
