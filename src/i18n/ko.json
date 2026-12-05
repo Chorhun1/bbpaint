@@ -655,10 +655,11 @@
     "write_denied": "'{folder}' 폴더에 쓸 권한이 없어요. 다른 폴더를 골라 주세요 (문서, 사진, 바탕 화면 폴더는 Windows 보안의 '제어된 폴더 액세스'가 막을 수 있어요)",
     "write_notfound": "'{folder}' 폴더를 찾지 못했어요. 다른 폴더를 골라 주세요",
     "write_relative": "저장할 폴더가 정해지지 않았어요. 폴더를 골라 주세요",
-    "write_other": "'{name}' 파일을 쓰지 못했어요",
+    "write_other": "'{name}' 파일을 쓰지 못했어요. 시스템이 알려준 이유: {why}",
     "saveElsewhere": "다른 곳에 저장",
     "asepriteType": "Aseprite 파일",
-    "aseLost": "Aseprite 파일로 저장했어요. Aseprite에 없는 기능은 바뀌어 들어갔어요: 마스크는 그림에 합쳐지고, 조정 레이어와 클리핑은 빠졌어요 (bbp로 저장하면 모두 그대로 남아요)"
+    "aseLost": "Aseprite 파일로 저장했어요. Aseprite에 없는 기능은 바뀌어 들어갔어요: 마스크는 그림에 합쳐지고, 조정 레이어와 클리핑은 빠졌어요 (bbp로 저장하면 모두 그대로 남아요)",
+    "writeFailedWhy": "파일을 쓰지 못했어요. 시스템이 알려준 이유: {why}"
   },
   "historyPanel": {
     "start": "처음 상태"

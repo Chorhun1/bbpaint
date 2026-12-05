@@ -52,14 +52,19 @@ const ext = (name: string) => name.toLowerCase().split('.').pop() ?? '';
 function failed(e: unknown, key = 'files.readFailed') {
   console.error(e);
   const w = writeProblem(e);
-  if (w && key === 'files.writeFailed') return void ed.toast(`files.write_${w.code}`, { name: fileName(w.path), folder: dirOf(w.path) || w.path });
+  if (w && key === 'files.writeFailed') return void ed.toast(`files.write_${w.code}`, { name: fileName(w.path), folder: dirOf(w.path) || w.path, why: w.why });
+  if (key === 'files.writeFailed' && !(e instanceof BbpError || e instanceof ImportError)) {
+    // unknown reason: show what the system said, so it can be looked into
+    const msg = e instanceof Error ? e.message : String(e);
+    return void ed.toast('files.writeFailedWhy', { why: msg.slice(0, 160) });
+  }
   ed.toast(e instanceof BbpError || e instanceof ImportError ? e.message : key);
 }
 
 /** The reason a write failed, as the app's file writer reports it ("code|path|message"). */
-function writeProblem(e: unknown): { code: string; path: string } | null {
-  const m = /^(busy|nospace|blocked|denied|notfound|relative|other)\|([^|]*)\|/.exec(String(e));
-  return m ? { code: m[1], path: m[2] } : null;
+function writeProblem(e: unknown): { code: string; path: string; why: string } | null {
+  const m = /^(busy|nospace|blocked|denied|notfound|relative|other)\|([^|]*)\|(.*)$/s.exec(String(e));
+  return m ? { code: m[1], path: m[2], why: m[3].slice(0, 160) } : null;
 }
 
 /** Reasons where picking another folder fixes it. */
