@@ -195,7 +195,9 @@ function lzwDecode(data: Uint8Array, minCode: number, count: number): Uint8Array
 }
 
 // ---------- encoder ----------
-export function encodeGif(frames: AnimFrame[], loop = true): Uint8Array {
+/** `loop`: true = forever, false = once, a number = how many times it plays (0 = forever). */
+export function encodeGif(frames: AnimFrame[], loop: boolean | number = true): Uint8Array {
+  const plays = loop === true ? 0 : loop === false ? 1 : Math.max(0, Math.round(loop));
   if (!frames.length) throw new Error('no frames');
   const W = frames[0].img.width, H = frames[0].img.height;
   const { palette, exact } = buildPalette(frames.map((f) => f.img));
@@ -215,10 +217,12 @@ export function encodeGif(frames: AnimFrame[], loop = true): Uint8Array {
     const c = palette[i] ?? 0;
     push((c >> 16) & 255, (c >> 8) & 255, c & 255);
   }
-  if (loop && frames.length > 1) {
+  if (plays !== 1 && frames.length > 1) {
+    // NETSCAPE loop count = repeats after the first play (0 = forever)
+    const n = plays === 0 ? 0 : Math.min(65535, plays - 1);
     push(0x21, 0xff, 11);
     for (const ch of 'NETSCAPE2.0') push(ch.charCodeAt(0));
-    push(3, 1, 0, 0, 0);
+    push(3, 1, n & 255, n >> 8, 0);
   }
   const minCode = Math.max(2, bitsPer);
   for (const f of frames) {
@@ -394,7 +398,8 @@ function pngParts(png: Uint8Array): { ihdr: Uint8Array; idat: Uint8Array[] } {
   return { ihdr, idat };
 }
 
-export function encodeApng(frames: AnimFrame[], loop = true): Uint8Array {
+export function encodeApng(frames: AnimFrame[], loop: boolean | number = true): Uint8Array {
+  const plays = loop === true ? 0 : loop === false ? 1 : Math.max(0, Math.round(loop));
   const parts: Uint8Array[] = [Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])];
   const W = frames[0].img.width, H = frames[0].img.height;
   let seq = 0;
@@ -404,7 +409,7 @@ export function encodeApng(frames: AnimFrame[], loop = true): Uint8Array {
       parts.push(chunk('IHDR', ihdr));
       const ac = new Uint8Array(8);
       new DataView(ac.buffer).setUint32(0, frames.length);
-      new DataView(ac.buffer).setUint32(4, loop ? 0 : 1);
+      new DataView(ac.buffer).setUint32(4, plays);
       parts.push(chunk('acTL', ac));
     }
     const fc = new Uint8Array(26);

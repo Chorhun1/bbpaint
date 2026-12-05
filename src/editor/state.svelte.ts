@@ -158,16 +158,39 @@ export function labelColor(i: number): string {
 }
 
 export type ExportFormat = 'png' | 'gif' | 'apng' | 'sheet' | 'frames' | 'video';
+/** Spritesheet layout: fill rows (a set number of rows) or columns, or one row / column per tag. */
+export type SheetOrient = 'rows' | 'cols' | 'tagRows' | 'tagCols';
 export type ExportCfg = {
   path: string;
+  /** size factor (1 = 100%) */
   scale: number;
+  /** old projects: crop to the content box */
   trim: boolean;
+  /** 'png' (one file per frame when there are several), 'gif', 'apng', 'video' or 'sheet' */
   format?: ExportFormat;
   /** 'all', 'current', 'range' (frames picked in the timeline) or a tag id */
   range?: string;
+  /** which layers make the picture */
+  layers?: 'visible' | 'selected';
+  /** one export per layer, the layer name added to the file name */
+  splitLayers?: boolean;
+  direction?: 'forward' | 'backward' | 'pingpong';
+  /** GIF / APNG: how many times it plays, 0 = forever */
+  plays?: number;
+  interp?: 'nearest' | 'bilinear' | 'cleanEdge' | 'omniScale';
+  crop?: 'none' | 'content' | 'selection';
+  eraseOutside?: boolean;
+  json?: boolean;
+  separator?: string;
+  tagInName?: boolean;
+  folderPerTag?: boolean;
+  sheetOrient?: SheetOrient;
+  /** number of rows ('rows') or columns ('cols') */
+  sheetLines?: number;
+  sheetPad?: number;
+  // older names, still read
   sheetLayout?: 'row' | 'column' | 'grid';
   sheetCols?: number;
-  sheetPad?: number;
   sheetJson?: boolean;
   loop?: boolean;
 };
