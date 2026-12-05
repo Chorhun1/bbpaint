@@ -7,9 +7,8 @@
   import { editor as ed } from './state.svelte';
   import { anyMirror, centerAxes } from '../tools/mirror';
 
-  import NumberField from '../ui/NumberField.svelte';
+  import BrushBar from './BrushBar.svelte';
   let mirrorMenu = $state(false);
-  let smoothMenu = $state(false);
   const sel = $derived.by(() => {
     void ed.selRev;
     void ed.overlayRev;
@@ -42,9 +41,10 @@
   }
 </script>
 
-<svelte:window onpointerdown={(e) => { const el = e.target as HTMLElement; if (!el.closest?.('.mirror-menu-wrap')) mirrorMenu = false; if (!el.closest?.('.smooth-wrap')) smoothMenu = false; }} />
+<svelte:window onpointerdown={(e) => { const el = e.target as HTMLElement; if (!el.closest?.('.mirror-menu-wrap')) mirrorMenu = false; }} />
 
 <div class="opts">
+  <BrushBar />
 
   {#if sel}
     <span class="selinfo">{t('select.info', { w: sel.w, h: sel.h, x: sel.x, y: sel.y })}</span>
@@ -82,24 +82,6 @@
     </div>
     <span class="vsep"></span>
     <Toggle icon="pixel-perfect" label={t('shared.pixelPerfect')} on={ed.pixelPerfect} onclick={() => (ed.pixelPerfect = !ed.pixelPerfect)} />
-    <div class="mirror-menu-wrap smooth-wrap">
-      <button class="menu-btn" class:on={ed.smoothing > 0} title={t('shared.smoothing')} aria-label={t('shared.smoothing')} aria-expanded={smoothMenu} onclick={() => (smoothMenu = !smoothMenu)}>
-        <Icon id="mirror-menu" size={16} />
-      </button>
-      {#if smoothMenu}
-        <div class="menu" role="dialog" aria-label={t('shared.smoothing')}>
-          <div class="srow">
-            <NumberField label={t('shared.smoothing')} min={0} max={10} width={56} value={ed.smoothing} onchange={(v) => (ed.smoothing = v)} />
-          </div>
-          <div class="presets">
-            {#each [0, 2, 4, 7, 10] as v (v)}
-              <button class:on={ed.smoothing === v} onclick={() => (ed.smoothing = v)}>{v === 0 ? t('shared.smoothOff') : v}</button>
-            {/each}
-          </div>
-          <div class="note">{t('shared.smoothingNote')}</div>
-        </div>
-      {/if}
-    </div>
     <Toggle icon="alpha-lock" label={t('shared.alphaLock')} on={ed.alphaLock} onclick={() => (ed.alphaLock = !ed.alphaLock)} />
   </div>
 </div>
@@ -162,29 +144,6 @@
     background: none;
     color: var(--ui-text-dim);
     cursor: pointer;
-  }
-  .menu-btn.on {
-    color: var(--ui-accent);
-  }
-  .srow {
-    padding: 6px 8px 2px;
-  }
-  .presets {
-    display: flex;
-    gap: 3px;
-    padding: 4px 8px;
-  }
-  .presets button {
-    flex: 1;
-    height: 24px;
-    padding: 0;
-    justify-content: center;
-    border: 1px solid var(--ui-border);
-    background: var(--ui-input-bg);
-  }
-  .presets button.on {
-    border-color: var(--ui-accent);
-    background: var(--ui-selection);
   }
   .menu-btn:hover {
     background: var(--ui-panel-head);

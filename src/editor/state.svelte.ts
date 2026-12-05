@@ -32,7 +32,7 @@ const tileRectOf = (key: string): Rect => {
   return { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
 };
 import { makeSnapper, toHex, type RGBA } from '../model/color';
-import { stamps, type Brush } from '../tools/painter';
+import { INKS, stamps, type Brush, type Ink } from '../tools/painter';
 import { mirrorDefaults, type MirrorState } from '../tools/mirror';
 import type { Background } from '../render/renderer';
 import { Selection, combine, selectAll as selAllShape, wandShape, type SelMode } from '../model/selection';
@@ -218,8 +218,8 @@ export class Editor {
 
   leftTool = $state<ToolId>('brush');
   rightTool = $state<ToolId>('eraser');
-  leftColor = $state<RGBA>([216, 56, 74, 255]);
-  rightColor = $state<RGBA>([29, 27, 36, 255]);
+  leftColor = $state<RGBA>([0, 0, 0, 255]);
+  rightColor = $state<RGBA>([0, 0, 0, 255]);
   pickerTarget = $state<Side>('left');
   leftBrush = $state<Brush>({ shape: 'square', size: 1, hardness: 1 });
   rightBrush = $state<Brush>({ shape: 'square', size: 1, hardness: 1 });
@@ -228,6 +228,8 @@ export class Editor {
   textOpts = $state<TextOpts>({ font: 'Galmuri11', size: 12, bold: false, italic: false, align: 'left', lineHeight: 120, spacing: 0, render: 'pixel' });
   /** Text being typed on the canvas (text tool). */
   textEdit = $state<{ x: number; y: number; side: Side; value: string } | null>(null);
+  /** Latest pen sample from the canvas (pressure 0..1; a mouse counts as full pressure). */
+  pen = { pressure: 1, time: 0 };
   /** Set by the canvas: turns text being typed into pixels. */
   textCommitHook: (() => void) | null = null;
   /** Finishes text being typed before anything that would leave it behind. */
@@ -244,7 +246,7 @@ export class Editor {
   mirror = $state<MirrorState>(mirrorDefaults(32, 32));
 
   // view menu
-  showPixelGrid = $state(true);
+  showPixelGrid = $state(false);
   showGrid = $state(false);
   showRulers = $state(false);
   showGuides = $state(true);
@@ -489,6 +491,59 @@ export class Editor {
     if (side === 'left') this.leftTool = id;
     else this.rightTool = id;
     this.overlayRev++;
+  }
+
+  /** Saves the left button's brush (shape, size, ink, options, and the colour if asked) in slot i. */
+  saveBrushSlot(i: number, withColor = false, name?: string): void {
+    const tool = this.leftTool === 'eraser' ? 'eraser' : 'brush';
+    const b = this.brushFor('left');
+    const slots = [...settings.v.brushSlots];
+    while (slots.length <= i) slots.push(null);
+    const old = slots[i];
+    slots[i] = {
+      name: name ?? old?.name ?? t('slots.defaultName', { n: i + 1 }),
+      tool,
+      brush: { shape: b.shape, size: b.size, hardness: b.hardness, customId: b.customId, keepColors: b.keepColors },
+      ink: this.inkFor('brush'),
+      pixelPerfect: this.pixelPerfect,
+      smoothing: this.smoothing,
+      dynamics: { ...settings.v.dynamics },
+      color: withColor ? ([...this.leftColor] as RGBA) : null
+    };
+    settings.set({ brushSlots: slots });
+    this.toast('slots.saved', { n: i + 1 });
+  }
+
+  /** Alt+1..9: takes the brush (and its tool, options and colour if saved) from slot i. */
+  loadBrushSlot(i: number): void {
+    const s = settings.v.brushSlots[i];
+    if (!s) return this.toast('slots.empty', { n: i + 1 });
+    this.finishText();
+    this.setTool(s.tool, 'left');
+    this.setBrush('left', { ...s.brush });
+    if ((INKS as string[]).includes(s.ink)) this.setInk('brush', s.ink as Ink);
+    this.pixelPerfect = s.pixelPerfect;
+    this.smoothing = s.smoothing;
+    if (s.dynamics) settings.set({ dynamics: { ...s.dynamics } });
+    if (s.color) this.setColor('left', [...s.color] as RGBA);
+  }
+
+  editBrushSlot(i: number, patch: { name?: string } | null): void {
+    const slots = [...settings.v.brushSlots];
+    if (!slots[i]) return;
+    slots[i] = patch ? { ...slots[i]!, ...patch } : null;
+    settings.set({ brushSlots: slots });
+  }
+
+  /** Ink used by a painting tool (brush, shape, bucket). */
+  inkFor(tool: ToolId): Ink {
+    const v = settings.v.inkShared ? settings.v.inkAll : (settings.v.inkPerTool[tool] ?? 'simple');
+    return (INKS as string[]).includes(v) ? (v as Ink) : 'simple';
+  }
+
+  setInk(tool: ToolId, ink: Ink): void {
+    if (settings.v.inkShared) settings.set({ inkAll: ink });
+    else settings.set({ inkPerTool: { ...settings.v.inkPerTool, [tool]: ink } });
   }
 
   opts(side: Side): ToolOpts {
@@ -758,6 +813,8 @@ export class Editor {
     const nodes = this.selectionRoots();
     if (!nodes.length) return;
     const on = !nodes.every((n) => n.clip);
+    // a clipping layer needs a layer under it in the same group to clip to
+    if (on && nodes.some((n) => findNode(this.doc, n.id)?.index === 0)) this.toast('layers.clipNeedsBase');
     this.structural('history.clip', () => {
       for (const n of nodes) {
         const f = findNode(this.doc, n.id);
@@ -1852,7 +1909,7 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
 const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange']);
 

@@ -8,6 +8,30 @@ import type { Selection } from '../model/selection';
 
 export type PaintMode = 'paint' | 'erase';
 
+/** How a colour is put on the pixels (like Aseprite's inks).
+ *  simple: opaque colours replace, a transparent colour erases, others blend over;
+ *  alpha: always blends over; copy: writes the colour and its alpha as they are;
+ *  lockAlpha: only recolours existing pixels and keeps their alpha;
+ *  behind: paints only under existing pixels; shading: steps along the palette. */
+export type Ink = 'simple' | 'alpha' | 'copy' | 'lockAlpha' | 'behind' | 'shading';
+export const INKS: Ink[] = ['simple', 'alpha', 'copy', 'lockAlpha', 'behind', 'shading'];
+
+/** Shading ink and tool: each pixel moves one step along the palette (dir +1 or -1). */
+export function shadingMap(palette: RGBA[], dir: number): (orig: number[], out: number[]) => boolean {
+  const keys = palette.map((c) => c.join(','));
+  return (o, out) => {
+    if (!o[3]) return false;
+    const i = keys.indexOf(`${o[0]},${o[1]},${o[2]},${o[3]}`);
+    const c = palette[i + dir];
+    if (i < 0 || !c) return false;
+    out[0] = c[0];
+    out[1] = c[1];
+    out[2] = c[2];
+    out[3] = c[3];
+    return true;
+  };
+}
+
 export type BrushShape = 'square' | 'circle' | 'custom';
 /** hardness 0..1. A custom brush is a small picture (customId) used as the stamp. */
 export type Brush = { shape: BrushShape; size: number; hardness: number; customId?: string; keepColors?: boolean };
@@ -75,6 +99,7 @@ export function footprint(b: Brush): Footprint {
 export class Painter {
   private cov = new Map<number, number>();
   dirty: Rect | null = null;
+  ink: Ink = 'simple';
 
   constructor(
     private grid: TileGrid,
@@ -112,6 +137,11 @@ export class Painter {
     }
   }
 
+  /** Changes the colour for the next dabs (pen dynamics). */
+  setColor(c: RGBA): void {
+    this.color = c;
+  }
+
   /** Colour mapping instead of painting (shading): return false to leave the pixel alone. */
   map: ((orig: number[], out: number[]) => boolean) | null = null;
 
@@ -146,16 +176,28 @@ export class Painter {
     this.tx.touchPixel(g, x, y);
     const o = this.o;
     this.original(x, y, o);
-    if (this.alphaLock && o[3] === 0) return;
+    const lock = this.alphaLock || (this.mode === 'paint' && this.ink === 'lockAlpha');
+    if (lock && o[3] === 0) return;
+    if (this.mode === 'paint' && this.ink === 'behind' && o[3] === 255) return;
     this.cov.set(idx, coverage);
     const r = this.res;
+    const c0 = this.color;
     if (this.map) {
       if (!this.map(o, r)) return;
-    } else if (this.mode === 'erase') {
+    } else if (this.mode === 'erase' || (this.ink === 'simple' && c0[3] === 0)) {
       r[0] = o[0];
       r[1] = o[1];
       r[2] = o[2];
       r[3] = Math.round(o[3] * (1 - coverage));
+    } else if (this.ink === 'copy') {
+      // the colour's own alpha is written; soft brush edges fade from the old pixel to it
+      for (let k = 0; k < 4; k++) r[k] = Math.round(o[k] + (c0[k] - o[k]) * coverage);
+    } else if (this.ink === 'behind') {
+      // the old pixel stays on top of the new colour
+      const sa = o[3] / 255, da = (c0[3] / 255) * coverage;
+      const oa = sa + da * (1 - sa);
+      for (let k = 0; k < 3; k++) r[k] = oa > 0 ? Math.round((o[k] * sa + c0[k] * da * (1 - sa)) / oa) : 0;
+      r[3] = Math.round(oa * 255);
     } else {
       const c = this.color;
       const sa = (c[3] / 255) * coverage;
@@ -170,7 +212,7 @@ export class Painter {
         for (let k = 0; k < 3; k++) r[k] = Math.round((c[k] * sa + o[k] * da * (1 - sa)) / oa);
         r[3] = Math.round(oa * 255);
       }
-      if (this.alphaLock) r[3] = o[3];
+      if (lock) r[3] = o[3];
     }
     if (r[3] === 0) r[0] = r[1] = r[2] = 0;
     g.write(x, y, r);
@@ -191,6 +233,7 @@ export class Painter {
 
   dab(x: number, y: number, brush: Brush): void {
     const keep = brush.shape === 'custom' && brush.keepColors && this.mode === 'paint' && !this.map;
+    // custom brushes with their own colours use alpha blending so the stamp looks like itself
     for (const p of footprint(brush)) {
       if (keep && p.c) this.plotColor(x + p.dx, y + p.dy, p.c, p.cov);
       else this.plot(x + p.dx, y + p.dy, p.cov);

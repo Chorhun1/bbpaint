@@ -2,6 +2,20 @@
 import { settingsGet, settingsSet, type Settings } from '../lib/ipc';
 import type { ColorToken } from '../ui/theme';
 
+export type Sensor = 'none' | 'pressure' | 'velocity';
+export type Dynamics = { size: Sensor; opacity: Sensor; gradient: Sensor; minSize: number; minOpacity: number; pLow: number; pHigh: number; velMax: number };
+/** One saved brush: shape and size, ink, drawing options and (if chosen) the colour. */
+export type BrushSlot = {
+  name: string;
+  tool: 'brush' | 'eraser';
+  brush: { shape: 'square' | 'circle' | 'custom'; size: number; hardness: number; customId?: string; keepColors?: boolean };
+  ink: string;
+  pixelPerfect: boolean;
+  smoothing: number;
+  dynamics: Dynamics | null;
+  color: [number, number, number, number] | null;
+};
+
 export type AppSettings = {
   language: string;
   theme: string; // 'dark' | 'light' | custom theme id
@@ -16,6 +30,14 @@ export type AppSettings = {
   confirmOnExit: boolean;
   startScreen: 'home' | 'last';
   wheel: 'zoom' | 'scroll';
+  /** Pen dynamics for brush and eraser (like Aseprite): what pressure or speed changes. */
+  dynamics: Dynamics;
+  /** Brush preset slots (Alt+1..9 load the first nine). */
+  brushSlots: (BrushSlot | null)[];
+  /** Ink per tool (brush, shape, bucket), or one ink for all of them. */
+  inkShared: boolean;
+  inkAll: string;
+  inkPerTool: Record<string, string>;
   /** Zoom in/out step: 0 = the usual step list, otherwise this many percent each time. */
   zoomStepPct: number;
   /** Size of the preview in effect windows (px). */
@@ -68,6 +90,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   startScreen: 'home',
   wheel: 'zoom',
   zoomStepPct: 0,
+  dynamics: { size: 'none', opacity: 'none', gradient: 'none', minSize: 1, minOpacity: 20, pLow: 5, pHigh: 95, velMax: 60 },
+  brushSlots: Array(12).fill(null),
+  inkShared: false,
+  inkAll: 'simple',
+  inkPerTool: {},
   effectPreviewSize: 300,
   ffmpegPath: null,
   canvasBg: 'checker',

@@ -576,6 +576,11 @@
     const r = host.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
+  /** Pen pressure for brush dynamics; a mouse (or a pen without pressure) counts as full. */
+  function readPen(e: PointerEvent) {
+    const pr = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 1;
+    ed.pen = { pressure: pr, time: e.timeStamp };
+  }
   const mods = (e: PointerEvent | WheelEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey });
 
   /** Tool a button would use right now (Alt turns the left drawing tools into the eyedropper). */
@@ -602,6 +607,7 @@
   }
 
   function onDown(e: PointerEvent) {
+    readPen(e);
     ed.focusArea = 'canvas';
     if (ed.playing) ed.stop();
     if (session || e.button > 2 || !ed.tabs.length) return;
@@ -744,6 +750,7 @@
     }
     const all = session.allPoints && typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
     for (const ev of all.length ? all : [e]) {
+      readPen(ev);
       const sc = local(ev);
       const dd = ed.toDoc(sc.x, sc.y);
       session.move({ x: dd.x, y: dd.y }, mods(ev), sc);

@@ -112,6 +112,10 @@ export const COMMANDS: Command[] = [
   { id: 'layer.flipCanvasH', label: 'menu.flipCanvasH', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('h'), enabled: hasDoc },
   { id: 'layer.clip', label: 'layers.clipToggle', group: 'menu.layer', keys: ['Ctrl+Alt+G'], run: () => ed.toggleClip(), enabled: () => hasDoc() && ed.hasLayers, checked: () => hasDoc() && !!ed.activeNode?.clip },
   { id: 'layer.flipCanvasV', label: 'menu.flipCanvasV', group: 'menu.layer', keys: [], run: () => ed.flipCanvas('v'), enabled: hasDoc },
+  // brush preset slots
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(
+    (n): Command => ({ id: `brush.slot${n}`, label: `slots.load${n}`, group: 'menu.brushSlots', keys: [`Alt+${n}`], run: () => ed.loadBrushSlot(n - 1), enabled: () => true })
+  ),
   // frames (animation)
   { id: 'frame.mode', label: 'menu.animationMode', group: 'menu.frame', keys: [], run: () => ed.setMode(ed.doc.mode === 'animation' ? 'image' : 'animation'), enabled: hasDoc, checked: () => hasDoc() && ed.doc.mode === 'animation' },
   { id: 'frame.play', label: 'timeline.play', group: 'menu.frame', keys: ['Enter'], run: () => ed.togglePlay(), enabled: isAnim, checked: () => ed.playing },

@@ -12,7 +12,7 @@ export class Stroke {
 
   constructor(
     private painter: Painter,
-    private brush: Brush,
+    public brush: Brush,
     private pixelPerfect: boolean
   ) {}
 

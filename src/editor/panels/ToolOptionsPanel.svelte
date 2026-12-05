@@ -11,6 +11,7 @@
   import type { SelMode } from '../../model/selection';
   import { toolIcon } from '../toolIcons';
   import { settings } from '../settings.svelte';
+  import { BRUSH_PRESETS } from '../../tools/brushPresets';
   import Select from '../../ui/Select.svelte';
   import TextOptions from './TextOptions.svelte';
 
@@ -95,7 +96,7 @@
     {#if brush.shape === 'custom'}
       <div class="row">
         <span class="lbl" style:width="{LW}px"></span>
-        <Select label={t('brushes.title')} options={settings.v.customBrushes.map((b) => ({ value: b.id, label: b.name }))} value={brush.customId ?? ''} onchange={(v) => ed.setBrush(side, { customId: v })} />
+        <Select label={t('brushes.title')} options={[...settings.v.customBrushes.map((b) => ({ value: b.id, label: b.name })), ...BRUSH_PRESETS.map((pr) => ({ value: pr.id, label: t(`brushes.p_${pr.key}`) }))]} value={brush.customId ?? ''} onchange={(v) => ed.setBrush(side, { customId: v })} />
       </div>
       {#if tool === 'brush'}<div class="row"><span class="lbl" style:width="{LW}px"></span><Check label={t('brushes.keepColors')} checked={!!brush.keepColors} onchange={(v) => ed.setBrush(side, { keepColors: v })} /></div>{/if}
     {/if}

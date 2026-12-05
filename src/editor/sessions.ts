@@ -2,7 +2,8 @@
 import { Transaction } from '../model/history';
 import { allPixelLayers, celOf, isEffectivelyLocked, type PixelLayer } from '../model/doc';
 import type { RGBA } from '../model/color';
-import { Painter, type Brush } from '../tools/painter';
+import { Painter, shadingMap, type Brush } from '../tools/painter';
+import { palettes } from './palette.svelte';
 import { Stroke } from '../tools/stroke';
 import { anyMirror } from '../tools/mirror';
 import { floodFill, replaceColor } from '../tools/fill';
@@ -57,11 +58,57 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
   const clip = ed.doc.selection;
   const tx = new Transaction(erase ? 'history.eraser' : 'history.brush');
-  const newPainter = () => new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
+  const ink = erase ? 'simple' : ed.inkFor('brush');
+  const pal = ink === 'shading' ? palettes.colors() : [];
+  if (ink === 'shading' && !pal.length) {
+    ed.toast('shading.noPalette');
+    return null;
+  }
+  const newPainter = () => {
+    const pt = new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
+    pt.ink = ink;
+    // shading ink: left button steps forward along the palette, right button back
+    if (ink === 'shading') pt.map = shadingMap(pal, side === 'left' ? 1 : -1);
+    return pt;
+  };
   let painter = newPainter();
   const flush = () => {
     const d = painter.takeDirty();
     if (d) ed.markDirty(grid, d);
+  };
+
+  // pen dynamics: pressure or speed can change size, opacity, or mix towards the other colour
+  const dyn = settings.v.dynamics;
+  const usesDyn = !mods.shift && (dyn.size !== 'none' || dyn.opacity !== 'none' || dyn.gradient !== 'none');
+  const otherColor = ed.colorFor(other(side));
+  let speed = 0, lastT = ed.pen.time, lastSx = 0, lastSy = 0, firstMove = true;
+  const sensor = (kind: string): number => {
+    if (kind === 'pressure') {
+      const lo = dyn.pLow / 100, hi = Math.max(lo + 0.01, dyn.pHigh / 100);
+      return Math.max(0, Math.min(1, (ed.pen.pressure - lo) / (hi - lo)));
+    }
+    if (kind === 'velocity') return Math.max(0, Math.min(1, speed / Math.max(1, dyn.velMax)));
+    return 1;
+  };
+  const applyDynamics = () => {
+    if (!usesDyn) return;
+    if (dyn.size !== 'none') {
+      const f = sensor(dyn.size);
+      const min = Math.min(brush.size, Math.max(1, dyn.minSize));
+      stroke.brush = { ...brush, size: Math.max(1, Math.round(min + (brush.size - min) * f)) };
+    }
+    if (!erase && (dyn.opacity !== 'none' || dyn.gradient !== 'none')) {
+      let c: RGBA = [...color] as RGBA;
+      if (dyn.gradient !== 'none') {
+        const f = sensor(dyn.gradient);
+        c = c.map((v, k) => Math.round(otherColor[k] + (v - otherColor[k]) * f)) as RGBA;
+      }
+      if (dyn.opacity !== 'none') {
+        const f = sensor(dyn.opacity), m = dyn.minOpacity / 100;
+        c[3] = Math.round(c[3] * (m + (1 - m) * f));
+      }
+      painter.setColor(c);
+    }
   };
 
   // Shift at press: straight line from the last stroke end (or this point) to the cursor.
@@ -69,6 +116,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   const anchor = lineMode && lastStrokeEnd?.layerId === layer.id ? lastStrokeEnd.p : p;
   let stroke = new Stroke(painter, brush, ed.pixelPerfect);
   let end = p;
+  applyDynamics();
   if (lineMode) stroke.lineTo(anchor, p);
   else stroke.start(p);
   flush();
@@ -80,6 +128,16 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   return {
     allPoints: !lineMode,
     move(q, _m, sc) {
+      if (usesDyn) {
+        // speed in screen pixels per 10 ms, smoothed
+        const dt = Math.max(1, ed.pen.time - lastT);
+        if (!firstMove) speed = speed * 0.7 + ((Math.hypot(sc.x - lastSx, sc.y - lastSy) / dt) * 10) * 0.3;
+        firstMove = false;
+        lastT = ed.pen.time;
+        lastSx = sc.x;
+        lastSy = sc.y;
+        applyDynamics();
+      }
       if (!lineMode && rope > 0) {
         const f = ed.toDoc(sc.x, sc.y);
         const dx = f.fx - bx, dy = f.fy - by;
@@ -252,15 +310,17 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
   const grid = celOf(ed.doc, layer).grid;
   const tx = new Transaction('history.fill');
   let rect: Rect | null;
-  if (o.fillContiguous) rect = floodFill(grid, tx, p.x, p.y, color, o.fillTolerance, clip);
+  const ink = ed.inkFor('bucket');
+  if (ink === 'simple' && o.fillContiguous) rect = floodFill(grid, tx, p.x, p.y, color, o.fillTolerance, clip);
   else {
-    const mask = wandShape(grid, p.x, p.y, o.fillTolerance, false);
+    // the area to fill, then each pixel goes through the ink
+    const mask = wandShape(grid, p.x, p.y, o.fillTolerance, o.fillContiguous);
     const b = mask.bounds;
-    if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (mask.mask[y * mask.width + x]) {
-      tx.touchPixel(grid, x, y);
-      if (!clip || clip.has(x, y)) grid.write(x, y, color);
-    }
-    rect = b;
+    const pt = new Painter(grid, tx, color, 'paint', ed.alphaLock, null, clip, false);
+    pt.ink = ink;
+    if (ink === 'shading') pt.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1);
+    if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (mask.mask[y * mask.width + x]) pt.plot(x, y);
+    rect = pt.takeDirty();
   }
   if (rect) ed.markDirty(grid, rect);
   ed.commit(tx);
@@ -288,6 +348,7 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
   const brush: Brush = { ...ed.brushFor(side), hardness: 1 };
   const strokeColor = ed.colorFor(side);
   const fillColor = o().shapeFill === 'both' ? ed.colorFor(other(side)) : strokeColor;
+  const shapeInk = ed.inkFor('shape');
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
   const clip = ed.doc.selection;
   const tx = new Transaction('history.shape');
@@ -316,12 +377,16 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
     const mode = kind === 'line' ? 'outline' : o().shapeFill;
     if (mode !== 'outline' && fillFn) {
       const fp = new Painter(grid, tx, fillColor, 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
+      fp.ink = shapeInk;
+      if (shapeInk === 'shading') fp.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1);
       fillFn((x, y) => fp.plot(x, y));
       const d = fp.takeDirty();
       if (d) ed.markDirty(grid, d);
     }
     if (mode !== 'fill') {
       const op = new Painter(grid, tx, strokeColor, 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
+      op.ink = shapeInk;
+      if (shapeInk === 'shading') op.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1);
       for (const q of outline) op.dab(q.x, q.y, brush);
       const d = op.takeDirty();
       if (d) ed.markDirty(grid, d);
