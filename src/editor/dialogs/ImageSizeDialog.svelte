@@ -79,7 +79,7 @@
       <div class="row">
         <span class="lbl">{t('imageSize.ratio')}</span>
         <button class="chain" class:on={lock} aria-pressed={lock} title={t(lock ? 'imageSize.unlockRatio' : 'imageSize.lockRatio')} onclick={() => (lock = !lock)}>
-          <Icon id={lock ? 'link-ratio' : 'link-ratio-off'} size={16} />
+          <Icon id={lock ? 'link-ratio' : 'link-ratio-off'} size={18} />
         </button>
       </div>
       <div class="row">

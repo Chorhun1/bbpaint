@@ -157,7 +157,7 @@
         <div class="icons">
           {#each builtinIconIds() as id (id)}
             <div class="ic" title={id} class:user={userIds.has(id)}>
-              <Icon {id} size={20} version={iconVersion} />
+              <Icon {id} size={22} version={iconVersion} />
               <span>{id}</span>
             </div>
           {/each}

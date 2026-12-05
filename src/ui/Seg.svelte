@@ -25,7 +25,7 @@
       title={o.label}
       aria-label={o.label}
       onclick={() => onchange(o.value)}>
-      {#if o.icon}<Icon id={o.icon} size={16} />{:else}{o.label}{/if}
+      {#if o.icon}<Icon id={o.icon} size={18} />{:else}{o.label}{/if}
     </button>
   {/each}
 </div>

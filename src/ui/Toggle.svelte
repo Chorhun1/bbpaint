@@ -5,7 +5,7 @@
 </script>
 
 <button class="tg" class:on title={label} aria-label={label} aria-pressed={on} {onclick}>
-  <Icon id={icon} size={16} />
+  <Icon id={icon} size={18} />
 </button>
 
 <style>

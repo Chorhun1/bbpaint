@@ -134,9 +134,9 @@
         value={cur?.id ?? ''}
         onchange={(v) => palettes.select(v)} />
     {/if}
-    <button class="ib" title={t('palette.addTip')} aria-label={t('palette.addTip')} onclick={addCurrent}><Icon id="color-add" size={14} /></button>
+    <button class="ib" title={t('palette.addTip')} aria-label={t('palette.addTip')} onclick={addCurrent}><Icon id="color-add" size={16} /></button>
     <div class="pmenu-wrap">
-      <button class="ib" title={t('palette.menu')} aria-label={t('palette.menu')} aria-expanded={menu} onclick={() => (menu = !menu)}><Icon id="palette-menu" size={14} /></button>
+      <button class="ib" title={t('palette.menu')} aria-label={t('palette.menu')} aria-expanded={menu} onclick={() => (menu = !menu)}><Icon id="palette-menu" size={16} /></button>
       {#if menu}
         <div class="menu" role="menu">
           <button role="menuitem" onclick={() => ((naming = 'new'), (menu = false))}>{t('palette.new')}</button>

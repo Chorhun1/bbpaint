@@ -36,7 +36,7 @@
         e.preventDefault();
         ed.setTool(tool.id, 'right');
       }}>
-      <Icon id={toolIcon(tool.id, iconSide(tool.id))} size={18} version={iconVersion} />
+      <Icon id={toolIcon(tool.id, iconSide(tool.id))} size={20} version={iconVersion} />
     </button>
   {/each}
   <div class="swatches" title={t('color.swatchesTip')}>

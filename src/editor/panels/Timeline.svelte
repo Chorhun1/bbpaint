@@ -111,13 +111,13 @@
 
 <div class="tl">
   <div class="bar">
-    <button class="ib" title={t('timeline.first')} aria-label={t('timeline.first')} onclick={() => ed.setFrame(0)}><Icon id="anim-first" size={15} /></button>
-    <button class="ib" title={t('timeline.prev')} aria-label={t('timeline.prev')} onclick={() => ed.setFrame(info.active - 1)}><Icon id="anim-prev" size={15} /></button>
+    <button class="ib" title={t('timeline.first')} aria-label={t('timeline.first')} onclick={() => ed.setFrame(0)}><Icon id="anim-first" size={18} /></button>
+    <button class="ib" title={t('timeline.prev')} aria-label={t('timeline.prev')} onclick={() => ed.setFrame(info.active - 1)}><Icon id="anim-prev" size={18} /></button>
     <button class="ib play" class:on={ed.playing} title={t(ed.playing ? 'timeline.stop' : 'timeline.play')} aria-label={t(ed.playing ? 'timeline.stop' : 'timeline.play')} onclick={() => ed.togglePlay()}>
-      <Icon id={ed.playing ? 'anim-stop' : 'anim-play'} size={15} />
+      <Icon id={ed.playing ? 'anim-stop' : 'anim-play'} size={18} />
     </button>
-    <button class="ib" title={t('timeline.next')} aria-label={t('timeline.next')} onclick={() => ed.setFrame(info.active + 1)}><Icon id="anim-next" size={15} /></button>
-    <button class="ib" title={t('timeline.last')} aria-label={t('timeline.last')} onclick={() => ed.setFrame(info.frames.length - 1)}><Icon id="anim-last" size={15} /></button>
+    <button class="ib" title={t('timeline.next')} aria-label={t('timeline.next')} onclick={() => ed.setFrame(info.active + 1)}><Icon id="anim-next" size={18} /></button>
+    <button class="ib" title={t('timeline.last')} aria-label={t('timeline.last')} onclick={() => ed.setFrame(info.frames.length - 1)}><Icon id="anim-last" size={18} /></button>
     <Select label={t('timeline.loop')} options={loopOptions} value={ed.loopMode} onchange={(v) => (ed.loopMode = v)} />
     <span class="vsep"></span>
     <span class="pos">{t('timeline.position', { n: info.active + 1, total: info.frames.length })}</span>
@@ -127,13 +127,13 @@
     <span class="dim">{t('timeline.fps', { n: fps })}</span>
     <span class="dim">{t('timeline.total', { s: (info.total / 1000).toFixed(2) })}</span>
     <span class="vsep"></span>
-    <button class="ib" title={t('timeline.newFrame')} aria-label={t('timeline.newFrame')} onclick={() => ed.addFrame(false)}><Icon id="frame-new" size={15} /></button>
-    <button class="ib" title={t('timeline.duplicateFrame')} aria-label={t('timeline.duplicateFrame')} onclick={() => ed.addFrame(true)}><Icon id="frame-duplicate" size={15} /></button>
-    <button class="ib" title={t('timeline.deleteFrame')} aria-label={t('timeline.deleteFrame')} onclick={() => ed.deleteFrames()}><Icon id="frame-delete" size={15} /></button>
-    <button class="ib" title={t('timeline.addTag')} aria-label={t('timeline.addTag')} onclick={newTag}><Icon id="tag" size={15} /></button>
-    <button class="ib" title={t('timeline.link')} aria-label={t('timeline.link')} disabled={!ed.frameRange} onclick={() => ed.linkCels()}><Icon id="cel-link" size={15} /></button>
+    <button class="ib" title={t('timeline.newFrame')} aria-label={t('timeline.newFrame')} onclick={() => ed.addFrame(false)}><Icon id="frame-new" size={18} /></button>
+    <button class="ib" title={t('timeline.duplicateFrame')} aria-label={t('timeline.duplicateFrame')} onclick={() => ed.addFrame(true)}><Icon id="frame-duplicate" size={18} /></button>
+    <button class="ib" title={t('timeline.deleteFrame')} aria-label={t('timeline.deleteFrame')} onclick={() => ed.deleteFrames()}><Icon id="frame-delete" size={18} /></button>
+    <button class="ib" title={t('timeline.addTag')} aria-label={t('timeline.addTag')} onclick={newTag}><Icon id="tag" size={18} /></button>
+    <button class="ib" title={t('timeline.link')} aria-label={t('timeline.link')} disabled={!ed.frameRange} onclick={() => ed.linkCels()}><Icon id="cel-link" size={18} /></button>
     <span class="vsep"></span>
-    <button class="ib" class:on={ed.onion.on} title={t('timeline.onion')} aria-label={t('timeline.onion')} aria-pressed={ed.onion.on} onclick={() => (ed.onion = { ...ed.onion, on: !ed.onion.on })}><Icon id="onion" size={15} /></button>
+    <button class="ib" class:on={ed.onion.on} title={t('timeline.onion')} aria-label={t('timeline.onion')} aria-pressed={ed.onion.on} onclick={() => (ed.onion = { ...ed.onion, on: !ed.onion.on })}><Icon id="onion" size={18} /></button>
     {#if ed.onion.on}
       <NumberField label={t('timeline.onionBefore')} min={0} max={8} width={46} value={ed.onion.before} onchange={(v) => (ed.onion = { ...ed.onion, before: v })} />
       <NumberField label={t('timeline.onionAfter')} min={0} max={8} width={46} value={ed.onion.after} onchange={(v) => (ed.onion = { ...ed.onion, after: v })} />

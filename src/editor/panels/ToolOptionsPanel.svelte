@@ -64,7 +64,7 @@
 
 <div class="top {side}" title={tip}>
   <span class="side">{t(side === 'left' ? 'panels.toolLeft' : 'panels.toolRight')}</span>
-  <span class="ic"><Icon id={toolIcon(tool, side)} size={16} /></span>
+  <span class="ic"><Icon id={toolIcon(tool, side)} size={18} /></span>
   <b>{t(`tools.${tool}`)}</b>
   {#if def.key}<span class="key">{side === 'right' ? t('tools.keyRight', { key: def.key }) : def.key}</span>{/if}
 </div>

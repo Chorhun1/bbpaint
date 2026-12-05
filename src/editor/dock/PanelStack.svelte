@@ -50,14 +50,14 @@
       title={t(stack.collapsed ? 'panels.expand' : 'panels.collapse')}
       aria-label={t(stack.collapsed ? 'panels.expand' : 'panels.collapse')}
       onclick={() => layout.toggleCollapsed(stack.id)}>
-      <Icon id={stack.collapsed ? 'panel-expand' : 'panel-collapse'} size={12} />
+      <Icon id={stack.collapsed ? 'panel-expand' : 'panel-collapse'} size={14} />
     </button>
     {#if !locked}
       <button class="hb" title={t('workspace.detachTip')} aria-label={t('workspace.detachTip')} onclick={() => void openPanelWindow(activeId)}>
-        <Icon id="panel-float" size={12} />
+        <Icon id="panel-float" size={14} />
       </button>
       <button class="hb" title={t('panels.close')} aria-label={t('panels.close')} onclick={() => layout.hide(activeId)}>
-        <Icon id="panel-close" size={12} />
+        <Icon id="panel-close" size={14} />
       </button>
     {/if}
   </header>

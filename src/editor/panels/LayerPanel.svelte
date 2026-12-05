@@ -128,11 +128,11 @@
 
 <div class="lp" class:vertical role="presentation" onpointerdown={(e) => (ed.focusArea = (e.target as HTMLElement).closest?.('.tl') ? 'timeline' : 'layers')}>
   <div class="bar">
-    <button class="ib" title={t('layers.new')} aria-label={t('layers.new')} onclick={() => ed.addLayer()}><Icon id="layer-new" size={15} /></button>
-    <button class="ib" title={t('layers.newGroup')} aria-label={t('layers.newGroup')} onclick={() => ed.addGroup()}><Icon id="layer-new-group" size={15} /></button>
-    <button class="ib" title={t('layers.duplicate')} aria-label={t('layers.duplicate')} onclick={() => ed.duplicateLayer()}><Icon id="layer-duplicate" size={15} /></button>
-    <button class="ib" title={t('layers.mergeDown')} aria-label={t('layers.mergeDown')} onclick={() => ed.mergeDown()}><Icon id="layer-merge" size={15} /></button>
-    <button class="ib" title={t('layers.delete')} aria-label={t('layers.delete')} onclick={() => ed.deleteLayer()}><Icon id="layer-delete" size={15} /></button>
+    <button class="ib" title={t('layers.new')} aria-label={t('layers.new')} onclick={() => ed.addLayer()}><Icon id="layer-new" size={18} /></button>
+    <button class="ib" title={t('layers.newGroup')} aria-label={t('layers.newGroup')} onclick={() => ed.addGroup()}><Icon id="layer-new-group" size={18} /></button>
+    <button class="ib" title={t('layers.duplicate')} aria-label={t('layers.duplicate')} onclick={() => ed.duplicateLayer()}><Icon id="layer-duplicate" size={18} /></button>
+    <button class="ib" title={t('layers.mergeDown')} aria-label={t('layers.mergeDown')} onclick={() => ed.mergeDown()}><Icon id="layer-merge" size={18} /></button>
+    <button class="ib" title={t('layers.delete')} aria-label={t('layers.delete')} onclick={() => ed.deleteLayer()}><Icon id="layer-delete" size={18} /></button>
     <span class="vsep"></span>
     <button class="ib txt" title={t('layers.up')} aria-label={t('layers.up')} onclick={() => ed.moveLayer(1)}>{t('layers.upShort')}</button>
     <button class="ib txt" title={t('layers.down')} aria-label={t('layers.down')} onclick={() => ed.moveLayer(-1)}>{t('layers.downShort')}</button>
@@ -189,7 +189,7 @@
           aria-label={t(node.visible ? 'layers.hide' : 'layers.show')}
           onpointerdown={(e) => e.stopPropagation()}
           onclick={(e) => ed.toggleVisible(node.id, e.altKey)}>
-          <Icon id={node.visible ? 'layer-visible' : 'layer-hidden'} size={14} />
+          <Icon id={node.visible ? 'layer-visible' : 'layer-hidden'} size={16} />
         </button>
         <button
           class="ib"
@@ -199,17 +199,17 @@
           aria-label={t(node.locked ? 'layers.unlock' : 'layers.lock')}
           onpointerdown={(e) => e.stopPropagation()}
           onclick={() => ed.toggleLock(node.id)}>
-          <Icon id={node.locked || locked ? 'layer-lock' : 'layer-unlock'} size={14} />
+          <Icon id={node.locked || locked ? 'layer-lock' : 'layer-unlock'} size={16} />
         </button>
         <span class="indent" style:width="{depth * 14}px"></span>
-        {#if node.clip}<span class="clipmark" title={t('layers.clipped')}><Icon id="layer-clip" size={12} /></span>{/if}
+        {#if node.clip}<span class="clipmark" title={t('layers.clipped')}><Icon id="layer-clip" size={14} /></span>{/if}
         {#if node.kind === 'adjust'}
           <button class="ib adj" title={t('adjust.edit')} aria-label={t('adjust.edit')} onpointerdown={(e) => e.stopPropagation()} onclick={() => { ed.setActiveLayer(node.id); ed.dialog = 'adjust'; }}>
-            <Icon id="layer-adjust" size={16} />
+            <Icon id="layer-adjust" size={18} />
           </button>
         {:else if node.kind === 'group'}
           <button class="ib" title={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} aria-label={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} onpointerdown={(e) => e.stopPropagation()} onclick={() => ed.toggleCollapsed(node.id)}>
-            <Icon id={node.collapsed ? 'layer-group-closed' : 'layer-group-open'} size={14} />
+            <Icon id={node.collapsed ? 'layer-group-closed' : 'layer-group-open'} size={16} />
           </button>
         {:else}
           <canvas

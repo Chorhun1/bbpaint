@@ -52,7 +52,7 @@
           e.preventDefault();
           right = tool.id;
         }}>
-        <Icon id={tool.icon} size={18} version={iconVersion} />
+        <Icon id={tool.icon} size={26} version={iconVersion} />
       </button>
     {/if}
   {/each}

@@ -241,7 +241,7 @@
       <span class="tab l"></span>
     </button>
     <button class="swap" title={t('color.swap')} aria-label={t('color.swap')} onclick={() => ed.swapColors()}>
-      <Icon id="color-swap" size={14} />
+      <Icon id="color-swap" size={16} />
     </button>
     <button class="box" class:ed={ed.pickerTarget === 'right'} title={t('color.right')} aria-label={t('color.right')} onclick={() => (ed.pickerTarget = 'right')}>
       <i style:background="rgba({ed.rightColor[0]},{ed.rightColor[1]},{ed.rightColor[2]},{ed.rightColor[3] / 255})"></i>

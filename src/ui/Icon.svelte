@@ -23,7 +23,7 @@
     place-items: center;
     flex: none;
     color: inherit;
-    shape-rendering: crispEdges;
+    shape-rendering: geometricPrecision;
   }
   .icon :global(svg) {
     display: block;

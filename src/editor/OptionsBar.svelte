@@ -62,7 +62,7 @@
     <Toggle icon="mirror-diagonal-up" label={t('shared.mirrorDiagUp')} on={ed.mirror.diagUp} onclick={() => toggleMirror('diagUp')} />
     <div class="mirror-menu-wrap">
       <button class="menu-btn" title={t('shared.mirrorMenu')} aria-label={t('shared.mirrorMenu')} aria-expanded={mirrorMenu} onclick={() => (mirrorMenu = !mirrorMenu)}>
-        <Icon id="mirror-menu" size={14} />
+        <Icon id="mirror-menu" size={16} />
       </button>
       {#if mirrorMenu}
         <div class="menu" role="menu">
@@ -84,7 +84,7 @@
     <Toggle icon="pixel-perfect" label={t('shared.pixelPerfect')} on={ed.pixelPerfect} onclick={() => (ed.pixelPerfect = !ed.pixelPerfect)} />
     <div class="mirror-menu-wrap smooth-wrap">
       <button class="menu-btn" class:on={ed.smoothing > 0} title={t('shared.smoothing')} aria-label={t('shared.smoothing')} aria-expanded={smoothMenu} onclick={() => (smoothMenu = !smoothMenu)}>
-        <Icon id="mirror-menu" size={14} />
+        <Icon id="mirror-menu" size={16} />
       </button>
       {#if smoothMenu}
         <div class="menu" role="dialog" aria-label={t('shared.smoothing')}>
