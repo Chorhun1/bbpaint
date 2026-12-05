@@ -1627,6 +1627,66 @@ export class Editor {
     });
   }
 
+  /** Timeline row of a layer: per frame 0 no cel, 1 empty, 2 pixels, and whether it is the same cel as the next frame. */
+  celRow(n: LayerNode): { s: 0 | 1 | 2; link: boolean }[] | null {
+    if (n.kind !== 'pixel') return null;
+    const fr = this.doc.frames;
+    return fr.map((f, i) => {
+      const c = n.cels.get(f.id);
+      const next = i + 1 < fr.length ? n.cels.get(fr[i + 1].id) : undefined;
+      return { s: !c ? 0 : c.grid.isBlank() ? 1 : 2, link: !!c && c === next };
+    });
+  }
+
+  /**
+   * What the link button does now: 'linked' when the picked frames (or the current frame) already
+   * share one picture, so pressing it again unlinks; 'can' when several frames are picked to link;
+   * 'none' when there is nothing to do.
+   */
+  linkState(): 'linked' | 'can' | 'none' {
+    void this.histRev;
+    const d = this.doc;
+    const l = this.activeNode;
+    if (l?.kind !== 'pixel' || d.mode !== 'animation') return 'none';
+    const r = this.frameRange;
+    if (r && r[0] !== r[1]) {
+      const lo = Math.min(r[0], r[1]), hi = Math.max(r[0], r[1]);
+      const first = l.cels.get(d.frames[lo]?.id);
+      let all = !!first;
+      for (let i = lo + 1; i <= hi && all; i++) if (l.cels.get(d.frames[i].id) !== first) all = false;
+      return all ? 'linked' : 'can';
+    }
+    return this.isLinked(l, d.activeFrame) ? 'linked' : 'none';
+  }
+
+  /** The link button: links the picked frames, or unlinks them when they are linked already. */
+  toggleLink(): void {
+    const st = this.linkState();
+    if (st === 'can') return this.linkCels();
+    if (st !== 'linked') return;
+    const d = this.doc;
+    const l = this.activeNode;
+    if (l?.kind !== 'pixel') return;
+    const r = this.frameRange;
+    const [lo, hi] = r && r[0] !== r[1] ? [Math.min(r[0], r[1]), Math.max(r[0], r[1])] : [d.activeFrame, d.activeFrame];
+    this.structural('history.unlinkCel', () => {
+      l.cels = new Map(l.cels);
+      // every picked frame gets its own copy (the first keeps the shared one when the whole link is picked)
+      const seen = new Set<Cel>();
+      for (let i = lo; i <= hi; i++) {
+        const id = d.frames[i].id;
+        const c = l.cels.get(id);
+        if (!c) continue;
+        const sharedOutside = d.frames.some((f, j) => (j < lo || j > hi) && l.cels.get(f.id) === c);
+        if (!seen.has(c) && !sharedOutside) {
+          seen.add(c);
+          continue;
+        }
+        l.cels.set(id, { id: newId('cel'), grid: c.grid.clone() });
+      }
+    });
+  }
+
   isLinked(l: PixelLayer, frameIndex: number): boolean {
     const d = this.doc;
     const c = l.cels.get(d.frames[frameIndex]?.id);
@@ -2051,7 +2111,7 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
 const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
 

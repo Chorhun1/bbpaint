@@ -136,8 +136,8 @@ export const COMMANDS: Command[] = [
   { id: 'frame.delete', label: 'timeline.deleteFrame', group: 'menu.frame', keys: ['Alt+C'], run: () => ed.deleteFrames(), enabled: isAnim },
   { id: 'frame.moveLeft', label: 'timeline.moveLeft', group: 'menu.frame', keys: [], run: () => ed.moveFrame(ed.doc.activeFrame, ed.doc.activeFrame - 1), enabled: isAnim },
   { id: 'frame.moveRight', label: 'timeline.moveRight', group: 'menu.frame', keys: [], run: () => ed.moveFrame(ed.doc.activeFrame, ed.doc.activeFrame + 1), enabled: isAnim },
-  { id: 'frame.link', label: 'timeline.link', group: 'menu.frame', keys: [], run: () => ed.linkCels(), enabled: () => isAnim() && !!ed.frameRange },
-  { id: 'frame.unlink', label: 'timeline.unlink', group: 'menu.frame', keys: [], run: () => ed.unlinkCel(), enabled: () => isAnim() && ed.celState(ed.doc.activeFrame) === 'linked' },
+  { id: 'frame.link', label: 'timeline.link', group: 'menu.frame', keys: [], run: () => ed.toggleLink(), enabled: () => isAnim() && ed.linkState() === 'can' },
+  { id: 'frame.unlink', label: 'timeline.unlink', group: 'menu.frame', keys: [], run: () => ed.toggleLink(), enabled: () => isAnim() && ed.linkState() === 'linked' },
   { id: 'frame.onion', label: 'timeline.onion', group: 'menu.frame', keys: ['F3'], run: () => (ed.onion = { ...ed.onion, on: !ed.onion.on }), enabled: isAnim, checked: () => ed.onion.on },
   // view
   { id: 'view.zoomIn', label: 'menu.zoomIn', group: 'menu.view', keys: ['Ctrl+='], run: () => ed.zoomStep(1), enabled: hasDoc },

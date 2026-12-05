@@ -26,16 +26,8 @@
   const cels = $derived.by(() => {
     void ed.rev;
     void ed.histRev;
-    const fr = ed.doc.frames;
-    return rows.map((n) =>
-      n.kind !== 'pixel'
-        ? null
-        : fr.map((f, i) => {
-            const c = n.cels.get(f.id);
-            const next = i + 1 < fr.length ? n.cels.get(fr[i + 1].id) : undefined;
-            return { s: !c ? 0 : c.grid.isBlank() ? 1 : 2, link: !!c && c === next };
-          })
-    );
+    void ed.doc.frames.length;
+    return rows.map((n) => ed.celRow(n));
   });
 
   /** Click on a cel: that layer and frame; drag sideways or Shift+click for a frame range. */
@@ -156,8 +148,12 @@
   }
 
   function act(fn: () => void) {
-    menu = null;
-    fn();
+    // run first: menu items read the menu's tag, which is gone once the menu closes
+    try {
+      fn();
+    } finally {
+      menu = null;
+    }
   }
 
   function newTag() {
@@ -194,7 +190,7 @@
     <button class="ib" title={t('timeline.duplicateFrame')} aria-label={t('timeline.duplicateFrame')} onclick={() => ed.addFrame(true)}><Icon id="frame-duplicate" size={18} /></button>
     <button class="ib" title={t('timeline.deleteFrame')} aria-label={t('timeline.deleteFrame')} onclick={() => ed.deleteFrames()}><Icon id="frame-delete" size={18} /></button>
     <button class="ib" title={t('timeline.addTag')} aria-label={t('timeline.addTag')} onclick={newTag}><Icon id="tag" size={18} /></button>
-    <button class="ib" title={t('timeline.link')} aria-label={t('timeline.link')} disabled={!ed.frameRange} onclick={() => ed.linkCels()}><Icon id="cel-link" size={18} /></button>
+    <button class="ib" class:on={ed.linkState() === 'linked'} title={t(ed.linkState() === 'linked' ? 'timeline.unlinkTip' : 'timeline.linkTip')} aria-label={t('timeline.link')} aria-pressed={ed.linkState() === 'linked'} disabled={ed.linkState() === 'none'} onclick={() => ed.toggleLink()}><Icon id="cel-link" size={18} /></button>
     <span class="vsep"></span>
     <button class="ib" class:on={ed.onion.on} title={t('timeline.onion')} aria-label={t('timeline.onion')} aria-pressed={ed.onion.on} onclick={() => (ed.onion = { ...ed.onion, on: !ed.onion.on })}><Icon id="onion" size={18} /></button>
     {#if ed.onion.on}
@@ -346,8 +342,8 @@
       <button role="menuitem" onclick={() => act(() => ed.moveFrame(info.active, info.active - 1))}>{t('timeline.moveLeft')}</button>
       <button role="menuitem" onclick={() => act(() => ed.moveFrame(info.active, info.active + 1))}>{t('timeline.moveRight')}</button>
       <button role="menuitem" onclick={() => act(newTag)}>{t('timeline.addTag')}</button>
-      {#if ed.frameRange}<button role="menuitem" onclick={() => act(() => ed.linkCels())}>{t('timeline.link')}</button>{/if}
-      {#if info.frames[info.active]?.cel === 'linked'}<button role="menuitem" onclick={() => act(() => ed.unlinkCel())}>{t('timeline.unlink')}</button>{/if}
+      {#if ed.linkState() === 'can'}<button role="menuitem" onclick={() => act(() => ed.toggleLink())}>{t('timeline.link')}</button>{/if}
+      {#if ed.linkState() === 'linked'}<button role="menuitem" onclick={() => act(() => ed.toggleLink())}>{t('timeline.unlink')}</button>{/if}
       <button role="menuitem" onclick={() => act(() => ed.setFrameDuration(info.frames[info.active]?.ms ?? 100, true))}>{t('timeline.durationAll')}</button>
       <hr />
       <button role="menuitem" class="danger" onclick={() => act(() => ed.deleteFrames())}>{t('timeline.deleteFrame')}</button>

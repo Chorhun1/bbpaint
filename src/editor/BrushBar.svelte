@@ -3,6 +3,7 @@
   // brush presets (basic shapes + slots, Alt+1..9), ink, and stabiliser/pen dynamics.
   import { t } from '../i18n';
   import Icon from '../ui/Icon.svelte';
+  import Seg from '../ui/Seg.svelte';
   import Slider from '../ui/Slider.svelte';
   import NumberField from '../ui/NumberField.svelte';
   import TextField from '../ui/TextField.svelte';
@@ -163,8 +164,22 @@
               <Check label={t('dyn.stabilizer')} checked={ed.smoothing > 0} onchange={(v) => (ed.smoothing = v ? Math.max(3, ed.smoothing) : 0)} />
             </div>
             <div class="r">
-              <Slider label={t('dyn.stabilizer')} min={0} max={10} value={ed.smoothing} reset={0} onchange={(v) => (ed.smoothing = v)} />
+              <Seg
+                label={t('dyn.stabMode')}
+                options={[
+                  { value: 'string', label: t('dyn.stabString') },
+                  { value: 'average', label: t('dyn.stabAverage') }
+                ]}
+                value={settings.v.stabilizer.mode}
+                onchange={(v) => settings.set({ stabilizer: { ...settings.v.stabilizer, mode: v as 'string' | 'average' } })} />
+            </div>
+            <div class="r">
+              <Slider label={t('dyn.stabStrength')} min={0} max={10} value={ed.smoothing} reset={0} onchange={(v) => (ed.smoothing = v)} />
               <NumberField min={0} max={10} width={54} value={ed.smoothing} onchange={(v) => (ed.smoothing = v)} />
+            </div>
+            <p class="hint">{t(settings.v.stabilizer.mode === 'string' ? 'dyn.stabStringHint' : 'dyn.stabAverageHint', { px: ed.smoothing * 6 })}</p>
+            <div class="r">
+              <Check label={t('dyn.stabCatchUp')} checked={settings.v.stabilizer.catchUp} onchange={(v) => settings.set({ stabilizer: { ...settings.v.stabilizer, catchUp: v } })} />
             </div>
             <table>
               <thead><tr><th></th>{#each sensors as s (s)}<th>{t(`dyn.${s}`)}</th>{/each}</tr></thead>

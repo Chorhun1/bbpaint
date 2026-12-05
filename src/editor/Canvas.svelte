@@ -440,10 +440,35 @@
       for (const [cx, cy] of centres) for (const p of fp) ctx.fillRect(...rectOf(cx + p.dx, cy + p.dy, 1, 1));
       ctx.restore();
       const off = Math.floor((brush.size - 1) / 2);
-      const [bx, by, bw, bh] = rectOf(hv.x - off, hv.y - off, brush.size, brush.size);
+      const gd = session?.guide?.();
+      // with the stabiliser the brush square sits where the brush is, not under the pointer
+      const at = gd ? { x: Math.floor(gd.bx), y: Math.floor(gd.by) } : hv;
+      const [bx, by, bw, bh] = rectOf(at.x - off, at.y - off, brush.size, brush.size);
       cctx.lineWidth = 2;
       cctx.strokeStyle = cursorColor;
       cctx.strokeRect(Math.round(bx), Math.round(by), Math.round(bw), Math.round(bh));
+      if (gd) {
+        const sx = ed.docX(gd.px), sy = ed.docY(gd.py), qx = ed.docX(gd.bx), qy = ed.docY(gd.by);
+        cctx.save();
+        for (const [lw, col] of [[3, 'rgba(0,0,0,0.55)'], [1.2, '#fff']] as const) {
+          cctx.lineWidth = lw;
+          cctx.strokeStyle = col;
+          if (gd.radius > 0) {
+            cctx.beginPath();
+            cctx.arc(sx, sy, gd.radius, 0, Math.PI * 2);
+            cctx.stroke();
+          }
+          cctx.beginPath();
+          cctx.moveTo(sx, sy);
+          cctx.lineTo(qx, qy);
+          cctx.stroke();
+        }
+        cctx.fillStyle = '#fff';
+        cctx.beginPath();
+        cctx.arc(qx, qy, 3, 0, Math.PI * 2);
+        cctx.fill();
+        cctx.restore();
+      }
     } else if (hv && (tool === 'eyedropper' || tool === 'bucket' || tool === 'wand' || tool === 'select' || tool === 'lasso') && !spaceDown && !session && !overSel) {
       // the pixel the click lands on, with short ticks around it so it is easy to find at any zoom
       const [x, y, w, h] = rectOf(hv.x, hv.y, 1, 1);

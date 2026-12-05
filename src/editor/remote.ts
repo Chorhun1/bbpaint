@@ -52,6 +52,8 @@ type Snapshot = {
     activeFrame: number;
     tags: Tag[];
     cels: ReturnType<typeof ed.celState>[];
+    rows?: Record<string, string>;
+    link?: 'linked' | 'can' | 'none';
   } | null;
   playing: boolean;
   frameThumbs?: string[];
@@ -103,7 +105,8 @@ function snapshot(): Snapshot {
           frames: ed.doc.frames.map((f) => ({ ...f })),
           activeFrame: ed.doc.activeFrame,
           tags: ed.doc.tags.map((t) => ({ ...t })),
-          cels: ed.doc.mode === 'animation' ? ed.doc.frames.map((_, i) => ed.celState(i)) : []
+          cels: ed.doc.mode === 'animation' ? ed.doc.frames.map((_, i) => ed.celState(i)) : [],
+          ...(ed.doc.mode === 'animation' ? { rows: celRows(), link: ed.linkState() } : {})
         }
       : null,
     playing: ed.playing,
@@ -158,6 +161,19 @@ function snapshot(): Snapshot {
 
 let timer = 0;
 /** Main window: send the panels' view of things (called on every change, sent at most every 80ms). */
+/** Timeline rows for panel windows: one digit per frame (cel kind + 4 when linked to the next). */
+function celRows(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const visit = (ns: LayerNode[]) =>
+    ns.forEach((n) => {
+      const r = ed.celRow(n);
+      if (r) out[n.id] = r.map((c) => c.s + (c.link ? 4 : 0)).join('');
+      if (n.kind === 'group') visit(n.children);
+    });
+  visit(ed.doc.root.children);
+  return out;
+}
+
 export function broadcast(): void {
   if (!open.size || timer) return;
   timer = window.setTimeout(() => {
@@ -281,6 +297,11 @@ export async function startSatellite(): Promise<void> {
     return s ? { data: unb64(s), w: THUMB, h: THUMB } : null;
   };
   raw.celState = (i) => snap?.doc?.cels[i] ?? 'none';
+  raw.linkState = () => snap?.doc?.link ?? 'none';
+  raw.celRow = (n) => {
+    const r = snap?.doc?.rows?.[n.id];
+    return r ? [...r].map((ch) => ({ s: (Number(ch) & 3) as 0 | 1 | 2, link: (Number(ch) & 4) !== 0 })) : null;
+  };
   await on('bb:state', (p) => {
     snap = p as Snapshot;
     for (const k of TOOL_FIELDS) (raw as unknown as Record<string, unknown>)[k] = snap.tools[k];

@@ -4,6 +4,12 @@ import type { ColorToken } from '../ui/theme';
 
 export type Sensor = 'none' | 'pressure' | 'velocity';
 export type Dynamics = { size: Sensor; opacity: Sensor; gradient: Sensor; minSize: number; minOpacity: number; pLow: number; pHigh: number; velMax: number };
+/**
+ * Stroke stabiliser. 'string': like Aseprite, the brush sits in the middle of a circle around the
+ * pointer and only moves when the pointer pulls it out of the circle. 'average': the brush runs
+ * after the pointer, averaging out shakes. With `catchUp` the stroke finishes at the pointer.
+ */
+export type Stabilizer = { mode: 'string' | 'average'; catchUp: boolean };
 /** One saved brush: shape and size, ink, drawing options and (if chosen) the colour. */
 export type BrushSlot = {
   name: string;
@@ -32,6 +38,7 @@ export type AppSettings = {
   wheel: 'zoom' | 'scroll';
   /** Pen dynamics for brush and eraser (like Aseprite): what pressure or speed changes. */
   dynamics: Dynamics;
+  stabilizer: Stabilizer;
   /** Brush preset slots (Alt+1..9 load the first nine). */
   brushSlots: (BrushSlot | null)[];
   /** Ink per tool (brush, shape, bucket), or one ink for all of them. */
@@ -91,6 +98,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   wheel: 'zoom',
   zoomStepPct: 0,
   dynamics: { size: 'none', opacity: 'none', gradient: 'none', minSize: 1, minOpacity: 20, pLow: 5, pHigh: 95, velMax: 60 },
+  stabilizer: { mode: 'string', catchUp: true },
   brushSlots: Array(12).fill(null),
   inkShared: false,
   inkAll: 'simple',

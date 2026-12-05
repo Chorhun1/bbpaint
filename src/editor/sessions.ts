@@ -38,6 +38,8 @@ export interface Session {
   cancel(): void;
   /** true = wants every coalesced pointer sample (freehand); otherwise only the latest. */
   allPoints?: boolean;
+  /** Stabiliser picture: brush point and pointer (document), circle radius (screen pixels, 0 = none). */
+  guide?: () => { bx: number; by: number; px: number; py: number; radius: number };
 }
 
 /** What the overlay shows while a selection is being drawn. */
@@ -123,10 +125,17 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   if (lineMode) stroke.lineTo(anchor, p);
   else stroke.start(p);
   flush();
-  // stabiliser: the brush follows the pointer on a string of this length (screen pixels).
-  // The eraser follows the pointer directly.
-  const rope = erase ? 0 : ed.smoothing * 5;
-  let bx = p.x + 0.5, by = p.y + 0.5;
+  // stabiliser (not for the eraser). Strength 1..10.
+  //  string (Aseprite): circle of radius 6 * strength screen pixels around the pointer; the brush
+  //    stays put while the pointer moves inside it and is dragged along its edge when pulled out.
+  //  average: the brush moves a part of the way to the pointer on every sample (shakes cancel out).
+  const strength = erase || lineMode ? 0 : ed.smoothing;
+  const stab = settings.v.stabilizer;
+  const radius = strength * 6;
+  const follow = 1 / (1 + strength * 0.9);
+  let bx = p.x + 0.5, by = p.y + 0.5; // brush point (document, sub-pixel)
+  let px = bx, py = by; // pointer
+  const brushPoint = (): Pt => ({ x: Math.floor(bx), y: Math.floor(by) });
 
   return {
     allPoints: !lineMode,
@@ -141,15 +150,22 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
         lastSy = sc.y;
         applyDynamics();
       }
-      if (!lineMode && rope > 0) {
+      if (strength > 0) {
         const f = ed.toDoc(sc.x, sc.y);
-        const dx = f.fx - bx, dy = f.fy - by;
-        const d = Math.hypot(dx, dy) * ed.view.zoom;
-        if (d <= rope) return;
-        const k = (d - rope) / d;
-        bx += dx * k;
-        by += dy * k;
-        q = { x: Math.floor(bx), y: Math.floor(by) };
+        px = f.fx;
+        py = f.fy;
+        const dx = px - bx, dy = py - by;
+        if (stab.mode === 'string') {
+          const d = Math.hypot(dx, dy) * ed.view.zoom;
+          if (d <= radius) return;
+          const k = (d - radius) / d;
+          bx += dx * k;
+          by += dy * k;
+        } else {
+          bx += dx * follow;
+          by += dy * follow;
+        }
+        q = brushPoint();
         if (q.x === end.x && q.y === end.y) return;
       }
       end = q;
@@ -162,6 +178,14 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
       flush();
     },
     up() {
+      if (strength > 0 && stab.catchUp) {
+        // finish the line at the pointer
+        const q = { x: Math.floor(px), y: Math.floor(py) };
+        if (q.x !== end.x || q.y !== end.y) {
+          stroke.to(q);
+          end = q;
+        }
+      }
       flush();
       ed.commit(tx);
       if (!erase && !target.mask) ed.rememberColor(color);
@@ -169,7 +193,8 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
     },
     cancel() {
       tx.revert(ed.markDirty);
-    }
+    },
+    guide: strength > 0 ? () => ({ bx, by, px, py, radius: stab.mode === 'string' ? radius : 0 }) : undefined
   };
 }
 
