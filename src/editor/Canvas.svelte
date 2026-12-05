@@ -22,6 +22,7 @@
     panSession,
     PolygonLasso,
     selectSession,
+    selModeFor,
     selPreview,
     shapeSession,
     wandClick,
@@ -50,10 +51,47 @@
   let dpr = 1;
   let raf = 0;
   let session: Session | null = null;
-  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | null>(null);
+  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | 'grab' | null>(null);
   let antsPhase = 0;
   const poly = new PolygonLasso(ed);
   let nearGuide = $state<string | null>(null);
+  /** Pointer is over the selected area (selection tools and V move it instead of selecting). */
+  let overSel = $state(false);
+
+  function inSelection(p: { x: number; y: number }): boolean {
+    const sel = ed.doc.selection;
+    if (!sel?.bounds) return false;
+    const d = ed.doc;
+    return p.x >= 0 && p.y >= 0 && p.x < d.width && p.y < d.height && !!sel.mask[p.y * d.width + p.x];
+  }
+
+  /** Selection tools: a plain press inside the selection drags the selected pixels. */
+  function grabsSelection(tool: ToolId, side: Side, p: { x: number; y: number }, md: { shift: boolean; ctrl: boolean; alt: boolean }): boolean {
+    if (tool === 'pointer') return inSelection(p);
+    if (tool !== 'select' && tool !== 'lasso' && tool !== 'wand') return false;
+    if (poly.active || md.shift || md.ctrl || md.alt) return false;
+    return selModeFor(ed, side, md) === 'replace' && inSelection(p);
+  }
+
+  /** Moves the selected pixels; a click that does not move falls back to the tool's own click. */
+  function grabSession(p: { x: number; y: number }, fallback: () => void): Session | null {
+    const mv = moveSession(ed, p);
+    if (!mv) return null;
+    let moved = false;
+    return {
+      move(q, m, sc) {
+        if (q.x !== p.x || q.y !== p.y) moved = true;
+        mv.move(q, m, sc);
+      },
+      up(q, m) {
+        mv.up(q, m);
+        if (!moved) fallback();
+      },
+      cancel() {
+        mv.cancel();
+      }
+    };
+  }
 
   function cssVarRgb(name: string, fallback: [number, number, number]): [number, number, number] {
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -711,11 +749,24 @@
       ed.deselect();
       return;
     }
+    host.setPointerCapture(e.pointerId);
+    if (grabsSelection(tool, side, p, md)) {
+      const polyLasso = tool === 'lasso' && ed.opts(side).lassoMode === 'polygon';
+      const g = grabSession(p, () => {
+        if (tool === 'wand') wandClick(ed, side, p, md);
+        else if (polyLasso) poly.click(p, side, md, ed.view.zoom);
+        else if (tool !== 'pointer') ed.deselect();
+      });
+      if (g) {
+        session = g;
+        sessionKind = 'grab';
+        return;
+      }
+    }
     if (tool === 'lasso' && ed.opts(side).lassoMode === 'polygon') {
       poly.click(p, side, md, ed.view.zoom);
       return;
     }
-    host.setPointerCapture(e.pointerId);
     let next: Session | null = null;
     switch (tool) {
       case 'brush':
@@ -785,6 +836,8 @@
     if (!session) {
       const nr = rotateZone(s);
       if (nr !== nearRotate) nearRotate = nr;
+      const os = inSelection(d);
+      if (os !== overSel) overSel = os;
       const g = guideAt(s);
       if (g !== nearGuide) {
         nearGuide = g;
@@ -898,6 +951,8 @@
     if (sessionKind === 'rotate' || (nearRotate && !session)) return toolCursor('rotate', [], 'alias');
     const tool = effectiveTool('left');
     const o = ed.opts('left');
+    if (sessionKind === 'grab' || (!session && overSel && grabsSelection(tool, 'left', ed.hover ?? { x: -1, y: -1 }, { shift: shiftDown, ctrl: ctrlDown, alt: altDown })))
+      return toolCursor('move', [], 'move');
     const badge = shiftDown && ctrlDown ? 'intersect' : shiftDown ? 'add' : ctrlDown ? 'subtract' : o.selMode === 'replace' ? '' : o.selMode;
     switch (tool) {
       case 'hand':
