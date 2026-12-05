@@ -51,7 +51,7 @@
   let dpr = 1;
   let raf = 0;
   let session: Session | null = null;
-  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | 'grab' | null>(null);
+  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | 'grab' | 'textmove' | null>(null);
   let antsPhase = 0;
   const poly = new PolygonLasso(ed);
   let nearGuide = $state<string | null>(null);
@@ -444,12 +444,28 @@
       cctx.lineWidth = 2;
       cctx.strokeStyle = cursorColor;
       cctx.strokeRect(Math.round(bx), Math.round(by), Math.round(bw), Math.round(bh));
-    } else if (hv && (tool === 'eyedropper' || tool === 'bucket' || tool === 'wand') && !spaceDown) {
+    } else if (hv && (tool === 'eyedropper' || tool === 'bucket' || tool === 'wand' || tool === 'select' || tool === 'lasso') && !spaceDown && !session && !overSel) {
+      // the pixel the click lands on, with short ticks around it so it is easy to find at any zoom
       const [x, y, w, h] = rectOf(hv.x, hv.y, 1, 1);
+      const X = Math.round(x), Y = Math.round(y), W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
+      ctx.save();
+      ctx.lineWidth = 1;
       ctx.strokeStyle = '#000';
-      ctx.strokeRect(Math.round(x) - 0.5, Math.round(y) - 0.5, Math.max(1, w) + 1, Math.max(1, h) + 1);
+      ctx.strokeRect(X - 1.5, Y - 1.5, W + 3, H + 3);
       ctx.strokeStyle = '#fff';
-      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
+      ctx.strokeRect(X - 0.5, Y - 0.5, W + 1, H + 1);
+      const cx = X + W / 2, cy = Y + H / 2, g = Math.max(W, H) / 2 + 4, L = 7;
+      for (const [lw, col] of [[3, '#000'], [1, '#fff']] as const) {
+        ctx.lineWidth = lw;
+        ctx.strokeStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - g - L); ctx.lineTo(cx, cy - g);
+        ctx.moveTo(cx, cy + g); ctx.lineTo(cx, cy + g + L);
+        ctx.moveTo(cx - g - L, cy); ctx.lineTo(cx - g, cy);
+        ctx.moveTo(cx + g, cy); ctx.lineTo(cx + g + L, cy);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // text being typed: show it as it will become pixels
@@ -471,7 +487,8 @@
         ctx.drawImage(tmp, x, y, w, h);
         ctx.restore();
       }
-      const [bx, by, bw, bh] = rectOf(te.x + (img?.boxX ?? 0), te.y, Math.max(4, img?.boxW ?? ed.textOpts.size), Math.max(4, img?.boxH ?? lineHeightPx(ed.textOpts)));
+      textBox = { x: te.x + (img?.boxX ?? 0), y: te.y, w: Math.max(4, img?.boxW ?? ed.textOpts.size), h: Math.max(4, img?.boxH ?? lineHeightPx(ed.textOpts)) };
+      const [bx, by, bw, bh] = rectOf(textBox.x, textBox.y, textBox.w, textBox.h);
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = accent();
@@ -742,6 +759,16 @@
         return;
       }
     }
+    if (e.button === 0 && ed.textEdit && (md.ctrl || onTextEdge(s))) {
+      e.preventDefault();
+      const tm = textMoveSession(p);
+      if (tm) {
+        host.setPointerCapture(e.pointerId);
+        session = tm;
+        sessionKind = 'textmove';
+        return;
+      }
+    }
     const side: Side = e.button === 2 ? 'right' : 'left';
     const tool = effectiveTool(side);
     const outside = p.x < 0 || p.y < 0 || p.x >= ed.doc.width || p.y >= ed.doc.height;
@@ -838,6 +865,8 @@
       if (nr !== nearRotate) nearRotate = nr;
       const os = inSelection(d);
       if (os !== overSel) overSel = os;
+      const nt = onTextEdge(s) || (!!ed.textEdit && e.ctrlKey);
+      if (nt !== nearText) nearText = nt;
       const g = guideAt(s);
       if (g !== nearGuide) {
         nearGuide = g;
@@ -882,6 +911,40 @@
   }
 
   let textArea: HTMLTextAreaElement | undefined = $state();
+  /** The text being typed, in document pixels (for dragging it around). */
+  let textBox: { x: number; y: number; w: number; h: number } | null = null;
+  let nearText = $state(false);
+
+  /** On the edge around the text being typed (screen pixels): dragging there moves the text. */
+  function onTextEdge(s: { x: number; y: number }): boolean {
+    const b = textBox;
+    if (!ed.textEdit || !b) return false;
+    const x0 = ed.docX(b.x), y0 = ed.docY(b.y), x1 = ed.docX(b.x + b.w), y1 = ed.docY(b.y + b.h);
+    const M = 14;
+    const inOuter = s.x >= x0 - M && s.x <= x1 + M && s.y >= y0 - M && s.y <= y1 + M;
+    const inInner = s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1;
+    return inOuter && !inInner;
+  }
+
+  /** Drags the text being typed to a new place; it stays editable. */
+  function textMoveSession(p: { x: number; y: number }): Session | null {
+    const te0 = ed.textEdit;
+    if (!te0) return null;
+    const back = () => requestAnimationFrame(() => textArea?.focus());
+    return {
+      move(q) {
+        const cur = ed.textEdit;
+        if (!cur) return;
+        ed.textEdit = { ...cur, x: te0.x + (q.x - p.x), y: te0.y + (q.y - p.y) };
+      },
+      up: back,
+      cancel() {
+        const cur = ed.textEdit;
+        if (cur) ed.textEdit = { ...cur, x: te0.x, y: te0.y };
+        back();
+      }
+    };
+  }
 
   $effect(() => {
     ed.textCommitHook = commitText;
@@ -949,6 +1012,7 @@
     if (spaceDown) return 'grab';
     if (sessionKind === 'axis') return 'move';
     if (sessionKind === 'rotate' || (nearRotate && !session)) return toolCursor('rotate', [], 'alias');
+    if (sessionKind === 'textmove' || (nearText && !session && ed.textEdit)) return 'move';
     const tool = effectiveTool('left');
     const o = ed.opts('left');
     if (sessionKind === 'grab' || (!session && overSel && grabsSelection(tool, 'left', ed.hover ?? { x: -1, y: -1 }, { shift: shiftDown, ctrl: ctrlDown, alt: altDown })))
@@ -1033,7 +1097,11 @@
           ed.textEdit = { ...te, value: (e.currentTarget as HTMLTextAreaElement).value };
         }}
         onkeydown={onTextKey}
-        onpointerdown={(e) => e.stopPropagation()}></textarea>
+        onpointerdown={(e) => {
+          // Ctrl+drag on the text moves it; otherwise the press places the caret
+          if (e.ctrlKey || e.metaKey) e.preventDefault();
+          else e.stopPropagation();
+        }}></textarea>
     {/if}
     {#if empty}
       <div class="empty">
@@ -1125,6 +1193,11 @@
     overflow: hidden;
     line-height: 1.2;
     field-sizing: content;
+  }
+  /* the pixels underneath show the text; a selection only tints it */
+  .textin::selection {
+    color: transparent;
+    background: color-mix(in srgb, var(--ui-accent) 30%, transparent);
   }
   .empty {
     position: absolute;

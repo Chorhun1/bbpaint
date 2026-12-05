@@ -20,6 +20,7 @@ import {
   pickPath,
   backupBeforeSave,
   backupList,
+  isTauri,
   type BackupRow,
   type PickedFile,
   type RecoveryRow
@@ -27,6 +28,7 @@ import {
 import { BbpError, docFromImage, readBbp, thumbnail, writeBbp } from '../io/bbp';
 import { decodeGif, isGif } from '../io/gif';
 import { ImportError, readAseprite, readPxo } from '../io/importers';
+import { writeAseprite } from '../io/asepriteWrite';
 import { decodeImage, encodePng, pngDataUrl, type Image } from '../io/png';
 import { cropImage, opaqueBounds } from '../model/pixels';
 import { scaleInt } from '../model/resample';
@@ -38,6 +40,8 @@ import { palettes } from './palette.svelte';
 import { ui } from './ui.svelte';
 
 const PROJECT_FILTER = { name: t('files.projectType'), extensions: ['bbp'] };
+const ASE_FILTER = { name: t('files.asepriteType'), extensions: ['aseprite', 'ase'] };
+const SAVE_EXT = ['bbp', 'aseprite', 'ase'];
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
 const PALETTE_EXT = ['gpl', 'pal', 'hex'];
 const OTHER_PROJECT_EXT = ['aseprite', 'ase', 'pxo'];
@@ -47,8 +51,21 @@ const ext = (name: string) => name.toLowerCase().split('.').pop() ?? '';
 
 function failed(e: unknown, key = 'files.readFailed') {
   console.error(e);
+  const w = writeProblem(e);
+  if (w && key === 'files.writeFailed') return void ed.toast(`files.write_${w.code}`, { name: fileName(w.path), folder: dirOf(w.path) || w.path });
   ed.toast(e instanceof BbpError || e instanceof ImportError ? e.message : key);
 }
+
+/** The reason a write failed, as the app's file writer reports it ("code|path|message"). */
+function writeProblem(e: unknown): { code: string; path: string } | null {
+  const m = /^(busy|nospace|blocked|denied|notfound|relative|other)\|([^|]*)\|/.exec(String(e));
+  return m ? { code: m[1], path: m[2] } : null;
+}
+
+/** Reasons where picking another folder fixes it. */
+const tryElsewhere = (e: unknown) => ['denied', 'blocked', 'notfound', 'relative'].includes(writeProblem(e)?.code ?? '');
+
+const isAbsolute = (p: string) => /^[a-zA-Z]:[\\/]|^[\\/]/.test(p);
 
 // ---------- open ----------
 export async function openDialog(): Promise<void> {
@@ -83,7 +100,9 @@ export async function openPicked(f: PickedFile): Promise<void> {
       return;
     } else if (OTHER_PROJECT_EXT.includes(e)) {
       const doc = e === 'pxo' ? readPxo(f.bytes, stripExt(f.name)) : readAseprite(f.bytes, stripExt(f.name));
-      ed.openTab(doc, null);
+      // an Aseprite file saves back to itself (Ctrl+S); Pixelorama files are saved as new projects
+      const tab = ed.openTab(doc, e === 'pxo' ? null : f.path);
+      if (e !== 'pxo') tab.savedId = tab.history.topId;
       ed.toast('files.importedProject', { name: f.name });
     } else if (e === 'gif' && isGif(f.bytes)) {
       const frames = decodeGif(f.bytes);
@@ -195,16 +214,33 @@ export function sliceSheet(img: Image, cols: number, rows: number, count: number
 export async function save(tab: DocTab = ed.tab, as = false, quiet = false): Promise<boolean> {
   if (!ed.tabs.includes(tab)) return false;
   let path = tab.path;
-  if (!path || as || ext(path) !== 'bbp') {
-    path = await pickSavePath(t('files.saveTitle'), `${safeName(tab.doc.name)}.bbp`, [PROJECT_FILTER], settings.v.lastFolder || (tab.path ? dirOf(tab.path) : ''));
+  if (!path || as || !SAVE_EXT.includes(ext(path))) {
+    path = await pickSavePath(t('files.saveTitle'), `${safeName(tab.doc.name)}.bbp`, [PROJECT_FILTER, ASE_FILTER], settings.v.lastFolder || (tab.path ? dirOf(tab.path) : ''));
     if (!path) return false;
-    if (ext(path) !== 'bbp') path += '.bbp';
+    if (!SAVE_EXT.includes(ext(path))) path += '.bbp';
   }
   try {
-    const bytes = writeBbp(tab.doc);
+    const encode = (p: string): Uint8Array => {
+      if (ext(p) === 'bbp') return writeBbp(tab.doc);
+      // Aseprite file: what it cannot hold is baked in or left out
+      const r = writeAseprite(tab.doc, palettes.colors().map((c) => [c[0], c[1], c[2], c[3]]));
+      if (r.lost.adjust || r.lost.masks || r.lost.clip) ed.toast('files.aseLost');
+      return r.bytes;
+    };
+    let bytes = encode(path);
     // keep the version that is about to be replaced
     if (settings.v.backupOnSave) await backupBeforeSave(path, Math.max(1, settings.v.backupKeep)).catch((e) => console.error(e));
-    await writeFile(path, bytes);
+    try {
+      await writeFile(path, bytes);
+    } catch (e) {
+      if (!tryElsewhere(e)) throw e;
+      failed(e, 'files.writeFailed');
+      const other = await pickSavePath(t('files.saveElsewhere'), `${safeName(tab.doc.name)}.${ext(path)}`, [PROJECT_FILTER, ASE_FILTER], '');
+      if (!other) return false;
+      path = SAVE_EXT.includes(ext(other)) ? other : `${other}.bbp`;
+      bytes = encode(path);
+      await writeFile(path, bytes);
+    }
   } catch (e) {
     failed(e, 'files.writeFailed');
     return false;
@@ -327,8 +363,14 @@ export function spriteSheet(cfg: ExportCfg, imageName: string): { img: Image; js
 
 const stem = (p: string) => p.replace(/\.[^./\\]+$/, '');
 
-export async function doExport(cfg: ExportCfg): Promise<boolean> {
+export async function doExport(cfg: ExportCfg, retried = false): Promise<boolean> {
   const format: ExportFormat = cfg.format ?? 'png';
+  if (!cfg.path || (isTauri() && !isAbsolute(cfg.path))) {
+    // a bare name has no folder: ask where it goes
+    const p = await pickExportPath(cfg.path, format);
+    if (!p) return false;
+    cfg = { ...cfg, path: p };
+  }
   try {
     if (format === 'png') await writeFile(cfg.path, encodePng(exportImage(cfg)));
     else if (format === 'gif') await writeFile(cfg.path, encodeGif(exportAnim(cfg), cfg.loop ?? true));
@@ -347,6 +389,10 @@ export async function doExport(cfg: ExportCfg): Promise<boolean> {
     }
   } catch (e) {
     failed(e, 'files.writeFailed');
+    if (!retried && tryElsewhere(e)) {
+      const p = await pickExportPath(cfg.path, format);
+      if (p) return doExport({ ...cfg, path: p }, true);
+    }
     return false;
   }
   ed.tab.exportCfg = { ...cfg };

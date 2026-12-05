@@ -82,12 +82,45 @@ pub fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
         "{}.tmp",
         target.extension().and_then(|e| e.to_str()).unwrap_or("")
     ));
-    {
-        let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        f.write_all(bytes).map_err(|e| e.to_string())?;
-        f.sync_all().map_err(|e| e.to_string())?;
+    let made = (|| -> std::io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    })();
+    if let Err(e) = made {
+        let _ = fs::remove_file(&tmp);
+        // the folder may refuse new files while the file itself can still be replaced
+        return fs::write(target, bytes).map_err(|_| describe_io(&e, target));
     }
-    fs::rename(&tmp, target).map_err(|e| e.to_string())
+    // virus scanners and file previews often hold a new file for a moment: try again for a while
+    let mut last = None;
+    for i in 0..10u64 {
+        match fs::rename(&tmp, target) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(20 * (i + 1)));
+            }
+        }
+    }
+    // last try: write over the file in place
+    let r = fs::write(target, bytes);
+    let _ = fs::remove_file(&tmp);
+    r.map_err(|e| describe_io(last.as_ref().unwrap_or(&e), target))
+}
+
+/// "code|path|message", so the window can say what went wrong in plain words.
+pub fn describe_io(e: &std::io::Error, path: &Path) -> String {
+    use std::io::ErrorKind as K;
+    let code = match (e.kind(), e.raw_os_error()) {
+        (_, Some(32 | 33)) => "busy",
+        (_, Some(112 | 39)) => "nospace",
+        (_, Some(225 | 1920)) => "blocked",
+        (K::PermissionDenied, _) => "denied",
+        (K::NotFound, _) => "notfound",
+        _ => "other",
+    };
+    format!("{code}|{}|{e}", path.display())
 }
 
 #[cfg(test)]

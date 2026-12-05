@@ -21,8 +21,11 @@ pub fn read(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if path.is_relative() {
+        return Err(format!("relative|{}|no folder", path.display()));
+    }
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent).map_err(|e| crate::datadir::describe_io(&e, parent))?;
     }
     write_atomic(path, bytes)
 }
@@ -70,7 +73,7 @@ pub fn recovery_list(dir: &Path) -> Vec<RecoveryFile> {
             Some(RecoveryFile { id, modified_ms: stat(&p).modified_ms, path: p.display().to_string() })
         })
         .collect();
-    out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    out.sort_by_key(|f| std::cmp::Reverse(f.modified_ms));
     out
 }
 
@@ -144,7 +147,7 @@ pub fn backup_list(root: &Path, original: &Path) -> Vec<BackupFile> {
             Some(BackupFile { size: stat(&p).size, saved_ms: ms, path: p.display().to_string() })
         })
         .collect();
-    out.sort_by(|a, b| b.saved_ms.cmp(&a.saved_ms));
+    out.sort_by_key(|f| std::cmp::Reverse(f.saved_ms));
     out
 }
 

@@ -648,7 +648,17 @@
     "otherProjectType": "Aseprite, Pixelorama 프로젝트",
     "notAseprite": "Aseprite 파일을 읽지 못했어요",
     "oldPxo": "예전 Pixelorama 파일이에요. Pixelorama 1.0 이상에서 다시 저장한 뒤 열어 주세요",
-    "importedProject": "{name}을 가져왔어요. 저장하면 bbpaint 프로젝트(.bbp)로 저장돼요"
+    "importedProject": "{name}을 가져왔어요. 저장하면 bbpaint 프로젝트(.bbp)로 저장돼요",
+    "write_busy": "다른 프로그램이 '{name}' 파일을 열고 있어서 덮어쓰지 못했어요. 그 프로그램에서 파일을 닫고 다시 해 주세요",
+    "write_nospace": "디스크 공간이 부족해서 '{name}' 파일을 쓰지 못했어요",
+    "write_blocked": "Windows 보안이 '{folder}' 폴더에 쓰는 것을 막았어요. 다른 폴더를 골라 주세요 (Windows 보안의 '제어된 폴더 액세스'에서 bbpaint를 허용해도 돼요)",
+    "write_denied": "'{folder}' 폴더에 쓸 권한이 없어요. 다른 폴더를 골라 주세요 (문서, 사진, 바탕 화면 폴더는 Windows 보안의 '제어된 폴더 액세스'가 막을 수 있어요)",
+    "write_notfound": "'{folder}' 폴더를 찾지 못했어요. 다른 폴더를 골라 주세요",
+    "write_relative": "저장할 폴더가 정해지지 않았어요. 폴더를 골라 주세요",
+    "write_other": "'{name}' 파일을 쓰지 못했어요",
+    "saveElsewhere": "다른 곳에 저장",
+    "asepriteType": "Aseprite 파일",
+    "aseLost": "Aseprite 파일로 저장했어요. Aseprite에 없는 기능은 바뀌어 들어갔어요: 마스크는 그림에 합쳐지고, 조정 레이어와 클리핑은 빠졌어요 (bbp로 저장하면 모두 그대로 남아요)"
   },
   "historyPanel": {
     "start": "처음 상태"
