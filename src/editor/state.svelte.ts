@@ -228,6 +228,12 @@ export class Editor {
   textOpts = $state<TextOpts>({ font: 'Galmuri11', size: 12, bold: false, italic: false, align: 'left', lineHeight: 120, spacing: 0, render: 'pixel' });
   /** Text being typed on the canvas (text tool). */
   textEdit = $state<{ x: number; y: number; side: Side; value: string } | null>(null);
+  /** Set by the canvas: turns text being typed into pixels. */
+  textCommitHook: (() => void) | null = null;
+  /** Finishes text being typed before anything that would leave it behind. */
+  finishText(): void {
+    if (this.textEdit) this.textCommitHook?.();
+  }
 
   pixelPerfect = $state(true);
   /** Strokes that leave one edge come back on the other (handy with tile mode). */
@@ -332,6 +338,7 @@ export class Editor {
 
   // ---------- tabs ----------
   openTab(doc: Doc, path: string | null = null): DocTab {
+    this.finishText();
     const tab = new DocTab(doc);
     tab.path = path;
     this.saveView();
@@ -342,6 +349,7 @@ export class Editor {
   }
 
   switchTab(i: number): void {
+    this.finishText();
     if (i === this.active || !this.tabs[i]) return;
     this.saveView();
     this.active = i;
@@ -473,6 +481,7 @@ export class Editor {
   }
 
   setTool(id: ToolId, side: Side = 'left'): void {
+    this.finishText();
     if (!toolDef(id).ready) {
       this.toast('tools.notReady', { name: t(`tools.${id}`) });
       return;
@@ -701,6 +710,7 @@ export class Editor {
   }
 
   addLayer(): void {
+    this.finishText();
     const layer = newPixelLayer(t('layers.defaultName', { n: this.countPixelLayers() + 1 }), this.doc.frames, this.doc.width, this.doc.height);
     this.structural('history.newLayer', () => {
       const { parent, index } = this.insertPoint();
@@ -914,6 +924,7 @@ export class Editor {
 
   /** Layer row click: plain = one, Ctrl = toggle, Shift = range (panel order). */
   selectLayer(id: string, mode: 'one' | 'toggle' | 'range' = 'one'): void {
+    this.finishText();
     const d = this.doc;
     if (mode === 'one') {
       this.selectedLayers = new Set([id]);
@@ -1349,6 +1360,7 @@ export class Editor {
   }
 
   setFrame(i: number): void {
+    this.finishText();
     const d = this.doc;
     const n = Math.max(0, Math.min(d.frames.length - 1, i));
     if (n === d.activeFrame) return;
@@ -1766,6 +1778,7 @@ export class Editor {
   }
 
   setActiveLayer(id: string): void {
+    this.finishText();
     this.doc.activeLayerId = id;
     this.rev++;
   }

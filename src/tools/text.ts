@@ -17,7 +17,7 @@ export const lineHeightPx = (o: TextOpts): number => Math.max(1, Math.round((o.s
  * The picture has spare room around the lines so tall letters are never cut off; `dx`, `dy` give
  * where its top-left corner sits relative to the text position.
  */
-export function rasterText(text: string, o: TextOpts, color: RGBA): (Image & { dx: number; dy: number; boxW: number; boxH: number }) | null {
+export function rasterText(text: string, o: TextOpts, color: RGBA): (Image & { dx: number; dy: number; boxW: number; boxH: number; boxX: number }) | null {
   const lines = text.split('\n');
   if (!text.trim()) return null;
   const c = document.createElement('canvas');
@@ -73,5 +73,7 @@ export function rasterText(text: string, o: TextOpts, color: RGBA): (Image & { d
       out[i + 2] = color[2];
       out[i + 3] = Math.round((a * color[3]) / 255);
     }
-  return { width: w, height: h, data: out, dx: x0 - pad, dy: y0 - pad, boxW, boxH };
+  // alignment is anchored at the click point: left starts there, centre is centred on it, right ends there
+  const ax = o.align === 'center' ? -Math.round(boxW / 2) : o.align === 'right' ? -boxW : 0;
+  return { width: w, height: h, data: out, dx: x0 - pad + ax, dy: y0 - pad, boxW, boxH, boxX: ax };
 }

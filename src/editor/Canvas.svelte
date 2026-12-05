@@ -416,7 +416,7 @@
         ctx.drawImage(tmp, x, y, w, h);
         ctx.restore();
       }
-      const [bx, by, bw, bh] = rectOf(te.x, te.y, Math.max(4, img?.boxW ?? ed.textOpts.size), Math.max(4, img?.boxH ?? lineHeightPx(ed.textOpts)));
+      const [bx, by, bw, bh] = rectOf(te.x + (img?.boxX ?? 0), te.y, Math.max(4, img?.boxW ?? ed.textOpts.size), Math.max(4, img?.boxH ?? lineHeightPx(ed.textOpts)));
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = accent();
@@ -779,6 +779,13 @@
 
   let textArea: HTMLTextAreaElement | undefined = $state();
 
+  $effect(() => {
+    ed.textCommitHook = commitText;
+    return () => {
+      if (ed.textCommitHook === commitText) ed.textCommitHook = null;
+    };
+  });
+
   /** Turns the typed text into pixels on the active layer (one undo step). */
   function commitText() {
     const te = ed.textEdit;
@@ -908,7 +915,7 @@
         style:line-height|important="{lineHeightPx(ed.textOpts)}px"
         style:letter-spacing="{ed.textOpts.spacing}px"
         style:text-align={ed.textOpts.align}
-        style:transform="scale({ed.view.zoom})"
+        style:transform="scale({ed.view.zoom}) translateX({ed.textOpts.align === 'center' ? '-50%' : ed.textOpts.align === 'right' ? '-100%' : '0'})"
         spellcheck="false"
         aria-label={t('text.input')}
         value={te.value}
