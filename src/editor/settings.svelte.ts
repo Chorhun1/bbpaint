@@ -16,6 +16,10 @@ export type AppSettings = {
   confirmOnExit: boolean;
   startScreen: 'home' | 'last';
   wheel: 'zoom' | 'scroll';
+  /** Zoom in/out step: 0 = the usual step list, otherwise this many percent each time. */
+  zoomStepPct: number;
+  /** Size of the preview in effect windows (px). */
+  effectPreviewSize: number;
   ffmpegPath: string | null;
   canvasBg: 'checker' | 'solid';
   canvasBgColor: string;
@@ -63,6 +67,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   confirmOnExit: true,
   startScreen: 'home',
   wheel: 'zoom',
+  zoomStepPct: 0,
+  effectPreviewSize: 300,
   ffmpegPath: null,
   canvasBg: 'checker',
   canvasBgColor: '#ffffff',

@@ -861,7 +861,9 @@
     "backup": "백업",
     "backupOnSave": "저장할 때 이전 버전 보관",
     "backupKeep": "보관 개수",
-    "backupNote": "덮어쓰기 전 파일을 데이터 폴더의 backups에 보관해요. 파일 > 백업에서 열기로 예전 버전을 새 탭에 열 수 있어요."
+    "backupNote": "덮어쓰기 전 파일을 데이터 폴더의 backups에 보관해요. 파일 > 백업에서 열기로 예전 버전을 새 탭에 열 수 있어요.",
+    "zoomStep": "확대 축소 단계",
+    "zoomStepList": "단계별"
   },
   "shortcuts": {
     "title": "단축키 목록",
@@ -1161,7 +1163,12 @@
     "drag_dropShadow": "미리보기를 끌어서 그림자 위치를 정해요.",
     "drag_radialShadow": "미리보기를 눌러서 빛이 나오는 중심을 정해요.",
     "drag_motionBlur": "미리보기를 끌어서 방향과 길이를 정해요. Shift: 15도씩.",
-    "stepsNote": "단계가 0이면 부드럽게 이어지고, 2 이상이면 그 수만큼 색이 끊기며 디더링으로 섞어요."
+    "stepsNote": "단계가 0이면 부드럽게 이어지고, 2 이상이면 그 수만큼 색이 끊기며 디더링으로 섞어요.",
+    "resizePreview": "끌어서 미리보기 크기 바꾸기",
+    "bigView": "크게 보기",
+    "smallView": "원래 크기로",
+    "compare": "원본 보기",
+    "compareTip": "누르고 있는 동안 효과 넣기 전 그림을 보여줘요"
   },
   "timeline": {
     "play": "재생",

@@ -430,6 +430,13 @@ export class Editor {
 
   zoomStep(dir: 1 | -1, sx?: number, sy?: number): void {
     const z = this.view.zoom;
+    const pct = settings.v.zoomStepPct;
+    if (pct > 0) {
+      // fixed step: 25, 50 or 100 percent each time, snapped to that grid
+      const k = pct / 100;
+      const snapped = dir > 0 ? Math.floor(z / k + 1e-6) * k + k : Math.ceil(z / k - 1e-6) * k - k;
+      if (snapped >= k - 1e-6 || dir > 0) return this.zoomTo(Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1], Math.max(ZOOM_STEPS[0], snapped)), sx, sy);
+    }
     let next = dir > 0 ? ZOOM_STEPS.find((s) => s > z + 1e-6) : [...ZOOM_STEPS].reverse().find((s) => s < z - 1e-6);
     if (next === undefined) next = z;
     this.zoomTo(next, sx, sy);

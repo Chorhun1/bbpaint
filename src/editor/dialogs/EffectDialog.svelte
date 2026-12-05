@@ -12,6 +12,7 @@
   import Select from '../../ui/Select.svelte';
   import GradientEditor from '../../ui/GradientEditor.svelte';
   import { editor as ed } from '../state.svelte';
+  import { settings } from '../settings.svelte';
   import { palettes } from '../palette.svelte';
   import { Transaction } from '../../model/history';
   import { allPixelLayers, celOf, isEffectivelyLocked, type PixelLayer } from '../../model/doc';
@@ -34,6 +35,9 @@
   // svelte-ignore state_referenced_locally
   const tx = new Transaction(`effects.${id}`);
   const originals = new Map<TileGrid, Image>();
+  /** The picture before the effect (hold "show original" to compare). */
+  const before: Image = { width: ed.doc.width, height: ed.doc.height, data: flatten(ed.doc) };
+  let comparing = $state(false);
   let applied = false;
 
   function targets(): TileGrid[] {
@@ -108,18 +112,44 @@
   const num = (k: string) => p[k] as number;
 
   // ---------- preview canvas and handles ----------
-  const BOX = 300;
-  const fitK = Math.min(BOX / W, BOX / H);
-  const scale = fitK >= 1 ? Math.floor(fitK) : fitK;
-  const ox = Math.round((BOX - W * scale) / 2), oy = Math.round((BOX - H * scale) / 2);
+  // preview size: drag the corner to resize (remembered), or "big view" to fill the screen
+  const maxBox = () => Math.max(220, Math.min(window.innerWidth - 520, window.innerHeight - 250));
+  let BOX = $state(Math.min(maxBox(), Math.max(220, settings.v.effectPreviewSize || 300)));
+  let small = 300;
+  const big = $derived(BOX >= maxBox() - 4);
+  const fitK = $derived(Math.min(BOX / W, BOX / H));
+  const scale = $derived(fitK >= 1 ? Math.floor(fitK) : fitK);
+  const ox = $derived(Math.round((BOX - W * scale) / 2)), oy = $derived(Math.round((BOX - H * scale) / 2));
+
+  function toggleBig() {
+    if (big) BOX = Math.min(maxBox(), small);
+    else {
+      small = BOX;
+      BOX = maxBox();
+    }
+  }
+
+  function gripDown(e: PointerEvent) {
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const sx = e.clientX, sy = e.clientY, s0 = BOX;
+    el.onpointermove = (ev) => (BOX = Math.round(Math.max(220, Math.min(maxBox(), s0 + Math.max(ev.clientX - sx, ev.clientY - sy)))));
+    el.onpointerup = () => {
+      el.onpointermove = null;
+      settings.set({ effectPreviewSize: BOX });
+    };
+  }
   let pv: HTMLCanvasElement | undefined = $state();
   const work = document.createElement('canvas');
 
   $effect(() => {
     const c = pv;
-    const img = previewImg;
+    const img = comparing ? before : previewImg;
     JSON.stringify(p);
+    void BOX;
     if (!c || !img) return;
+    c.width = BOX;
+    c.height = BOX;
     const ctx = c.getContext('2d')!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, BOX, BOX);
@@ -138,7 +168,7 @@
     ctx.strokeStyle = 'rgba(128,128,128,0.6)';
     ctx.lineWidth = 1;
     ctx.strokeRect(ox - 0.5, oy - 0.5, W * scale + 1, H * scale + 1);
-    drawHandles(ctx);
+    if (!comparing) drawHandles(ctx);
   });
 
   const toScreen = (x: number, y: number): [number, number] => [ox + x * scale, oy + y * scale];
@@ -370,7 +400,8 @@
   const flatDither = ditherOptions.filter((o) => o.value !== 'floyd');
   const targetOptions = (['cels', 'frame', 'frames', 'project'] as const).map((v) => ({ value: v, label: t(`effects.t_${v}`) }));
   // svelte-ignore state_referenced_locally
-  const dialogWidth = ['gradient', 'curves', 'brightness', 'outline', 'gradientMap'].includes(id) ? 780 : 700;
+  const controlsW = ['gradient', 'curves', 'brightness', 'outline', 'gradientMap'].includes(id) ? 440 : 360;
+  const dialogWidth = $derived(BOX + controlsW + 60);
 </script>
 
 {#snippet channels(keys: string[])}
@@ -391,8 +422,22 @@
 
 <Dialog title={t(`effects.${id}`)} {onclose} onapply={apply} width={dialogWidth}>
   <div class="fx">
-    <div class="left">
-      <canvas bind:this={pv} class="pv" class:drag={draggable} width={BOX} height={BOX} onpointerdown={pvDown} onwheel={pvWheel}></canvas>
+    <div class="left" style:width="{BOX}px">
+      <div class="pvwrap">
+        <canvas bind:this={pv} class="pv" class:drag={draggable} style:width="{BOX}px" style:height="{BOX}px" onpointerdown={pvDown} onwheel={pvWheel}></canvas>
+        <div class="grip" role="separator" aria-label={t('effects.resizePreview')} title={t('effects.resizePreview')} onpointerdown={gripDown}></div>
+      </div>
+      <div class="pvbar">
+        <button class="btn small" class:on={big} onclick={toggleBig}>{t(big ? 'effects.smallView' : 'effects.bigView')}</button>
+        <button
+          class="btn small"
+          class:on={comparing}
+          title={t('effects.compareTip')}
+          onpointerdown={() => (comparing = true)}
+          onpointerup={() => (comparing = false)}
+          onpointerleave={() => (comparing = false)}>{t('effects.compare')}</button>
+        <span class="zoomlbl">{scale >= 1 ? `×${scale}` : `${Math.round(scale * 100)}%`}</span>
+      </div>
       {#if draggable}<p class="note">{t(`effects.drag_${id}`)}</p>{/if}
     </div>
 
@@ -551,7 +596,35 @@
   }
   .left {
     flex: none;
-    width: 300px;
+  }
+  .pvwrap {
+    position: relative;
+  }
+  .grip {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    background: linear-gradient(135deg, transparent 0 50%, var(--ui-text-dim) 50% 58%, transparent 58% 70%, var(--ui-text-dim) 70% 78%, transparent 78%);
+    opacity: 0.8;
+    touch-action: none;
+  }
+  .pvbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .pvbar .on {
+    border-color: var(--ui-accent);
+    color: var(--ui-accent);
+  }
+  .zoomlbl {
+    margin-left: auto;
+    color: var(--ui-text-dim);
+    font-variant-numeric: tabular-nums;
   }
   .right {
     flex: 1;
@@ -562,8 +635,6 @@
   }
   .pv {
     display: block;
-    width: 300px;
-    height: 300px;
     border: 1px solid var(--ui-border);
     border-radius: 4px;
     background: color-mix(in srgb, var(--ui-text) 6%, var(--ui-panel));

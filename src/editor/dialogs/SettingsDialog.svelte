@@ -330,6 +330,10 @@
             <span class="lbl">{t('settings.wheel')}</span>
             <Seg label={t('settings.wheel')} options={[{ value: 'zoom', label: t('settings.wheelZoom') }, { value: 'scroll', label: t('settings.wheelScroll') }]} value={v.wheel} onchange={(x) => set({ wheel: x })} />
           </div>
+          <div class="row">
+            <span class="lbl">{t('settings.zoomStep')}</span>
+            <Seg label={t('settings.zoomStep')} options={[{ value: '0', label: t('settings.zoomStepList') }, { value: '25', label: '±25%' }, { value: '50', label: '±50%' }, { value: '100', label: '±100%' }]} value={String(v.zoomStepPct)} onchange={(x) => set({ zoomStepPct: Number(x) })} />
+          </div>
         {/if}
         {#if show('settings.shortcuts', 'input') || section === 'input'}
           <div class="row">

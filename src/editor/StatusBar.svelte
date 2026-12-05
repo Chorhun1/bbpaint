@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../i18n';
   import { editor as ed } from './state.svelte';
+  import { settings } from './settings.svelte';
 
   const size = $derived.by(() => {
     void ed.rev;
@@ -18,11 +19,23 @@
     <button title={t('view.zoomOut')} aria-label={t('view.zoomOut')} onclick={() => ed.zoomStep(-1)}>−</button>
     <b>{Math.round(ed.view.zoom * 100)}%</b>
     <button title={t('view.zoomIn')} aria-label={t('view.zoomIn')} onclick={() => ed.zoomStep(1)}>+</button>
+    <select class="step" title={t('settings.zoomStep')} aria-label={t('settings.zoomStep')} value={String(settings.v.zoomStepPct)} onchange={(e) => settings.set({ zoomStepPct: Number((e.currentTarget as HTMLSelectElement).value) })}>
+      {#each [0, 25, 50, 100] as p (p)}<option value={String(p)}>{p ? `±${p}%` : t('settings.zoomStepList')}</option>{/each}
+    </select>
     <button class="txt" onclick={() => ed.fit()}>{t('view.fit')}</button>
   </span>
 </footer>
 
 <style>
+  .step {
+    height: 20px;
+    padding: 0 2px;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    background: var(--ui-input-bg);
+    color: var(--ui-text);
+    font-size: 11px;
+  }
   .status {
     display: flex;
     align-items: center;
