@@ -100,6 +100,19 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\bbpaint" | Format-Table Name, Length
           Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint" | Select-Object DisplayName, DisplayVersion, InstallLocation
           if (!$p.HasExited) { Stop-Process $p -Force }
+          # the downloaded file as Explorer shows it (icon at small and large sizes)
+          Start-Process explorer.exe (Resolve-Path out).Path; Start-Sleep 4; Shot "explorer"
+
+      - name: Publish screenshots
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete setup-screens --yes --cleanup-tag || true
+          gh release create setup-screens shots/*.png --title "setup screenshots (${GITHUB_SHA::7})" \
+            --notes "CI screenshots of the setup window." --prerelease --target "$GITHUB_SHA"
 
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
