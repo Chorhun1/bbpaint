@@ -6,7 +6,7 @@
 import { newId } from '../model/doc';
 import { settings } from './settings.svelte';
 
-export const PANEL_IDS = ['tools', 'color', 'palette', 'brushes', 'layers', 'navigator', 'history'] as const;
+export const PANEL_IDS = ['tools', 'color', 'palette', 'brushes', 'layers', 'navigator', 'history', 'colorShading'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 /** Panels plus the canvas, which lives in the tree too. */
 export type SlotId = PanelId | 'canvas';
@@ -229,8 +229,13 @@ class LayoutStore {
       }
       const all = [...stacks(l.root)].filter((s) => !s.tabs.includes('canvas'));
       const last = all[all.length - 1];
-      if (last) this.insertSide(l, last.id, 'bottom', stack([p]));
-      else this.insertSide(l, this.canvasIn(l).id, 'right', stack([p]));
+      const fresh = stack([p]);
+      if (last) this.insertSide(l, last.id, 'bottom', fresh);
+      else this.insertSide(l, this.canvasIn(l).id, 'right', fresh);
+      // as much room as an average neighbour, not half of the last one
+      const f = findWithParent(l.root, fresh.id);
+      const sibs = f?.parent?.children.filter((c) => c !== fresh && !(c.kind === 'stack' && c.collapsed)) ?? [];
+      if (sibs.length) fresh.size = sibs.reduce((x, c) => x + c.size, 0) / sibs.length;
     });
   }
 

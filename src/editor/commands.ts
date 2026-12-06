@@ -163,6 +163,8 @@ export const COMMANDS: Command[] = [
   { id: 'window.resetLayout', label: 'menu.resetLayout', group: 'menu.window', keys: [], run: () => layout.reset() },
   // help
   { id: 'help.shortcuts', label: 'menu.shortcutList', group: 'menu.help', keys: ['F1'], run: () => (ed.dialog = 'shortcuts') },
+  { id: 'tools.colorShading', label: 'colorShading.menu', group: 'menu.tools', keys: [], run: () => layout.toggle('colorShading'), checked: () => layout.isShown('colorShading') },
+  { id: 'tools.isoBox', label: 'isoBox.menu', group: 'menu.tools', keys: [], run: () => (ed.dialog = 'isoBox'), enabled: hasDoc },
   { id: 'help.notes', label: 'notes.menu', group: 'menu.help', keys: [], run: () => (ed.notesOpen = NOTE_VERSIONS.filter((v) => !newer(v, APP_VERSION))) },
   { id: 'help.tour', label: 'tour.menu', group: 'menu.help', keys: [], run: () => ed.startTour() },
   { id: 'help.about', label: 'menu.about', group: 'menu.help', keys: [], run: () => (ed.dialog = 'about') },

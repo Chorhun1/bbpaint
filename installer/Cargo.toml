@@ -1,6 +1,6 @@
 [package]
 name = "bbpaint-setup"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "bbpaint setup: a small window around the silent NSIS package"
 publish = false

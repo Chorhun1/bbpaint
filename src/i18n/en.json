@@ -367,7 +367,8 @@
     "importAnim": "Import animation",
     "newAdjust": "New adjustment layer",
     "brushSlots": "Brush presets",
-    "maximizePanel": "Maximize panel (` key, again to restore)"
+    "maximizePanel": "Maximize panel (` key, again to restore)",
+    "tools": "Tools"
   },
   "newDoc": {
     "title": "New",
@@ -788,7 +789,8 @@
     "brushes": "Brushes",
     "lockPanel": "Lock this panel (no moving or closing)",
     "unlockPanel": "Unlock this panel",
-    "lockedTip": "{name}: locked panel"
+    "lockedTip": "{name}: locked panel",
+    "colorShading": "Color shading"
   },
   "props": {
     "title": "Project properties",
@@ -1664,7 +1666,8 @@
     "next": "Newer",
     "page": "{n} / {total}",
     "v0_1_0": "First version\nThe first version of bbpaint, for pixel art and animation.\n\nDrawing\nBrush, eraser, paint bucket, shapes, gradient, shading, eyedropper and text, with a stabilizer and tablet pressure. The left and right mouse buttons each have their own colour and tool.\n\nLayers and animation\nLayers, groups, layer masks, clipping and adjustment layers. Animate with frames, tags, onion skin and linked frames.\n\nEffects\nOutline, gradient map, hue and saturation, curves, blur, glow, shadows and more, with a live preview.\n\nSaving and exporting\nSave as .bbp or Aseprite files; export PNG, GIF, APNG, video and sprite sheets. Recovery files are kept automatically.\n\nWorkspace and help\nSave panel layouts under a name, change shortcuts on a keyboard picture, and follow the tutorial for first steps.",
-    "v0_1_2": "Resizing panels\nThe line between panels now follows exactly where you drag it. Before, dragging the line under the tool options moved the line between the colour panel and the palette instead. Lines next to folded panels do not move.\n\nCanvas flicker\nThe canvas no longer flashes black while panels are resized."
+    "v0_1_2": "Resizing panels\nThe line between panels now follows exactly where you drag it. Before, dragging the line under the tool options moved the line between the colour panel and the palette instead. Lines next to folded panels do not move.\n\nCanvas flicker\nThe canvas no longer flashes black while panels are resized.",
+    "v0_1_3": "Color shading panel\nOpen it from Tools > Color shading panel. With the base colour in the middle, it suggests seven shades, lightness, saturation and hue steps (like PyxelEdit and the Aseprite Color Shading script). The shade row leans blue when darker and yellow when lighter; the Warmth bar sets how much. Get takes the current left and right colours as bases; click a swatch for the left colour, right-click for the right colour, middle-click to build from it.\n\nIsometric box\nTools > Isometric box makes a 2:1 pixel box. Set the left and right length, height, 2px or 3px corner, top and side colours, outline and highlight, with a preview. 'Match the left colour' fills in shades of the current colour. It goes in floating on a new or the current layer: drag it into place and press Enter.\n\nTools menu\nA new Tools menu holds features you take out when needed, like colour shading and the isometric box. A hidden panel opened again gets about as much room as its neighbours."
   },
   "colorPicker": {
     "square": "Saturation and brightness",
@@ -1676,5 +1679,41 @@
     "cancel": "Cancel",
     "eyedropper": "Pick a colour from the screen",
     "preview": "Preview"
+  },
+  "colorShading": {
+    "menu": "Color shading panel",
+    "base": "Base",
+    "baseN": "Base colour {n}",
+    "get": "Get",
+    "getTip": "Take the current left and right colours as base colours",
+    "shade": "Shade",
+    "light": "Light",
+    "sat": "Sat",
+    "hue": "Hue",
+    "warmth": "Warmth",
+    "clickTip": "click: left colour, right-click: right colour, middle-click: use as base",
+    "hint": "The middle swatch is the base. The shade row leans blue when darker and yellow when lighter; Warmth sets how much. Click a swatch for the left colour, right-click for the right colour, middle-click to build from it."
+  },
+  "isoBox": {
+    "menu": "Isometric box…",
+    "title": "Isometric box",
+    "make": "Make",
+    "preview": "Preview",
+    "left": "Left length",
+    "right": "Right length",
+    "height": "Height",
+    "corner": "Corner",
+    "sizeNote": "Left and right lengths count 2-pixel steps (2 across for 1 down); height counts pixels.",
+    "top": "Top",
+    "leftFace": "Left side",
+    "rightFace": "Right side",
+    "stroke": "Outline",
+    "highlight": "Highlight",
+    "fromColor": "Match the left colour",
+    "where": "Put on",
+    "newLayer": "New layer",
+    "curLayer": "Current layer",
+    "placeNote": "It goes in floating at the selection's top left, or in the middle of the view. Drag it into place, then press Enter.",
+    "layerName": "Iso box"
   }
 }

@@ -9,6 +9,7 @@
   import NavigatorPanel from '../panels/NavigatorPanel.svelte';
   import HistoryPanel from '../panels/HistoryPanel.svelte';
   import BrushesPanel from '../panels/BrushesPanel.svelte';
+  import ColorShadingPanel from '../panels/ColorShadingPanel.svelte';
 
   let { id }: { id: PanelId } = $props();
   let w = $state(300), h = $state(400);
@@ -31,6 +32,8 @@
   <BrushesPanel />
 {:else if id === 'history'}
   <HistoryPanel />
+{:else if id === 'colorShading'}
+  <ColorShadingPanel />
 {/if}
 </div>
 

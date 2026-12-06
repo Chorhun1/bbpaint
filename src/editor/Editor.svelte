@@ -92,6 +92,7 @@
   import ExportDialog from './dialogs/ExportDialog.svelte';
   import SettingsDialog from './dialogs/SettingsDialog.svelte';
   import EffectDialog from './dialogs/EffectDialog.svelte';
+  import IsoBoxDialog from './dialogs/IsoBoxDialog.svelte';
   import SheetImportDialog from './dialogs/SheetImportDialog.svelte';
   import AdjustDialog from './dialogs/AdjustDialog.svelte';
   import BrushEditorDialog from './dialogs/BrushEditorDialog.svelte';
@@ -377,6 +378,11 @@
               }
             }))
         }))
+    },
+    {
+      // extra tools that open only when picked here
+      key: 'menu.tools',
+      items: () => [cmd('tools.colorShading'), cmd('tools.isoBox')]
     },
     {
       key: 'menu.view',
@@ -665,6 +671,8 @@
   <PropsDialog onclose={closeDialog} />
 {:else if ed.dialog === 'export' && ed.tabs.length}
   <ExportDialog onclose={closeDialog} />
+{:else if ed.dialog === 'isoBox' && ed.tabs.length}
+  <IsoBoxDialog onclose={closeDialog} />
 {:else if ed.dialog === 'effect' && ed.tabs.length}
   {#key ed.effectId}<EffectDialog id={ed.effectId} onclose={closeDialog} />{/key}
 {:else if ed.dialog === 'adjust' && ed.tabs.length && ed.activeNode?.kind === 'adjust'}

@@ -230,6 +230,7 @@ export type DialogKind =
   | 'settings'
   | 'shortcuts'
   | 'about'
+  | 'isoBox'
   | 'grow'
   | 'shrink'
   | 'border'
@@ -1014,6 +1015,38 @@ export class Editor {
       this.doc.activeLayerId = layer.id;
     });
     this.selectedLayers = new Set([layer.id]);
+  }
+
+  /**
+   * Puts a made picture (the isometric box) in, floating so it can be dragged into place first:
+   * at the selection's corner, or in the middle of the view. Optionally on a new layer.
+   */
+  insertImage(img: Image, layerName: string | null): void {
+    this.finishText();
+    const d = this.doc;
+    const b = d.selection?.bounds;
+    let x: number, y: number;
+    if (b) {
+      x = b.x;
+      y = b.y;
+    } else {
+      const c = this.toDoc(this.stageSize.w / 2, this.stageSize.h / 2);
+      x = Math.round(Math.max(0, Math.min(d.width - img.width, c.x - img.width / 2)));
+      y = Math.round(Math.max(0, Math.min(d.height - img.height, c.y - img.height / 2)));
+    }
+    if (layerName !== null) {
+      const layer = newPixelLayer(layerName, d.frames, d.width, d.height);
+      this.structural('history.newLayer', () => {
+        const { parent, index } = this.insertPoint();
+        parent.children.splice(index, 0, layer);
+        d.activeLayerId = layer.id;
+      });
+      this.selectedLayers = new Set([layer.id]);
+    }
+    // the selection hugs the picture's own shape
+    const mask = new Uint8Array(img.width * img.height);
+    for (let i = 0; i < mask.length; i++) mask[i] = img.data[i * 4 + 3] ? 1 : 0;
+    this.paste({ img, x, y, mask }, false, true);
   }
 
   /** New adjustment layer above the active layer; opens its settings. */
