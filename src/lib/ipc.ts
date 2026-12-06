@@ -426,3 +426,9 @@ export async function systemFonts(): Promise<{ family: string; label: string }[]
   if (!isTauri()) return [];
   return invoke<{ family: string; label: string }[]>('system_fonts');
 }
+
+/** Colour of the screen pixel under the mouse (Windows app only; null elsewhere). */
+export async function screenPixel(): Promise<[number, number, number] | null> {
+  if (!isTauri()) return null;
+  return invoke<[number, number, number] | null>('screen_pixel').catch(() => null);
+}

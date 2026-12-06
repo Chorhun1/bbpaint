@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FontSelect from '../../ui/FontSelect.svelte';
   import ColorField from '../../ui/ColorField.svelte';
   // Settings (SPEC 4.14): search box on top, sections on the left. Every change applies at once
   // and is saved.
@@ -189,7 +190,7 @@
           <div class="row"><span class="lbl">{t('settings.uiScale')}</span><NumberField unit={t('units.percent')} min={75} max={200} step={5} width={70} value={Math.round(v.uiScale * 100)} onchange={(x) => set({ uiScale: x / 100 })} /></div>
         {/if}
         {#if show('settings.uiFont', 'display')}
-          <div class="row"><span class="lbl">{t('settings.uiFont')}</span><TextField width={220} value={v.uiFont} placeholder={t('settings.uiFontPlaceholder')} label={t('settings.uiFont')} oncommit={(x) => set({ uiFont: x })} /></div>
+          <div class="row"><span class="lbl">{t('settings.uiFont')}</span><FontSelect width={220} value={v.uiFont} label={t('settings.uiFont')} onchange={(x) => set({ uiFont: x })} /></div>
         {/if}
         {#if show('settings.uiFontSize', 'display')}
           <div class="row"><span class="lbl">{t('settings.uiFontSize')}</span><NumberField unit={t('units.px')} min={10} max={20} step={0.5} decimals={1} width={70} value={v.uiFontSize} onchange={(x) => set({ uiFontSize: x })} /></div>

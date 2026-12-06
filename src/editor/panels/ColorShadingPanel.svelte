@@ -55,7 +55,6 @@
         {#each rows[r] as c, i (i)}
           <button
             class="sw"
-            class:mid={i === 3}
             style:background={css(c)}
             title={`${hex(c)}  ${t('colorShading.clickTip')}`}
             aria-label={hex(c)}
@@ -71,15 +70,17 @@
     <Slider min={0} max={200} step={5} reset={100} value={saved.warmth} label={t('colorShading.warmth')} onchange={(v) => (saved.warmth = v)} />
     <span class="val">{saved.warmth}%</span>
   </div>
-  <p class="hint">{t('colorShading.hint')}</p>
 </div>
 
 <style>
+  /* Each colour line has a dark inner outline and a light outer one, both taken from the theme. */
   .cs {
+    --cs-in: color-mix(in srgb, var(--ui-bg) 60%, #000);
+    --cs-out: color-mix(in srgb, var(--ui-text) 30%, var(--ui-panel));
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    padding: 8px 10px;
+    gap: 8px;
+    padding: 9px 10px;
     overflow: auto;
   }
   .row {
@@ -88,56 +89,50 @@
     gap: 8px;
   }
   .lbl {
-    flex: 0 0 52px;
+    flex: 0 0 48px;
     color: var(--ui-text-dim);
+  }
+  .bases,
+  .strip,
+  .get {
+    border: 1px solid var(--cs-in);
+    box-shadow: 0 0 0 1px var(--cs-out);
   }
   .bases,
   .strip {
     flex: 1;
     display: flex;
-    height: 26px;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    overflow: hidden;
+    height: 20px;
+    margin: 1px;
   }
   .sw {
     flex: 1;
     min-width: 0;
     padding: 0;
     border: 0;
+    border-radius: 0;
     cursor: pointer;
   }
   .sw:hover {
-    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
-  }
-  .sw.mid {
-    box-shadow: inset 0 -3px 0 rgba(255, 255, 255, 0.6);
+    box-shadow: inset 0 0 0 1px var(--cs-in), inset 0 0 0 2px var(--cs-out);
   }
   .sw.big.on {
-    box-shadow: inset 0 0 0 2px var(--ui-accent);
+    box-shadow: inset 0 0 0 1px var(--cs-in), inset 0 0 0 2px var(--ui-text);
   }
   .get {
-    height: 26px;
-    margin-left: 60px;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    background: var(--ui-input-bg);
+    height: 22px;
+    margin: 1px 1px 1px 57px;
+    border-radius: 0;
+    background: var(--ui-panel-head);
     color: var(--ui-text);
     cursor: pointer;
-    font-weight: 600;
   }
   .get:hover {
-    border-color: var(--ui-text-dim);
+    background: var(--ui-input-bg);
   }
   .warm .val {
-    flex: 0 0 40px;
+    flex: 0 0 38px;
     text-align: right;
     color: var(--ui-text-dim);
-  }
-  .hint {
-    margin: 2px 0 0;
-    font-size: 0.9em;
-    color: var(--ui-text-dim);
-    line-height: 1.45;
   }
 </style>

@@ -6,6 +6,7 @@
   import ColorPicker from './ColorPicker.svelte';
   import Icon from './Icon.svelte';
   import { parseHex } from '../model/color';
+  import { canPickScreen, pickScreen } from './screenPick';
 
   type RGB = [number, number, number];
   let {
@@ -38,7 +39,7 @@
   let pos = $state({ x: 0, y: 0 });
   let btn: HTMLButtonElement;
   let pop: HTMLDivElement | undefined = $state();
-  const canPick = typeof window !== 'undefined' && 'EyeDropper' in window;
+  const canPick = canPickScreen();
 
   function show() {
     if (disabled) return;
@@ -69,12 +70,9 @@
     btn?.focus();
   }
   async function eyedrop() {
-    try {
-      const r = await new (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper().open();
-      pick(toRgb(r.sRGBHex));
-    } catch {
-      /* cancelled */
-    }
+    const c = await pickScreen();
+    if (c) pick(c);
+    pop?.focus();
   }
   function portal(node: HTMLElement) {
     document.body.appendChild(node);

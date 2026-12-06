@@ -180,6 +180,39 @@ async fn system_fonts() -> Vec<sysfonts::SysFont> {
     tauri::async_runtime::spawn_blocking(sysfonts::list).await.unwrap_or_default()
 }
 
+/// Colour of the screen pixel under the mouse (the colour picker's eyedropper). Reads the whole
+/// screen, so it also works outside the window while the mouse button is held.
+#[tauri::command]
+fn screen_pixel() -> Option<[u8; 3]> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC, CLR_INVALID};
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        // SAFETY: plain Win32 calls; the screen DC is released before returning.
+        unsafe {
+            let mut p = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut p) == 0 {
+                return None;
+            }
+            let dc = GetDC(std::ptr::null_mut());
+            if dc.is_null() {
+                return None;
+            }
+            let c = GetPixel(dc, p.x, p.y);
+            ReleaseDC(std::ptr::null_mut(), dc);
+            if c == CLR_INVALID {
+                return None;
+            }
+            Some([(c & 0xff) as u8, ((c >> 8) & 0xff) as u8, ((c >> 16) & 0xff) as u8])
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 // ---------- library ----------
 
 #[tauri::command]
@@ -347,6 +380,7 @@ pub fn run() {
             recovery_delete,
             backup_before_save,
             font_list,
+            screen_pixel,
             backup_list,
             palette_list,
             palette_save,
