@@ -84,6 +84,9 @@ jobs:
             Start-Sleep 4; $null = $ws.AppActivate($p.Id); Start-Sleep 1
             Shot "ready-$lang"
             [System.Windows.Forms.SendKeys]::SendWait("{TAB}"); Start-Sleep 1; Shot "tab-$lang"
+            [System.Windows.Forms.SendKeys]::SendWait("{TAB}"); Start-Sleep 1; Shot "tab2-$lang"
+            [System.Windows.Forms.SendKeys]::SendWait(" "); Start-Sleep 1; Shot "check-$lang"
+            [System.Windows.Forms.SendKeys]::SendWait("{TAB}{TAB}"); Start-Sleep 1; Shot "tab4-$lang"
             [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 2
             if (!$p.HasExited) { Stop-Process $p -Force }
           }

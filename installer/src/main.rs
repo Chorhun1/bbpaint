@@ -50,8 +50,10 @@ struct Palette {
     text2: COLORREF,
     primary: COLORREF,
     primary_down: COLORREF,
+    primary_focus: COLORREF,
+    soft_focus: COLORREF,
     on_primary: COLORREF,
-    focus: COLORREF,
+    high_contrast: bool,
     error: COLORREF,
     track: COLORREF,
     ctrl_border: COLORREF,
@@ -64,7 +66,7 @@ fn palette() -> Palette {
     if on {
         let c = |i| unsafe { GetSysColor(i) };
         let (win, txt, hi, hitxt) = (c(COLOR_WINDOW), c(COLOR_WINDOWTEXT), c(COLOR_HIGHLIGHT), c(COLOR_HIGHLIGHTTEXT));
-        return Palette { surface: win, path_bg: win, line: txt, text: txt, text2: txt, primary: hi, primary_down: hi, on_primary: hitxt, focus: hi, error: txt, track: win, ctrl_border: txt };
+        return Palette { surface: win, path_bg: win, line: txt, text: txt, text2: txt, primary: hi, primary_down: hi, primary_focus: hi, soft_focus: win, on_primary: hitxt, high_contrast: true, error: txt, track: win, ctrl_border: txt };
     }
     Palette {
         surface: rgb(0xFF, 0xFF, 0xFF),
@@ -73,9 +75,11 @@ fn palette() -> Palette {
         text: rgb(0x17, 0x27, 0x34),
         text2: rgb(0x4E, 0x62, 0x70),
         primary: rgb(0x08, 0x75, 0x6C),
-        primary_down: rgb(0x06, 0x5C, 0x55),
+        primary_down: rgb(0x04, 0x47, 0x42),
+        primary_focus: rgb(0x05, 0x5A, 0x53),
+        soft_focus: rgb(0xE4, 0xF1, 0xEF),
         on_primary: rgb(0xFF, 0xFF, 0xFF),
-        focus: rgb(0x12, 0x59, 0xA3),
+        high_contrast: false,
         error: rgb(0xB4, 0x23, 0x18),
         track: rgb(0xE3, 0xEB, 0xEF),
         ctrl_border: rgb(0x7A, 0x8E, 0x9B),
@@ -227,16 +231,15 @@ impl Flow<'_> {
     fn sc(&self, v: i32) -> i32 {
         self.app.sc(v)
     }
-    /// Puts a button at its visual rectangle; the control is a bit larger to hold the focus ring.
+    /// Puts a button exactly at its visual rectangle.
     fn place(&mut self, id: i32, x: i32, y: i32, w: i32, h: i32, label: Option<&str>) {
         self.used[(id - ID_CHANGE) as usize] = true;
         if self.paint {
             return;
         }
-        let m = self.sc(3);
         let b = self.app.button(id);
         unsafe {
-            MoveWindow(b, x - m, y - m, w + 2 * m, h + 2 * m, 1);
+            MoveWindow(b, x, y, w, h, 1);
             if let Some(l) = label {
                 if window_text(b) != l {
                     let t = wide(l);
@@ -386,7 +389,8 @@ impl Flow<'_> {
                 };
                 y += self.para(f.small, pal.text2, &space, m, y, w - 2 * m);
                 y += self.sc(12);
-                let cw = self.sc(28) + self.text_w(f.body, s.get("desktop"));
+                // box + gap + label, with spare room so rounding never cuts the label
+                let cw = self.sc(18) + self.sc(10) + self.text_w(f.body, s.get("desktop")) + self.sc(8);
                 let ch = self.sc(24);
                 self.place(ID_CHECK, m, y, cw, ch, Some(s.get("desktop")));
                 y += ch;
@@ -527,28 +531,25 @@ fn make_fonts(a: &App) {
 
 // ---------- owner-drawn buttons ----------
 
+/// Buttons and the check box. Keyboard focus shows as a colour change of the control itself
+/// (darker teal for the main button, a teal tint and teal border for the others).
 unsafe fn draw_item(a: &App, d: &DRAWITEMSTRUCT) {
     let pal = a.pal.get();
     let f = a.fonts();
     let hdc = d.hDC;
     let r = d.rcItem;
     fill(hdc, &r, pal.surface);
-    let m = a.sc(3);
-    let inner = RECT { left: r.left + m, top: r.top + m, right: r.right - m, bottom: r.bottom - m };
     let focused = d.itemState & ODS_FOCUS != 0 && d.itemState & ODS_NOFOCUSRECT == 0;
     let pressed = d.itemState & ODS_SELECTED != 0;
     let label = window_text(d.hwndItem);
     let id = d.CtlID as i32;
-    let radius = a.sc(6);
-    if focused {
-        round_rect(hdc, &r, radius + m, None, Some((pal.focus, a.sc(2).max(2))));
-    }
+    let line = a.sc(1).max(1);
     if id == ID_CHECK {
         let bs = a.sc(18);
-        let by = inner.top + (inner.bottom - inner.top - bs) / 2;
-        let bx = RECT { left: inner.left, top: by, right: inner.left + bs, bottom: by + bs };
+        let by = r.top + (r.bottom - r.top - bs) / 2;
+        let bx = RECT { left: r.left, top: by, right: r.left + bs, bottom: by + bs };
         if a.desktop.get() {
-            round_rect(hdc, &bx, a.sc(4), Some(pal.primary), None);
+            round_rect(hdc, &bx, a.sc(4), Some(if focused || pressed { pal.primary_focus } else { pal.primary }), None);
             let pen = CreatePen(PS_SOLID, a.sc(2).max(2), pal.on_primary);
             let old = SelectObject(hdc, pen);
             let pts = [
@@ -559,21 +560,28 @@ unsafe fn draw_item(a: &App, d: &DRAWITEMSTRUCT) {
             Polyline(hdc, pts.as_ptr(), 3);
             SelectObject(hdc, old);
             DeleteObject(pen);
+        } else if focused || pressed {
+            round_rect(hdc, &bx, a.sc(4), Some(pal.soft_focus), Some((pal.primary, a.sc(2).max(2))));
         } else {
-            round_rect(hdc, &bx, a.sc(4), Some(if pressed { pal.path_bg } else { pal.surface }), Some((pal.ctrl_border, a.sc(1).max(1))));
+            round_rect(hdc, &bx, a.sc(4), Some(pal.surface), Some((pal.ctrl_border, line)));
         }
-        let tx = inner.left + bs + a.sc(10);
-        draw(hdc, f.body, pal.text, &label, tx, inner.top, inner.right - tx, inner.bottom - inner.top, LINE | DT_VCENTER);
+        let tx = r.left + bs + a.sc(10);
+        draw(hdc, f.body, if focused { pal.primary_focus } else { pal.text }, &label, tx, r.top, r.right - tx, r.bottom - r.top, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
         return;
     }
-    let primary = id == ID_PRIM;
-    let (bg, border, fg, font) = if primary {
-        (if pressed { pal.primary_down } else { pal.primary }, None, pal.on_primary, f.bold)
+    let radius = a.sc(6);
+    let (bg, border, fg, font) = if id == ID_PRIM {
+        let bg = if pressed { pal.primary_down } else if focused { pal.primary_focus } else { pal.primary };
+        // system colours cannot be darkened, so high contrast marks focus with a frame
+        let border = (focused && pal.high_contrast).then_some((pal.text, a.sc(2).max(2)));
+        (bg, border, pal.on_primary, f.bold)
+    } else if pressed || focused {
+        (pal.soft_focus, Some((pal.primary, line)), pal.primary_focus, f.body)
     } else {
-        (if pressed { pal.path_bg } else { pal.surface }, Some((pal.ctrl_border, a.sc(1).max(1))), pal.text, f.body)
+        (pal.surface, Some((pal.ctrl_border, line)), pal.text, f.body)
     };
-    round_rect(hdc, &inner, radius, Some(bg), border);
-    draw(hdc, font, fg, &label, inner.left, inner.top, inner.right - inner.left, inner.bottom - inner.top, LINE | DT_CENTER | DT_VCENTER);
+    round_rect(hdc, &r, radius, Some(bg), border);
+    draw(hdc, font, fg, &label, r.left, r.top, r.right - r.left, r.bottom - r.top, LINE | DT_CENTER | DT_VCENTER);
 }
 
 // ---------- behaviour ----------
