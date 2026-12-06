@@ -8,7 +8,7 @@
   import { editor as ed } from '../state.svelte';
   import { ui } from '../ui.svelte';
   import { COMMANDS, keysOf, openSettings } from '../commands';
-  import { appInfo, jsonSave, type AppInfo } from '../../lib/ipc';
+  import { appInfo, jsonList, jsonSave, type AppInfo } from '../../lib/ipc';
   import { layout } from '../layout.svelte';
   import { settings, DEFAULT_LABEL_COLORS } from '../settings.svelte';
   import { newId } from '../../model/doc';
@@ -41,8 +41,13 @@
     await nameField?.settle();
     const name = layoutName.trim();
     if (!name) return ed.toast('layoutMenu.nameNeeded');
-    await jsonSave('layouts', { id: newId('layout'), name, json: JSON.stringify(layout.l) });
-    ed.toast('layoutMenu.saved', { name });
+    // the same name replaces that workspace
+    const same = (await jsonList('layouts').catch(() => [])).find((x) => x.name === name);
+    const id = same?.id ?? newId('layout');
+    await jsonSave('layouts', { id, name, json: JSON.stringify(layout.l) });
+    settings.set({ activeLayout: id });
+    layout.savedRev++;
+    ed.toast(same ? 'layoutMenu.replaced' : 'layoutMenu.saved', { name });
     onclose();
   }
 

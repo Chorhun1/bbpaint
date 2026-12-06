@@ -78,6 +78,22 @@
       <span class="lbl" style:width="{LW}px">{t('shading.dir')}</span>
       <Seg label={t('shading.dir')} options={[{ value: 'next', label: t('shading.next') }, { value: 'prev', label: t('shading.prev') }]} value={o.shadeDir} onchange={(v) => set({ shadeDir: v as 'next' | 'prev' })} />
     </div>
+    <div class="row">
+      <span class="lbl" style:width="{LW}px">{t('shading.mode')}</span>
+      <Seg
+        label={t('shading.mode')}
+        options={[
+          { value: 'auto', label: t('shading.m_auto') },
+          { value: 'light', label: t('shading.m_light') },
+          { value: 'palette', label: t('shading.m_palette') }
+        ]}
+        value={o.shadeMode ?? 'auto'}
+        onchange={(v) => set({ shadeMode: v as 'auto' | 'palette' | 'light' })} />
+    </div>
+    {#if (o.shadeMode ?? 'auto') !== 'palette'}
+      <div class="row"><NumberField label={t('shading.step')} labelWidth={LW} unit="%" min={1} max={40} width={0} value={o.shadeStep ?? 8} onchange={(v) => set({ shadeStep: v })} /></div>
+      <div class="row"><NumberField label={t('shading.hue')} labelWidth={LW} unit="°" min={0} max={60} width={0} value={o.shadeHue ?? 8} onchange={(v) => set({ shadeHue: v })} /></div>
+    {/if}
     <div class="row"><NumberField label={t('brush.size')} labelWidth={LW} unit={t('units.px')} min={1} max={64} width={0} value={brush.size} onchange={(v) => ed.setBrush(side, { size: v })} /></div>
   {:else if tool === 'gradient'}
     <div class="row">
@@ -236,6 +252,14 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    max-width: 100%;
+  }
+  .row > :global(*) {
+    min-width: 0;
+  }
+  .form {
+    min-width: 0;
+    overflow: hidden;
   }
   .full :global(.seg) {
     display: flex;
@@ -253,7 +277,7 @@
     color: var(--ui-text-dim);
   }
   .lbl {
-    flex: none;
+    flex: 0 1 auto;
     color: var(--ui-text-dim);
     white-space: nowrap;
     overflow: hidden;

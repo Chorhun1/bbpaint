@@ -1,6 +1,7 @@
 // Dragging a panel tab to another place (SPEC 4.11). Drop zones are found from the element under
 // the pointer: stacks carry data-drop-stack / data-drop-slot / data-drop-dock attributes.
 import { layout, type DockId, type DropTarget, type PanelId } from '../layout.svelte';
+import { settings } from '../settings.svelte';
 
 function targetAt(x: number, y: number): DropTarget | null {
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
@@ -26,17 +27,24 @@ function targetAt(x: number, y: number): DropTarget | null {
 
 /** Starts listening after a tab press; becomes a drag once the pointer has moved a few pixels. */
 export function pressTab(e: PointerEvent, panel: PanelId, fromStack: string): void {
-  if (layout.l.locked || e.button !== 0) return;
+  if (layout.isPanelLocked(panel) || e.button !== 0) return;
   const sx = e.clientX, sy = e.clientY;
   let dragging = false;
+  let ghost: HTMLElement | null = null;
+  const section = (e.currentTarget as HTMLElement | null)?.closest<HTMLElement>('section.stack') ?? null;
   const move = (ev: PointerEvent) => {
     if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 5) {
       dragging = true;
       layout.drag = { panel, fromStack };
+      if (settings.v.panelDragPreview && section) ghost = makeGhost(section, sx, sy);
     }
-    if (dragging) layout.hoverTarget = targetAt(ev.clientX, ev.clientY);
+    if (dragging) {
+      if (ghost) ghost.style.transform = `translate(${ev.clientX - sx}px, ${ev.clientY - sy}px)`;
+      layout.hoverTarget = targetAt(ev.clientX, ev.clientY);
+    }
   };
   const up = () => {
+    ghost?.remove();
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('keydown', key);
@@ -53,6 +61,53 @@ export function pressTab(e: PointerEvent, panel: PanelId, fromStack: string): vo
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
   window.addEventListener('keydown', key);
+}
+
+/**
+ * A see-through copy of the panel that follows the pointer while it is dragged (it does not take
+ * pointer events, so the drop place underneath is still found).
+ */
+function makeGhost(section: HTMLElement, sx: number, sy: number): HTMLElement {
+  const r = section.getBoundingClientRect();
+  const g = section.cloneNode(true) as HTMLElement;
+  // canvases come over empty: copy what they show
+  const src = section.querySelectorAll('canvas');
+  g.querySelectorAll('canvas').forEach((c, i) => {
+    const o = src[i];
+    if (!o || !o.width || !o.height) return;
+    c.width = o.width;
+    c.height = o.height;
+    try {
+      c.getContext('2d')?.drawImage(o, 0, 0);
+    } catch {
+      /* a WebGL canvas may not copy */
+    }
+  });
+  const w = Math.min(r.width, 360), h = Math.min(r.height, 300);
+  // keep the grabbed spot under the pointer
+  const ox = Math.min(sx - r.left, w - 20), oy = Math.min(sy - r.top, 24);
+  Object.assign(g.style, {
+    position: 'fixed',
+    left: `${sx - ox}px`,
+    top: `${sy - oy}px`,
+    width: `${r.width}px`,
+    height: `${r.height}px`,
+    maxWidth: `${w}px`,
+    maxHeight: `${h}px`,
+    overflow: 'hidden',
+    opacity: '0.78',
+    pointerEvents: 'none',
+    zIndex: '1000',
+    borderRadius: '6px',
+    outline: '2px solid var(--ui-accent)',
+    boxShadow: '0 14px 40px rgba(0,0,0,0.5)',
+    transition: 'none'
+  });
+  g.removeAttribute('data-drop-stack');
+  g.removeAttribute('data-drop-slot');
+  g.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(g);
+  return g;
 }
 
 /** Drag on a splitter between two elements; reports the pixel delta along `axis`. */

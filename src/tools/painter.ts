@@ -2,7 +2,7 @@
 // the stroke, so overlapping dabs of a soft brush do not build up (coverage keeps the maximum).
 import { TILE, TileGrid, type Rect } from '../model/tiles';
 import type { Transaction } from '../model/history';
-import type { RGBA } from '../model/color';
+import { oklchToRgb, rgbToOklch, type RGBA } from '../model/color';
 import { mirrorPixels, type MirrorState } from './mirror';
 import type { Selection } from '../model/selection';
 
@@ -17,17 +17,58 @@ export type Ink = 'simple' | 'alpha' | 'copy' | 'lockAlpha' | 'behind' | 'shadin
 export const INKS: Ink[] = ['simple', 'alpha', 'copy', 'lockAlpha', 'behind', 'shading'];
 
 /** Shading ink and tool: each pixel moves one step along the palette (dir +1 or -1). */
-export function shadingMap(palette: RGBA[], dir: number): (orig: number[], out: number[]) => boolean {
+export type ShadeOpts = {
+  /** 'palette': step along the palette; 'light': any colour gets lighter / darker;
+   *  'auto': the palette when the colour is in it, otherwise lighter / darker */
+  mode: 'auto' | 'palette' | 'light';
+  /** lightness change per step, percent */
+  step: number;
+  /** hue turn per step in degrees: darker goes toward blue, lighter toward yellow */
+  hue: number;
+};
+export const DEFAULT_SHADE: ShadeOpts = { mode: 'auto', step: 8, hue: 8 };
+
+/** Turns `h` by up to `deg` degrees toward `target` (the short way round). */
+function turnHue(h: number, target: number, deg: number): number {
+  const d = ((target - h + 540) % 360) - 180;
+  return (h + Math.sign(d) * Math.min(Math.abs(d), deg) + 360) % 360;
+}
+
+/** One shading step for any colour: darker (dir > 0) or lighter, with a small hue shift. */
+export function shadeColor(o: ArrayLike<number>, dir: number, opts: ShadeOpts = DEFAULT_SHADE): [number, number, number] {
+  const lch = rgbToOklch(o[0], o[1], o[2]);
+  const darker = dir > 0;
+  const L = Math.max(0, Math.min(1, lch.L + (darker ? -1 : 1) * (opts.step / 100)));
+  let h = lch.h, C = lch.C;
+  if (C > 0.01 && opts.hue) h = turnHue(h, darker ? 265 : 85, opts.hue);
+  // the ends lose colour, so near black and white stay clean
+  if (L > 0.92 || L < 0.12) C *= 0.7;
+  return oklchToRgb({ L, C, h });
+}
+
+/** Pixel map for shading: a palette step, or a lightness step for any colour. */
+export function shadingMap(palette: RGBA[], dir: number, opts: ShadeOpts = DEFAULT_SHADE): (orig: number[], out: number[]) => boolean {
   const keys = palette.map((c) => c.join(','));
   return (o, out) => {
     if (!o[3]) return false;
-    const i = keys.indexOf(`${o[0]},${o[1]},${o[2]},${o[3]}`);
-    const c = palette[i + dir];
-    if (i < 0 || !c) return false;
-    out[0] = c[0];
-    out[1] = c[1];
-    out[2] = c[2];
-    out[3] = c[3];
+    if (opts.mode !== 'light') {
+      const i = keys.indexOf(`${o[0]},${o[1]},${o[2]},${o[3]}`);
+      const c = i >= 0 ? palette[i + dir] : undefined;
+      if (c) {
+        out[0] = c[0];
+        out[1] = c[1];
+        out[2] = c[2];
+        out[3] = c[3];
+        return true;
+      }
+      if (opts.mode === 'palette') return false;
+    }
+    const [r, g, b] = shadeColor(o, dir, opts);
+    if (r === o[0] && g === o[1] && b === o[2]) return false;
+    out[0] = r;
+    out[1] = g;
+    out[2] = b;
+    out[3] = o[3];
     return true;
   };
 }

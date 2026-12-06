@@ -4,7 +4,7 @@
   let w = $state(400);
 </script>
 
-<div class="tools" class:narrow={w < 330} bind:clientWidth={w}>
+<div class="tools" class:narrow={w < 380} bind:clientWidth={w}>
   <div class="half"><ToolOptionsPanel side="left" /></div>
   <div class="half"><ToolOptionsPanel side="right" /></div>
 </div>
@@ -21,6 +21,7 @@
   .half {
     flex: 1;
     min-width: 0;
+    overflow: hidden auto;
   }
   .half + .half {
     border-left: 1px solid var(--ui-border);

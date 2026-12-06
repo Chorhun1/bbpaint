@@ -13,6 +13,8 @@
   const activeId = $derived<PanelId>(stack.tabs[Math.min(stack.active, stack.tabs.length - 1)]);
   const tone = '';
   const locked = $derived(layout.l.locked);
+  /** the panel shown in this stack is locked on its own */
+  const panelLocked = $derived(!!layout.l.lockedPanels?.includes(activeId));
   const ht = $derived(layout.hoverTarget);
   const zone = $derived.by(() => {
     if (!ht) return '';
@@ -37,8 +39,9 @@
           class="tab"
           class:on={i === stack.active}
           class:dragging={layout.drag?.panel === p}
+          class:pinned={layout.isPanelLocked(p)}
           aria-selected={i === stack.active}
-          title={locked ? t(`panels.${p}`) : t('panels.dragTip', { name: t(`panels.${p}`) })}
+          title={layout.isPanelLocked(p) ? t('panels.lockedTip', { name: t(`panels.${p}`) }) : t('panels.dragTip', { name: t(`panels.${p}`) })}
           onpointerdown={(e) => pressTab(e, p, stack.id)}
           onclick={() => layout.setActive(stack.id, i)}>
           {t(`panels.${p}`)}
@@ -53,6 +56,17 @@
       <Icon id={stack.collapsed ? 'panel-expand' : 'panel-collapse'} size={14} />
     </button>
     {#if !locked}
+      <button
+        class="hb"
+        class:lockon={panelLocked}
+        title={t(panelLocked ? 'panels.unlockPanel' : 'panels.lockPanel')}
+        aria-label={t(panelLocked ? 'panels.unlockPanel' : 'panels.lockPanel')}
+        aria-pressed={panelLocked}
+        onclick={() => layout.togglePanelLock(activeId)}>
+        <Icon id={panelLocked ? 'layer-lock' : 'layer-unlock'} size={14} />
+      </button>
+    {/if}
+    {#if !locked && !panelLocked}
       <button class="hb" title={t('workspace.detachTip')} aria-label={t('workspace.detachTip')} onclick={() => void openPanelWindow(activeId)}>
         <Icon id="panel-float" size={14} />
       </button>
@@ -123,6 +137,12 @@
   }
   .tab.dragging {
     opacity: 0.4;
+  }
+  .tab.pinned {
+    cursor: default;
+  }
+  .hb.lockon {
+    color: var(--ui-accent);
   }
   .dot {
     width: 7px;

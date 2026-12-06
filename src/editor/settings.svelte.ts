@@ -61,7 +61,14 @@ export type AppSettings = {
   pixelGridMinZoom: number;
   pixelGridColor: string;
   shortcuts: Record<string, string[] | null>; // command id -> keys (null = default)
+  /** key set in use: 'default', 'photoshop', 'aseprite' or a saved set id */
+  keyPreset: string;
+  keyPresets: { id: string; name: string; shortcuts: Record<string, string[] | null> }[];
   layout: string; // current panel layout (JSON)
+  /** saved workspace in use ('' = the default) */
+  activeLayout: string;
+  /** show the panel following the pointer while it is dragged to another place */
+  panelDragPreview: boolean;
   toolbarPos: 'left' | 'right' | 'top' | 'bottom';
   lastFolder: string;
   lastExportFolder: string;
@@ -116,7 +123,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pixelGridMinZoom: 8,
   pixelGridColor: '#28263038',
   shortcuts: {},
+  keyPreset: 'default',
+  keyPresets: [],
   layout: '',
+  activeLayout: '',
+  panelDragPreview: true,
   toolbarPos: 'left',
   lastFolder: '',
   lastExportFolder: '',

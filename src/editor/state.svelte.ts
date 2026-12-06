@@ -111,7 +111,10 @@ export type ToolOpts = {
   wandContiguous: boolean;
   wandSource: 'layer' | 'composite';
   lassoMode: 'free' | 'polygon';
-  shadeDir: 'next' | 'prev'; // along the palette order
+  shadeDir: 'next' | 'prev'; // along the palette order (next = darker for any colour)
+  shadeMode: 'auto' | 'palette' | 'light';
+  shadeStep: number; // lightness percent per step
+  shadeHue: number; // hue turn per step, degrees
   gradType: 'linear' | 'radial';
   gradSteps: number; // 0 = smooth
   gradDither: Dither;
@@ -145,6 +148,9 @@ const defaultOpts = (): ToolOpts => ({
   wandSource: 'layer',
   lassoMode: 'free',
   shadeDir: 'next',
+  shadeMode: 'auto',
+  shadeStep: 8,
+  shadeHue: 8,
   gradType: 'linear',
   gradSteps: 0,
   gradDither: 'bayer4'

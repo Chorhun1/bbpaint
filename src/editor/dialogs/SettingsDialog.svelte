@@ -13,7 +13,8 @@
   import { BUILTIN_THEMES, COLOR_TOKENS, THEME_PRESETS, effectiveTheme, type ColorToken } from '../../ui/theme';
   import { layout, type ToolbarPos } from '../layout.svelte';
   import { editor as ed } from '../state.svelte';
-  import { COMMANDS, comboOf, keymap, keysOf, settingsSection } from '../commands';
+  import { settingsSection } from '../commands';
+  import KeyboardMap from './KeyboardMap.svelte';
   import { startAutosave } from '../fileOps';
   import { appInfo, dataDirMove, jsonDelete, jsonList, jsonSave, pickFile, pickFolder, pickSavePath, writeFile, type AppInfo, type NamedJson } from '../../lib/ipc';
   import { newId } from '../../model/doc';
@@ -27,8 +28,6 @@
   let info = $state<AppInfo | null>(null);
   let themes = $state<NamedJson[]>([]);
   let themeName = $state('');
-  let recording = $state<string | null>(null);
-  let shortcutFilter = $state('');
 
   onMount(() => {
     void appInfo().then((i) => (info = i));
@@ -92,38 +91,6 @@
     }
   }
 
-  // ---------- shortcuts ----------
-  const conflicts = $derived.by(() => {
-    void v.shortcuts;
-    const m = keymap();
-    const out = new Map<string, string[]>();
-    for (const [k, ids] of m) if (ids.length > 1) for (const id of ids) out.set(id + '|' + k, ids.filter((x) => x !== id));
-    return out;
-  });
-  function setKeys(id: string, keys: string[] | null) {
-    set({ shortcuts: { ...v.shortcuts, [id]: keys } });
-  }
-  function onRecordKey(e: KeyboardEvent) {
-    if (!recording) return;
-    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (e.key === 'Escape') {
-      recording = null;
-      return;
-    }
-    const combo = comboOf(e);
-    if (!combo) return;
-    const id = recording;
-    recording = null;
-    const cur = keysOf(id);
-    if (!cur.includes(combo)) setKeys(id, [...cur, combo]);
-  }
-  const shortcutRows = $derived.by(() => {
-    const f = shortcutFilter.trim().toLowerCase();
-    return COMMANDS.filter((c) => !f || t(c.label).toLowerCase().includes(f) || keysOf(c.id).join(' ').toLowerCase().includes(f));
-  });
-
   // ---------- data ----------
   async function moveData() {
     const dir = await pickFolder(t('settings.pickDataFolder'));
@@ -159,9 +126,8 @@
   }
 </script>
 
-<svelte:window onkeydowncapture={onRecordKey} />
 
-<Dialog title={t('settings.title')} {onclose} width={760}>
+<Dialog title={t('settings.title')} {onclose} width={section === 'input' ? 1060 : 760}>
   <div class="top">
     <TextField width={0} bind:value={query} placeholder={t('settings.search')} label={t('settings.search')} oncommit={(x) => (query = x)} />
   </div>
@@ -336,29 +302,7 @@
           </div>
         {/if}
         {#if show('settings.shortcuts', 'input') || section === 'input'}
-          <div class="row">
-            <span class="lbl">{t('settings.shortcuts')}</span>
-            <TextField width={0} bind:value={shortcutFilter} placeholder={t('shortcuts.search')} label={t('shortcuts.search')} oncommit={(x) => (shortcutFilter = x)} />
-            <button class="btn" onclick={() => set({ shortcuts: {} })}>{t('settings.resetAllKeys')}</button>
-          </div>
-          <div class="keys">
-            {#each shortcutRows as c (c.id)}
-              {@const ks = keysOf(c.id)}
-              <div class="krow">
-                <span class="kl">{t(c.label)}</span>
-                <span class="kk">
-                  {#each ks as k (k)}
-                    {@const other = conflicts.get(c.id + '|' + k)}
-                    <span class="key" class:conflict={!!other} title={other ? t('settings.conflictWith', { names: other.map((o) => t(COMMANDS.find((x) => x.id === o)!.label)).join(', ') }) : ''}>
-                      {k}<button aria-label={t('settings.removeKey')} title={t('settings.removeKey')} onclick={() => setKeys(c.id, ks.filter((x) => x !== k))}>×</button>
-                    </span>
-                  {/each}
-                  <button class="add" class:rec={recording === c.id} onclick={() => (recording = c.id)}>{recording === c.id ? t('settings.pressKey') : t('settings.addKey')}</button>
-                  {#if v.shortcuts[c.id]}<button class="add" onclick={() => setKeys(c.id, null)}>{t('settings.defaultKey')}</button>{/if}
-                </span>
-              </div>
-            {/each}
-          </div>
+          <KeyboardMap />
           <p class="note">{t('settings.toolKeyNote')}</p>
         {/if}
       {/if}
@@ -578,63 +522,6 @@
     color: var(--ui-text-dim);
     padding: 0 6px;
     border-left: 1px solid var(--ui-border);
-  }
-  .keys {
-    max-height: 300px;
-    overflow: auto;
-    border: 1px solid var(--ui-border);
-    border-radius: 4px;
-  }
-  .krow {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 3px 8px;
-    border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 50%, transparent);
-  }
-  .kl {
-    flex: 1;
-    min-width: 0;
-  }
-  .kk {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .key {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    height: 22px;
-    padding: 0 0 0 6px;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    background: var(--ui-input-bg);
-  }
-  .key.conflict {
-    border-color: var(--ui-danger);
-    color: var(--ui-danger);
-  }
-  .key button {
-    border: 0;
-    background: none;
-    color: var(--ui-text-dim);
-    cursor: pointer;
-    padding: 0 5px;
-  }
-  .add {
-    height: 22px;
-    padding: 0 7px;
-    border: 1px dashed var(--ui-border);
-    border-radius: 3px;
-    background: none;
-    color: var(--ui-text-dim);
-    cursor: pointer;
-  }
-  .add.rec {
-    border-color: var(--ui-accent);
-    color: var(--ui-accent);
   }
   .path {
     flex: 1;

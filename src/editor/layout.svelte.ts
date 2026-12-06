@@ -14,7 +14,7 @@ export type Slot = { id: string; stacks: Stack[]; weight: number };
 export type Dock = { slots: Slot[]; size: number };
 /** A panel moved out into its own window (can sit on another monitor). Logical pixels. */
 export type PanelWindow = { panel: PanelId; x: number; y: number; w: number; h: number };
-export type Layout = { version: 1; docks: Record<DockId, Dock>; toolbar: ToolbarPos; locked: boolean; windows: PanelWindow[] };
+export type Layout = { version: 1; docks: Record<DockId, Dock>; toolbar: ToolbarPos; locked: boolean; windows: PanelWindow[]; lockedPanels?: PanelId[] };
 
 const stack = (tabs: PanelId[], weight = 1): Stack => ({ id: newId('stack'), tabs, active: 0, collapsed: false, weight });
 const slot = (stacks: Stack[], weight = 1): Slot => ({ id: newId('slot'), stacks, weight });
@@ -90,6 +90,7 @@ class LayoutStore {
       d.slots = d.slots.filter((s) => s.stacks.length);
     }
     if (!['left', 'right', 'top', 'bottom'].includes(l.toolbar)) l.toolbar = 'left';
+    l.lockedPanels = (Array.isArray(l.lockedPanels) ? l.lockedPanels : []).filter((p, i, a) => (PANEL_IDS as readonly string[]).includes(p) && a.indexOf(p) === i);
     l.windows = l.windows.filter((w, i, a) => (PANEL_IDS as readonly string[]).includes(w.panel) && a.findIndex((x) => x.panel === w.panel) === i);
     return l;
   }
@@ -110,7 +111,11 @@ class LayoutStore {
     this.l = defaultLayout();
     this.l.toolbar = keepToolbar;
     this.save();
+    settings.set({ activeLayout: '' });
   }
+
+  /** Bumped when saved workspaces change, so menus list them again. */
+  savedRev = $state(0);
 
   apply(l: Layout): void {
     if (!valid(l)) return;
@@ -192,6 +197,20 @@ class LayoutStore {
     this.commit((l) => {
       const st = this.findStack(l, stackId);
       if (st) st.collapsed = !st.collapsed;
+    });
+  }
+
+  /** A locked panel stays where it is: it cannot be dragged away, closed or taken out. */
+  isPanelLocked(p: PanelId): boolean {
+    return this.l.locked || !!this.l.lockedPanels?.includes(p);
+  }
+
+  togglePanelLock(p: PanelId): void {
+    this.commit((l) => {
+      const set = new Set(l.lockedPanels ?? []);
+      if (set.has(p)) set.delete(p);
+      else set.add(p);
+      l.lockedPanels = [...set];
     });
   }
 

@@ -153,3 +153,24 @@ describe('rotating a placed picture', () => {
     expect([...r.data]).toEqual([...data]);
   });
 });
+
+import { shadeColor, shadingMap } from '../tools/painter';
+describe('shading any colour', () => {
+  it('darker and lighter by lightness, and the palette first in auto mode', () => {
+    const mid = [120, 160, 90, 255];
+    const d = shadeColor(mid, 1, { mode: 'light', step: 10, hue: 8 });
+    const l = shadeColor(mid, -1, { mode: 'light', step: 10, hue: 8 });
+    const lum = (c: ArrayLike<number>) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    expect(lum(d)).toBeLessThan(lum(mid));
+    expect(lum(l)).toBeGreaterThan(lum(mid));
+    const pal = [[255, 255, 255, 255], [10, 10, 10, 255]] as [number, number, number, number][];
+    const m = shadingMap(pal, 1, { mode: 'auto', step: 10, hue: 0 });
+    const out = [0, 0, 0, 0];
+    expect(m([255, 255, 255, 255], out)).toBe(true);
+    expect(out).toEqual([10, 10, 10, 255]);
+    expect(m([120, 160, 90, 255], out)).toBe(true);
+    expect(lum(out)).toBeLessThan(lum(mid));
+    const only = shadingMap(pal, 1, { mode: 'palette', step: 10, hue: 0 });
+    expect(only([120, 160, 90, 255], out)).toBe(false);
+  });
+});

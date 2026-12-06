@@ -19,6 +19,8 @@
     lassoSession,
     moveSession,
     rotateSession,
+    scaleSession,
+    type Edge,
     panSession,
     PolygonLasso,
     selectSession,
@@ -51,7 +53,7 @@
   let dpr = 1;
   let raf = 0;
   let session: Session | null = null;
-  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | 'grab' | 'textmove' | null>(null);
+  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | 'grab' | 'textmove' | 'scaleX' | 'scaleY' | 'move' | null>(null);
   let antsPhase = 0;
   const poly = new PolygonLasso(ed);
   let nearGuide = $state<string | null>(null);
@@ -354,12 +356,13 @@
       ctx.restore();
       // corner handles for the move tools: drag just outside one to rotate
       const tl = effectiveTool('left');
-      if (sel.bounds && (tl === 'move' || tl === 'pointer')) {
+      if (sel.bounds && (tl === 'move' || tl === 'pointer' || tl === 'select' || tl === 'lasso' || tl === 'wand') && !session) {
         const b = sel.bounds;
         ctx.save();
         ctx.fillStyle = '#fff';
         ctx.strokeStyle = '#000';
-        for (const [hx, hy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+        const mx = b.x + b.w / 2, my = b.y + b.h / 2;
+        for (const [hx, hy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h], [mx, b.y], [mx, b.y + b.h], [b.x, my], [b.x + b.w, my]]) {
           const X = Math.round(ed.docX(hx)), Y = Math.round(ed.docY(hy));
           ctx.fillRect(X - 3, Y - 3, 7, 7);
           ctx.strokeRect(X - 3.5, Y - 3.5, 8, 8);
@@ -688,17 +691,37 @@
   }
 
   /** Just outside a corner of the selection (move tools): dragging there rotates, like Photoshop. */
-  function rotateZone(s: { x: number; y: number }): boolean {
+  /**
+   * Handles of the selection box (like Photoshop): near a corner turns it, on a side stretches that
+   * side. Works with the move tools and the selection tools (selection tools without Shift / Ctrl /
+   * Alt, which add to or take from the selection). The move tools also turn from a bit further out.
+   */
+  function boxZone(s: { x: number; y: number }, mod = false): 'rotate' | Edge | null {
     const b = ed.doc.selection?.bounds;
     const tool = effectiveTool('left');
-    if (!b || (tool !== 'move' && tool !== 'pointer') || spaceDown) return false;
+    const mover = tool === 'move' || tool === 'pointer';
+    const selector = tool === 'select' || tool === 'lasso' || tool === 'wand';
+    if (!b || spaceDown || poly.active || ed.textEdit || (!mover && !(selector && !mod))) return null;
     const x0 = ed.docX(b.x), y0 = ed.docY(b.y), x1 = ed.docX(b.x + b.w), y1 = ed.docY(b.y + b.h);
-    if (s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1) return false;
-    const R = 30;
-    for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) if (Math.hypot(s.x - cx, s.y - cy) <= R) return true;
-    return false;
+    const inside = s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1;
+    const C = 14; // corner handle reach
+    for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+      const d = Math.hypot(s.x - cx, s.y - cy);
+      if (d <= C || (mover && !inside && d <= 30)) return 'rotate';
+    }
+    const E = 6; // side handle reach
+    const alongX = s.x > x0 + C && s.x < x1 - C, alongY = s.y > y0 + C && s.y < y1 - C;
+    if (alongX && Math.abs(s.y - y0) <= E) return 'n';
+    if (alongX && Math.abs(s.y - y1) <= E) return 's';
+    if (alongY && Math.abs(s.x - x0) <= E) return 'w';
+    if (alongY && Math.abs(s.x - x1) <= E) return 'e';
+    return null;
   }
-  let nearRotate = $state(false);
+  let boxSize = $state<{ w: number; h: number; x: number; y: number } | null>(null);
+  /** While moving pixels: where the drag started (document) and how far it has gone. */
+  let moveFrom: { x: number; y: number } | null = null;
+  let moveOff = $state<{ dx: number; dy: number; x: number; y: number } | null>(null);
+  let nearZone = $state<'rotate' | Edge | null>(null);
   let lastScreen = { x: 0, y: 0 };
   let rotAngle = $state<{ deg: number; x: number; y: number } | null>(null);
 
@@ -775,12 +798,21 @@
       return;
     }
 
-    if (e.button === 0 && rotateZone(s)) {
+    const zone = e.button === 0 ? boxZone(s, md.shift || md.ctrl || md.alt) : null;
+    if (zone === 'rotate') {
       const rs = rotateSession(ed, s, (deg) => (rotAngle = deg === null ? null : { deg, x: lastScreen.x, y: lastScreen.y }));
       if (rs) {
         host.setPointerCapture(e.pointerId);
         session = rs;
         sessionKind = 'rotate';
+        return;
+      }
+    } else if (zone) {
+      const ss = scaleSession(ed, zone, (sz) => (boxSize = sz ? { ...sz, x: lastScreen.x, y: lastScreen.y } : null));
+      if (ss) {
+        host.setPointerCapture(e.pointerId);
+        session = ss;
+        sessionKind = zone === 'n' || zone === 's' ? 'scaleY' : 'scaleX';
         return;
       }
     }
@@ -812,6 +844,7 @@
       if (g) {
         session = g;
         sessionKind = 'grab';
+        moveFrom = p;
         return;
       }
     }
@@ -874,6 +907,7 @@
     }
     session = next;
     sessionKind = next ? 'draw' : null;
+    if (next && (tool === 'move' || tool === 'pointer')) moveFrom = p;
   }
 
   function onMove(e: PointerEvent) {
@@ -886,8 +920,8 @@
     if (poly.active) poly.hover({ x: d.x, y: d.y });
     lastScreen = s;
     if (!session) {
-      const nr = rotateZone(s);
-      if (nr !== nearRotate) nearRotate = nr;
+      const nz = boxZone(s, e.shiftKey || e.ctrlKey || e.metaKey || e.altKey);
+      if (nz !== nearZone) nearZone = nz;
       const os = inSelection(d);
       if (os !== overSel) overSel = os;
       const nt = onTextEdge(s) || (!!ed.textEdit && e.ctrlKey);
@@ -905,6 +939,7 @@
       const sc = local(ev);
       const dd = ed.toDoc(sc.x, sc.y);
       session.move({ x: dd.x, y: dd.y }, mods(ev), sc);
+      if (moveFrom) moveOff = { dx: dd.x - moveFrom.x, dy: dd.y - moveFrom.y, x: sc.x, y: sc.y };
     }
   }
 
@@ -915,6 +950,8 @@
     session.up({ x: d.x, y: d.y }, mods(e));
     session = null;
     sessionKind = null;
+    moveFrom = null;
+    moveOff = null;
     ed.overlayRev++;
   }
 
@@ -922,6 +959,8 @@
     session?.cancel();
     session = null;
     sessionKind = null;
+    moveFrom = null;
+    moveOff = null;
   }
 
   function onWheel(e: WheelEvent) {
@@ -1036,7 +1075,9 @@
     }
     if (spaceDown) return 'grab';
     if (sessionKind === 'axis') return 'move';
-    if (sessionKind === 'rotate' || (nearRotate && !session)) return toolCursor('rotate', [], 'alias');
+    if (sessionKind === 'rotate' || (nearZone === 'rotate' && !session)) return toolCursor('rotate', [], 'alias');
+    if (sessionKind === 'scaleY' || (!session && (nearZone === 'n' || nearZone === 's'))) return 'ns-resize';
+    if (sessionKind === 'scaleX' || (!session && (nearZone === 'e' || nearZone === 'w'))) return 'ew-resize';
     if (sessionKind === 'textmove' || (nearText && !session && ed.textEdit)) return 'move';
     const tool = effectiveTool('left');
     const o = ed.opts('left');
@@ -1102,6 +1143,12 @@
     <canvas bind:this={cursorCv} class="overlay" class:invert={settings.v.brushCursorInvert}></canvas>
     {#if rotAngle}
       <div class="rotlabel" style:left="{rotAngle.x + 18}px" style:top="{rotAngle.y + 18}px">{rotAngle.deg}°</div>
+    {/if}
+    {#if boxSize}
+      <div class="rotlabel" style:left="{boxSize.x + 18}px" style:top="{boxSize.y + 18}px">{boxSize.w} × {boxSize.h} px</div>
+    {/if}
+    {#if moveOff}
+      <div class="rotlabel" style:left="{moveOff.x + 18}px" style:top="{moveOff.y + 18}px">X {moveOff.dx > 0 ? '+' : ''}{moveOff.dx}, Y {moveOff.dy > 0 ? '+' : ''}{moveOff.dy} px</div>
     {/if}
     {#if ed.textEdit}
       {@const te = ed.textEdit}

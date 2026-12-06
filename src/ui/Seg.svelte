@@ -39,24 +39,32 @@
     border: 1px solid var(--ui-border);
     border-radius: var(--ui-radius);
     background: var(--ui-input-bg);
-    flex: none;
+    /* shrinks with its panel instead of spilling over its neighbours */
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
   button {
     height: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding: 0 9px;
     border: 0;
     border-radius: 2px;
     background: none;
     color: var(--ui-text-dim);
     cursor: pointer;
-    display: grid;
-    place-items: center;
-    line-height: 1;
+    display: block;
+    line-height: calc(var(--ui-control-h) - 4px);
     white-space: nowrap;
   }
   button.icon {
+    flex: none;
     width: calc(var(--ui-control-h) - 2px);
     padding: 0;
+    display: grid;
+    place-items: center;
   }
   button:hover {
     color: var(--ui-text);

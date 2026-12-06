@@ -33,11 +33,11 @@ export function setDevScreen(fn: () => void): void {
 const SHAPES: ShapeKind[] = ['line', 'rect', 'ellipse', 'polygon', 'star'];
 
 function toolCommands(): Command[] {
-  return TOOLS.filter((x) => x.key).map((x) => ({
+  return TOOLS.map((x) => ({
     id: `tool.${x.id}`,
     label: `tools.${x.id}`,
     group: 'shortcuts.groupTools',
-    keys: [x.key],
+    keys: x.key ? [x.key] : [],
     run: () => ed.setTool(x.id as ToolId, 'left')
   }));
 }
@@ -257,6 +257,66 @@ export function comboOf(e: KeyboardEvent): string | null {
   if (e.altKey) parts.push('Alt');
   parts.push(k);
   return parts.join('+');
+}
+
+/**
+ * Ready-made key sets, given as changes from the defaults. Keys a preset gives to a tool are taken
+ * from any other command that had them, so nothing ends up on two commands.
+ */
+export const KEY_PRESETS: { id: string; label: string; keys: Record<string, string[]> }[] = [
+  { id: 'default', label: 'keymap.p_default', keys: {} },
+  {
+    id: 'photoshop',
+    label: 'keymap.p_photoshop',
+    keys: {
+      'tool.move': ['V'],
+      'tool.pointer': ['A'],
+      'tool.select': ['M'],
+      'tool.lasso': ['L'],
+      'tool.wand': ['W'],
+      'tool.brush': ['B'],
+      'tool.eraser': ['E'],
+      'tool.bucket': ['G'],
+      'tool.gradient': ['Shift+G'],
+      'tool.eyedropper': ['I'],
+      'tool.shading': ['O'],
+      'tool.shape': ['U'],
+      'tool.text': ['T'],
+      'tool.hand': ['H']
+    }
+  },
+  {
+    id: 'aseprite',
+    label: 'keymap.p_aseprite',
+    keys: {
+      'tool.move': ['V'],
+      'tool.pointer': ['Shift+A'],
+      'tool.select': ['M'],
+      'tool.lasso': ['Q'],
+      'tool.wand': ['W'],
+      'tool.brush': ['B'],
+      'tool.eraser': ['E'],
+      'tool.bucket': ['G'],
+      'tool.gradient': ['Shift+G'],
+      'tool.eyedropper': ['I'],
+      'tool.shading': ['Shift+U'],
+      'tool.shape': ['U'],
+      'tool.text': ['T'],
+      'tool.hand': ['H']
+    }
+  }
+];
+
+/** The shortcut overrides that make up a preset (other commands give up keys the preset uses). */
+export function presetOverrides(keys: Record<string, string[]>): Record<string, string[] | null> {
+  const taken = new Set(Object.values(keys).flat());
+  const out: Record<string, string[] | null> = { ...keys };
+  for (const c of COMMANDS) {
+    if (keys[c.id]) continue;
+    const kept = c.keys.filter((k) => !taken.has(k));
+    if (kept.length !== c.keys.length) out[c.id] = kept;
+  }
+  return out;
 }
 
 /** combo -> command ids (more than one = conflict). */

@@ -9,12 +9,23 @@
   import { colorsFromImage, parsePalette, rgbaToU32, serializePalette } from '../../io/paletteFiles';
   import { decodeImage } from '../../io/png';
   import { dirOf, pickFile, pickSavePath, stripExt, writeFile } from '../../lib/ipc';
+  import { ui } from '../ui.svelte';
   import Icon from '../../ui/Icon.svelte';
   import TextField from '../../ui/TextField.svelte';
   import Select from '../../ui/Select.svelte';
 
   let menu = $state(false);
-  let naming = $state<null | 'new' | 'rename'>(null);
+
+  /** Deleting a palette asks first: it cannot be undone. */
+  async function askDelete() {
+    if (!cur) return;
+    const r = await ui.question(t('palette.deleteTitle'), t('palette.deleteAsk', { name: cur.name }), [
+      { id: 'cancel', label: t('common.cancel'), kind: 'plain' },
+      { id: 'delete', label: t('palette.delete'), kind: 'danger' }
+    ]);
+    if (r === 'delete') await palettes.remove();
+  }
+  let naming = $state<null | 'new' | 'rename' | 'saveAs'>(null);
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
 
@@ -118,11 +129,12 @@
       <TextField
         width={0}
         autofocus
-        value={naming === 'rename' ? (cur?.name ?? '') : ''}
+        value={naming === 'rename' ? (cur?.name ?? '') : naming === 'saveAs' ? t('palette.copyName', { name: cur?.name ?? '' }) : ''}
         placeholder={t('palette.namePlaceholder')}
         label={t('palette.name')}
         oncommit={(v) => {
           if (naming === 'new') void palettes.create(v);
+          else if (naming === 'saveAs') void palettes.create(v, [...(cur?.colors ?? [])]);
           else void palettes.rename(v);
           naming = null;
         }}
@@ -135,25 +147,28 @@
         onchange={(v) => palettes.select(v)} />
     {/if}
     <button class="ib" title={t('palette.addTip')} aria-label={t('palette.addTip')} onclick={addCurrent}><Icon id="color-add" size={16} /></button>
+  </div>
+  <div class="acts" role="toolbar" aria-label={t('palette.actions')}>
+    <button class="ib" title={t('palette.new')} aria-label={t('palette.new')} onclick={() => (naming = 'new')}><Icon id="palette-new" size={16} /></button>
+    <button class="ib" title={t('palette.saveAs')} aria-label={t('palette.saveAs')} onclick={() => (naming = 'saveAs')}><Icon id="palette-save" size={16} /></button>
+    <button class="ib" title={t('palette.rename')} aria-label={t('palette.rename')} onclick={() => (naming = 'rename')}><Icon id="palette-rename" size={16} /></button>
+    <button class="ib" class:on={cur?.favorite} title={t(cur?.favorite ? 'palette.unfavorite' : 'palette.favorite')} aria-label={t(cur?.favorite ? 'palette.unfavorite' : 'palette.favorite')} aria-pressed={!!cur?.favorite} onclick={() => palettes.toggleFavorite()}><Icon id={cur?.favorite ? 'star-filled' : 'star'} size={16} /></button>
+    <span class="vsep"></span>
+    <button class="ib" title={t('palette.import')} aria-label={t('palette.import')} onclick={importFile}><Icon id="file-import" size={16} /></button>
     <div class="pmenu-wrap">
-      <button class="ib" title={t('palette.menu')} aria-label={t('palette.menu')} aria-expanded={menu} onclick={() => (menu = !menu)}><Icon id="palette-menu" size={16} /></button>
+      <button class="ib" title={t('palette.exportTip')} aria-label={t('palette.exportTip')} aria-expanded={menu} onclick={() => (menu = !menu)}><Icon id="file-export" size={16} /></button>
       {#if menu}
         <div class="menu" role="menu">
-          <button role="menuitem" onclick={() => ((naming = 'new'), (menu = false))}>{t('palette.new')}</button>
-          <button role="menuitem" onclick={() => ((naming = 'rename'), (menu = false))}>{t('palette.rename')}</button>
-          <button role="menuitem" onclick={() => ((menu = false), palettes.duplicate())}>{t('palette.duplicate')}</button>
-          <button role="menuitem" onclick={() => ((menu = false), palettes.toggleFavorite())}>{t(cur?.favorite ? 'palette.unfavorite' : 'palette.favorite')}</button>
-          <button role="menuitem" onclick={fromImage}>{t('palette.fromImage')}</button>
-          <hr />
-          <button role="menuitem" onclick={importFile}>{t('palette.import')}</button>
           <button role="menuitem" onclick={() => exportFile('gpl')}>{t('palette.exportAs', { ext: 'GPL' })}</button>
           <button role="menuitem" onclick={() => exportFile('pal')}>{t('palette.exportAs', { ext: 'PAL' })}</button>
           <button role="menuitem" onclick={() => exportFile('hex')}>{t('palette.exportAs', { ext: 'HEX' })}</button>
           <hr />
-          <button role="menuitem" class="danger" onclick={() => ((menu = false), palettes.remove())}>{t('palette.delete')}</button>
+          <button role="menuitem" onclick={fromImage}>{t('palette.fromImage')}</button>
         </div>
       {/if}
     </div>
+    <span class="grow"></span>
+    <button class="ib del" title={t('palette.delete')} aria-label={t('palette.delete')} onclick={askDelete}><Icon id="layer-delete" size={16} /></button>
   </div>
   <div class="grid">
     {#each colors as c, i (i + ':' + c.join(','))}
@@ -210,6 +225,28 @@
     color: var(--ui-text);
     background: var(--ui-panel-head);
   }
+  .acts {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    padding: 0 var(--ui-gap) 4px;
+  }
+  .acts .grow {
+    flex: 1;
+  }
+  .acts .vsep {
+    width: 1px;
+    height: 16px;
+    margin: 0 4px;
+    background: var(--ui-border);
+  }
+  .acts .on {
+    color: #f5c542;
+  }
+  .acts .del:hover {
+    color: #fff;
+    background: var(--ui-danger, #c0392b);
+  }
   .pmenu-wrap {
     position: relative;
   }
@@ -239,9 +276,6 @@
   }
   .menu button:hover {
     background: var(--ui-selection);
-  }
-  .menu .danger {
-    color: var(--ui-danger);
   }
   hr {
     border: 0;

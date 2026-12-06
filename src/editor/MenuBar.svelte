@@ -2,7 +2,8 @@
   export type MenuItem =
     | { kind: 'sep' }
     | { kind: 'cmd'; id: string }
-    | { kind: 'item'; label: string; action?: () => void; checked?: boolean; disabled?: boolean; note?: string; shortcut?: string }
+    | { kind: 'item'; label: string; action?: () => void; checked?: boolean; disabled?: boolean; note?: string; shortcut?: string; onDelete?: () => void; deleteLabel?: string }
+    | { kind: 'head'; label: string }
     | { kind: 'sub'; label: string; items: () => MenuItem[]; disabled?: boolean };
   export type Menu = { key: string; items: () => MenuItem[] };
 </script>
@@ -12,6 +13,7 @@
   import { t } from '../i18n';
   import { commandById, shortcutText } from './commands';
   import logo from '../assets/logo.png';
+  import Icon from '../ui/Icon.svelte';
 
   let { menus }: { menus: Menu[] } = $props();
 
@@ -31,12 +33,13 @@
 
   type Resolved =
     | { kind: 'sep' }
-    | { kind: 'item'; label: string; action?: () => void; checked?: boolean; disabled: boolean; note?: string; shortcut?: string; checkable: boolean }
+    | { kind: 'item'; label: string; action?: () => void; checked?: boolean; disabled: boolean; note?: string; shortcut?: string; checkable: boolean; onDelete?: () => void; deleteLabel?: string }
+    | { kind: 'head'; label: string }
     | { kind: 'sub'; label: string; items: () => MenuItem[]; disabled: boolean };
 
   function resolve(items: MenuItem[]): Resolved[] {
     return items.map((it) => {
-      if (it.kind === 'sep') return it;
+      if (it.kind === 'sep' || it.kind === 'head') return it;
       if (it.kind === 'sub') return { ...it, disabled: !!it.disabled };
       if (it.kind === 'cmd') {
         const c = commandById(it.id);
@@ -61,6 +64,26 @@
     action();
   }
 </script>
+
+{#snippet entry(it: Extract<Resolved, { kind: 'item' }>)}
+  <div class="entry">
+    <button
+      role={it.checkable ? 'menuitemcheckbox' : 'menuitem'}
+      aria-checked={it.checkable ? !!it.checked : undefined}
+      class:dis={it.disabled}
+      disabled={it.disabled}
+      onclick={() => run(it.action)}>
+      <span class="ck" class:show={it.checkable} class:y={it.checked}></span>
+      <span class="label">{it.label}</span>
+      {#if it.note}<em>{it.note}</em>{/if}
+      {#if it.shortcut}<kbd>{it.shortcut}</kbd>{/if}
+    </button>
+    {#if it.onDelete}
+      {@const del = it.onDelete}
+      <button class="del" title={it.deleteLabel} aria-label={it.deleteLabel} onclick={(e) => { e.stopPropagation(); del(); }}><Icon id="layer-delete" size={14} /></button>
+    {/if}
+  </div>
+{/snippet}
 
 <svelte:window
   onpointerdown={(e) => {
@@ -107,36 +130,19 @@
                     {#each resolve(item.items()) as s, k (k)}
                       {#if s.kind === 'sep'}
                         <hr />
+                      {:else if s.kind === 'head'}
+                        <div class="head">{s.label}</div>
                       {:else if s.kind === 'item'}
-                        <button
-                          role={s.checkable ? 'menuitemcheckbox' : 'menuitem'}
-                          aria-checked={s.checkable ? !!s.checked : undefined}
-                          class:dis={s.disabled}
-                          disabled={s.disabled}
-                          onclick={() => run(s.action)}>
-                          <span class="ck" class:show={s.checkable} class:y={s.checked}></span>
-                          <span class="label">{s.label}</span>
-                          {#if s.note}<em>{s.note}</em>{/if}
-                          {#if s.shortcut}<kbd>{s.shortcut}</kbd>{/if}
-                        </button>
+                        {@render entry(s)}
                       {/if}
                     {/each}
                   </div>
                 {/if}
               </div>
+            {:else if item.kind === 'head'}
+              <div class="head" role="none" onpointerenter={() => (sub = null)}>{item.label}</div>
             {:else}
-              <button
-                role={item.checkable ? 'menuitemcheckbox' : 'menuitem'}
-                aria-checked={item.checkable ? !!item.checked : undefined}
-                class:dis={item.disabled}
-                disabled={item.disabled}
-                onpointerenter={() => (sub = null)}
-                onclick={() => run(item.action)}>
-                <span class="ck" class:show={item.checkable} class:y={item.checked}></span>
-                <span class="label">{item.label}</span>
-                {#if item.note}<em>{item.note}</em>{/if}
-                {#if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
-              </button>
+              <div class="row" role="none" onpointerenter={() => (sub = null)}>{@render entry(item)}</div>
             {/if}
           {/each}
         </div>
@@ -254,6 +260,31 @@
     font: inherit;
     color: var(--ui-text-dim);
     margin-left: 12px;
+  }
+  .entry {
+    display: flex;
+    align-items: center;
+  }
+  .dd .entry > button:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .dd button.del {
+    flex: none;
+    width: 26px;
+    justify-content: center;
+    padding: 0;
+    color: var(--ui-text-dim);
+  }
+  .dd button.del:hover {
+    color: #fff;
+    background: var(--ui-danger, #c0392b);
+  }
+  .head {
+    padding: 6px 8px 2px;
+    font-size: 11px;
+    color: var(--ui-text-dim);
+    user-select: none;
   }
   hr {
     border: 0;

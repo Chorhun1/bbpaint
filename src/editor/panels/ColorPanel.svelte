@@ -6,7 +6,6 @@
   import { editor as ed } from '../state.svelte';
   import { settings } from '../settings.svelte';
   import { hsvToRgb, rgbToHsv, toHex, parseHex, rgbToOklch, oklchToRgb, oklchToRgbRaw, type RGBA, type LCh } from '../../model/color';
-  import Select from '../../ui/Select.svelte';
   import Check from '../../ui/Check.svelte';
   import TextField from '../../ui/TextField.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -227,12 +226,23 @@
   };
   const hueGrad = 'linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)';
 
+  const SHAPES = ['square', 'wheel', 'vhs', 'okhs', 'okhl', 'okwheel'] as const;
+  let shapeMenu = $state(false);
+
   function pickRecent(e: MouseEvent, h: string, right: boolean) {
     e.preventDefault();
     const c = parseHex(h);
     if (c) ed.setColor(right ? 'right' : 'left', c);
   }
 </script>
+
+<svelte:window
+  onpointerdown={(e) => {
+    if (shapeMenu && !(e.target as HTMLElement).closest('.shapes')) shapeMenu = false;
+  }}
+  onkeydown={(e) => {
+    if (shapeMenu && e.key === 'Escape') shapeMenu = false;
+  }} />
 
 <div class="pb" bind:clientWidth={width}>
   <div class="row">
@@ -249,11 +259,32 @@
     </button>
     <span class="editing">{t(ed.pickerTarget === 'left' ? 'color.editingLeft' : 'color.editingRight')}</span>
     <span class="shapes">
-      <Select
-        label={t('color.shape')}
-        options={(['square', 'wheel', 'vhs', 'okhs', 'okhl', 'okwheel'] as const).map((v) => ({ value: v, label: t(`color.shape_${v}`) }))}
-        value={shape}
-        onchange={(v) => settings.set({ colorPickerShape: v })} />
+      <button
+        class="shapebtn"
+        title={t('color.shapeTip', { name: t(`color.shape_${shape}`) })}
+        aria-label={t('color.shape')}
+        aria-haspopup="menu"
+        aria-expanded={shapeMenu}
+        onclick={() => (shapeMenu = !shapeMenu)}>
+        <i class="sw {shape}"></i>
+        <svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
+      </button>
+      {#if shapeMenu}
+        <div class="shapemenu" role="menu">
+          {#each SHAPES as v (v)}
+            <button
+              role="menuitemradio"
+              aria-checked={shape === v}
+              class:on={shape === v}
+              onclick={() => {
+                settings.set({ colorPickerShape: v });
+                shapeMenu = false;
+              }}>
+              <i class="sw {v}"></i>{t(`color.shape_${v}`)}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </span>
   </div>
 
@@ -412,13 +443,88 @@
   }
   .shapes {
     margin-left: auto;
+    position: relative;
     display: flex;
     flex: none;
-    max-width: 46%;
   }
-  .shapes :global(select) {
+  .shapebtn {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 5px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--ui-input-bg);
+    color: var(--ui-text-dim);
+    cursor: pointer;
+  }
+  .shapebtn:hover,
+  .shapebtn[aria-expanded='true'] {
+    border-color: var(--ui-accent);
+    color: var(--ui-text);
+  }
+  .shapemenu {
+    position: absolute;
+    right: 0;
+    top: 28px;
+    z-index: 30;
+    min-width: 190px;
+    padding: 4px;
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  }
+  .shapemenu button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
     width: 100%;
-    height: 22px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .shapemenu button:hover {
+    background: var(--ui-selection);
+  }
+  .shapemenu button.on {
+    color: var(--ui-accent);
+  }
+  /* small pictures of each picker shape */
+  .sw {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  }
+  .sw.square,
+  .sw.vhs {
+    background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, #f22);
+  }
+  .sw.vhs {
+    box-shadow: inset 0 -4px 0 #888;
+  }
+  .sw.okhs,
+  .sw.okhl {
+    background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #f44, #ec3, #3c6, #39f, #b4f, #f44);
+  }
+  .sw.okhl {
+    background: linear-gradient(to bottom, #fff, transparent 45%, transparent 55%, #000), linear-gradient(to right, #f44, #ec3, #3c6, #39f, #b4f, #f44);
+  }
+  .sw.wheel,
+  .sw.okwheel {
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff 0 22%, transparent 62%), conic-gradient(#f22, #ff2, #2f2, #2ff, #22f, #f2f, #f22);
+  }
+  .sw.okwheel {
+    background: radial-gradient(circle, #888 0 22%, transparent 62%), conic-gradient(#f55, #ec4, #4c7, #4af, #b5f, #f55);
   }
   .shape {
     display: flex;

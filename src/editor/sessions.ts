@@ -2,7 +2,7 @@
 import { Transaction } from '../model/history';
 import { allPixelLayers, celOf, isEffectivelyLocked, type PixelLayer } from '../model/doc';
 import type { RGBA } from '../model/color';
-import { Painter, shadingMap, type Brush } from '../tools/painter';
+import { Painter, shadingMap, type Brush, type ShadeOpts } from '../tools/painter';
 import { palettes } from './palette.svelte';
 import { Stroke } from '../tools/stroke';
 import { anyMirror } from '../tools/mirror';
@@ -65,7 +65,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   const tx = new Transaction(erase ? 'history.eraser' : 'history.brush');
   const ink = erase ? 'simple' : target.mask ? 'copy' : ed.inkFor('brush');
   const pal = ink === 'shading' ? palettes.colors() : [];
-  if (ink === 'shading' && !pal.length) {
+  if (ink === 'shading' && !pal.length && ed.opts(side).shadeMode === 'palette') {
     ed.toast('shading.noPalette');
     return null;
   }
@@ -73,7 +73,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
     const pt = new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
     pt.ink = ink;
     // shading ink: left button steps forward along the palette, right button back
-    if (ink === 'shading') pt.map = shadingMap(pal, side === 'left' ? 1 : -1);
+    if (ink === 'shading') pt.map = shadingMap(pal, side === 'left' ? 1 : -1, shadeOpts(ed, side));
     return pt;
   };
   let painter = newPainter();
@@ -198,11 +198,18 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
   };
 }
 
+/** Shading settings of a side's tool options. */
+function shadeOpts(ed: Editor, side: Side): ShadeOpts {
+  const o = ed.opts(side);
+  return { mode: o.shadeMode ?? 'auto', step: o.shadeStep ?? 8, hue: o.shadeHue ?? 8 };
+}
+
 /** Shading: each pixel the brush passes moves one step along the palette (once per stroke). */
 export function shadingSession(ed: Editor, side: Side, p: Pt, palette: RGBA[]): Session | null {
   const layer = ed.drawableLayer();
   if (!layer) return null;
-  if (!palette.length) {
+  const so = shadeOpts(ed, side);
+  if (!palette.length && so.mode === 'palette') {
     ed.toast('shading.noPalette');
     return null;
   }
@@ -212,18 +219,7 @@ export function shadingSession(ed: Editor, side: Side, p: Pt, palette: RGBA[]): 
   const tx = new Transaction('history.shading');
   const mirror = anyMirror(ed.mirror) ? { ...ed.mirror } : null;
   const painter = new Painter(grid, tx, [0, 0, 0, 0], 'paint', false, mirror, ed.doc.selection, ed.wrapStrokes);
-  const keys = palette.map((c) => c.join(','));
-  painter.map = (o, out) => {
-    if (!o[3]) return false;
-    const i = keys.indexOf(`${o[0]},${o[1]},${o[2]},${o[3]}`);
-    const c = palette[i + dir];
-    if (i < 0 || !c) return false;
-    out[0] = c[0];
-    out[1] = c[1];
-    out[2] = c[2];
-    out[3] = c[3];
-    return true;
-  };
+  painter.map = shadingMap(palette, dir, so);
   const stroke = new Stroke(painter, brush, false);
   const flush = () => {
     const d = painter.takeDirty();
@@ -353,7 +349,7 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
     const b = mask.bounds;
     const pt = new Painter(grid, tx, color, 'paint', ed.alphaLock, null, clip, false);
     pt.ink = ink;
-    if (ink === 'shading') pt.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1);
+    if (ink === 'shading') pt.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1, shadeOpts(ed, side));
     if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (mask.mask[y * mask.width + x]) pt.plot(x, y);
     rect = pt.takeDirty();
   }
@@ -414,7 +410,7 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
     if (mode !== 'outline' && fillFn) {
       const fp = new Painter(grid, tx, fillColor, 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
       fp.ink = shapeInk;
-      if (shapeInk === 'shading') fp.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1);
+      if (shapeInk === 'shading') fp.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1, shadeOpts(ed, side));
       fillFn((x, y) => fp.plot(x, y));
       const d = fp.takeDirty();
       if (d) ed.markDirty(grid, d);
@@ -422,7 +418,7 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
     if (mode !== 'fill') {
       const op = new Painter(grid, tx, strokeColor, 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
       op.ink = shapeInk;
-      if (shapeInk === 'shading') op.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1);
+      if (shapeInk === 'shading') op.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1, shadeOpts(ed, side));
       for (const q of outline) op.dab(q.x, q.y, brush);
       const d = op.takeDirty();
       if (d) ed.markDirty(grid, d);
@@ -742,6 +738,102 @@ export function rotateSession(ed: Editor, screen: { x: number; y: number }, onAn
     },
     cancel() {
       onAngle?.(null);
+      tx.revert(ed.markDirty);
+      doc.selection = sel;
+      ed.overlayRev++;
+    }
+  };
+}
+
+export type Edge = 'n' | 's' | 'e' | 'w';
+
+/**
+ * Stretches the selected pixels (and the selection) by dragging one side of the selection box;
+ * the opposite side stays put. Plain pixel copying keeps pixel art crisp.
+ */
+export function scaleSession(ed: Editor, edge: Edge, onSize?: (s: { w: number; h: number } | null) => void): Session | null {
+  const doc = ed.doc;
+  const sel = doc.selection;
+  if (!sel?.bounds) return null;
+  const layers = ed.editableSelectedLayers();
+  if (!layers.length) {
+    ed.toast('layers.lockedCannotDraw');
+    return null;
+  }
+  const b = { ...sel.bounds };
+  const grids = layers.map((l) => celOf(doc, l).grid);
+  const imgs = grids.map((g) => extract(g, sel));
+  const selImg = { x: b.x, y: b.y, width: b.w, height: b.h, data: new Uint8ClampedArray(b.w * b.h * 4) };
+  for (let y = 0; y < b.h; y++)
+    for (let x = 0; x < b.w; x++) if (sel.mask[(b.y + y) * doc.width + b.x + x]) selImg.data[(y * b.w + x) * 4 + 3] = 255;
+  const tx = new Transaction('history.scale');
+  const full = { x: 0, y: 0, w: doc.width, h: doc.height };
+  let box = { ...b };
+  /** nearest-neighbour stretch of a picture to w x h */
+  const stretch = (img: { width: number; height: number; data: Uint8ClampedArray }, w: number, h: number) => {
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(img.height - 1, Math.floor(((y + 0.5) * img.height) / h));
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(img.width - 1, Math.floor(((x + 0.5) * img.width) / w));
+        const si = (sy * img.width + sx) * 4;
+        out.set(img.data.subarray(si, si + 4), (y * w + x) * 4);
+      }
+    }
+    return { width: w, height: h, data: out };
+  };
+  const apply = () => {
+    tx.revert(ed.markDirty);
+    grids.forEach((g, i) => {
+      const img = imgs[i];
+      if (!img) return;
+      clearArea(g, tx, sel);
+      stamp(g, tx, stretch(img, box.w, box.h), box.x, box.y);
+      ed.markDirty(g, full);
+    });
+    const m = stretch(selImg, box.w, box.h);
+    const ns = new Selection(doc.width, doc.height);
+    for (let y = 0; y < box.h; y++)
+      for (let x = 0; x < box.w; x++) {
+        const X = box.x + x, Y = box.y + y;
+        if (X >= 0 && Y >= 0 && X < doc.width && Y < doc.height && m.data[(y * box.w + x) * 4 + 3]) ns.mask[Y * doc.width + X] = 1;
+      }
+    ns.recomputeBounds();
+    doc.selection = ns.isEmpty() ? sel : ns;
+    ed.overlayRev++;
+  };
+  return {
+    move(q) {
+      const next = { ...b };
+      if (edge === 'e') next.w = Math.max(1, q.x + 1 - b.x);
+      if (edge === 'w') {
+        const x = Math.min(q.x, b.x + b.w - 1);
+        next.x = x;
+        next.w = b.x + b.w - x;
+      }
+      if (edge === 's') next.h = Math.max(1, q.y + 1 - b.y);
+      if (edge === 'n') {
+        const y = Math.min(q.y, b.y + b.h - 1);
+        next.y = y;
+        next.h = b.y + b.h - y;
+      }
+      if (next.x === box.x && next.y === box.y && next.w === box.w && next.h === box.h) return;
+      box = next;
+      onSize?.({ w: box.w, h: box.h });
+      apply();
+    },
+    up() {
+      onSize?.(null);
+      if (box.w === b.w && box.h === b.h && box.x === b.x && box.y === b.y) {
+        tx.revert(ed.markDirty);
+        doc.selection = sel;
+        ed.overlayRev++;
+        return;
+      }
+      ed.commit(tx, { before: sel, after: doc.selection });
+    },
+    cancel() {
+      onSize?.(null);
       tx.revert(ed.markDirty);
       doc.selection = sel;
       ed.overlayRev++;

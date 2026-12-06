@@ -90,6 +90,7 @@
   $effect(() => {
     void ed.active;
     void ed.histRev;
+    void layout.savedRev;
     void refreshLists();
   });
 
@@ -381,25 +382,36 @@
             (['left', 'right', 'top', 'bottom'] as const).map((p) => ({ kind: 'item', label: t(`settings.toolbar_${p}`), checked: layout.l.toolbar === p, action: () => layout.setToolbar(p) }))
         },
         sep,
+        { kind: 'head', label: t('layoutMenu.head') },
+        { kind: 'item', label: t('layoutMenu.default'), checked: !settings.v.activeLayout, action: () => useDefaultLayout() },
+        ...layouts.map((l) => ({
+          kind: 'item' as const,
+          label: l.name,
+          checked: settings.v.activeLayout === l.id,
+          action: () => loadLayout(l),
+          onDelete: () => void deleteLayout(l),
+          deleteLabel: t('layoutMenu.deleteOne', { name: l.name })
+        })),
         { kind: 'item', label: t('layoutMenu.saveCurrent'), action: () => (ed.dialog = 'saveLayout') },
-        {
-          kind: 'sub',
-          label: t('workspace.load'),
-          disabled: !layouts.length,
-          items: () => layouts.map((l) => ({ kind: 'item' as const, label: l.name, action: () => loadLayout(l) }))
-        },
-        cmd('window.resetLayout'),
-        {
-          kind: 'sub',
-          label: t('layoutMenu.delete'),
-          disabled: !layouts.length,
-          items: () => layouts.map((l) => ({ kind: 'item' as const, label: l.name, action: () => void jsonDelete('layouts', l.id).then(refreshLists) }))
-        },
         sep,
+        { kind: 'item', label: t('layoutMenu.dragPreview'), checked: settings.v.panelDragPreview, action: () => settings.set({ panelDragPreview: !settings.v.panelDragPreview }) },
         cmd('window.lock')
       ]
     }
   ];
+
+  function useDefaultLayout() {
+    for (const w of layout.l.windows) void dockPanelWindow(w.panel);
+    layout.reset();
+    ed.toast('layoutMenu.loaded', { name: t('layoutMenu.default') });
+  }
+
+  async function deleteLayout(l: NamedJson) {
+    await jsonDelete('layouts', l.id);
+    if (settings.v.activeLayout === l.id) settings.set({ activeLayout: '' });
+    await refreshLists();
+    ed.toast('layoutMenu.deleted', { name: l.name });
+  }
 
   function loadLayout(l: NamedJson) {
     try {
@@ -408,6 +420,7 @@
       for (const w of layout.l.windows) void dockPanelWindow(w.panel);
       layout.apply(next);
       for (const w of layout.l.windows) void openPanelWindow(w.panel, w);
+      settings.set({ activeLayout: l.id });
       ed.toast('layoutMenu.loaded', { name: l.name });
     } catch {
       ed.toast('layoutMenu.broken');
@@ -492,6 +505,14 @@
 </script>
 
 <svelte:window
+  onpointerdowncapture={(e) => {
+    // pressing anywhere else finishes a field being typed in (no Enter needed): some places
+    // (the canvas, sliders) keep focus from moving, so the field would never notice otherwise
+    const a = document.activeElement as HTMLElement | null;
+    if (!a || a === document.body) return;
+    const typingField = (a.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button'].includes((a as HTMLInputElement).type)) || (a.tagName === 'TEXTAREA' && !a.classList.contains('textin'));
+    if (typingField && !a.contains(e.target as Node)) a.blur();
+  }}
   onkeydown={onKeydown}
   onkeyup={onKeyup}
   onpaste={onPaste}
