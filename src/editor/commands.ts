@@ -161,6 +161,7 @@ export const COMMANDS: Command[] = [
   { id: 'window.resetLayout', label: 'menu.resetLayout', group: 'menu.window', keys: [], run: () => layout.reset() },
   // help
   { id: 'help.shortcuts', label: 'menu.shortcutList', group: 'menu.help', keys: ['F1'], run: () => (ed.dialog = 'shortcuts') },
+  { id: 'help.tour', label: 'tour.menu', group: 'menu.help', keys: [], run: () => ed.startTour() },
   { id: 'help.about', label: 'menu.about', group: 'menu.help', keys: [], run: () => (ed.dialog = 'about') },
   { id: 'help.dev', label: 'menu.devScreen', group: 'menu.help', keys: [], run: () => devScreen() },
   // tools and brush

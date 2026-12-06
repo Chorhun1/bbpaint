@@ -30,6 +30,7 @@
   class:collapsed={stack.collapsed}
   data-drop-stack={stack.id}
   data-drop-slot={slotId}
+  data-panels={stack.tabs.join(' ')}
   data-dock={dock}>
   <header class="head {tone}">
     <div class="tabs" role="tablist">

@@ -65,6 +65,8 @@ export type AppSettings = {
   keyPreset: string;
   keyPresets: { id: string; name: string; shortcuts: Record<string, string[] | null> }[];
   layout: string; // current panel layout (JSON)
+  /** the first-run tutorial has been seen (finished or skipped) */
+  tourDone: boolean;
   /** saved workspace in use ('' = the default) */
   activeLayout: string;
   /** show the panel following the pointer while it is dragged to another place */
@@ -104,7 +106,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   startScreen: 'home',
   wheel: 'zoom',
   zoomStepPct: 0,
-  dynamics: { size: 'none', opacity: 'none', gradient: 'none', minSize: 1, minOpacity: 20, pLow: 5, pHigh: 95, velMax: 60 },
+  dynamics: { size: 'pressure', opacity: 'none', gradient: 'none', minSize: 1, minOpacity: 20, pLow: 5, pHigh: 95, velMax: 60 },
   stabilizer: { mode: 'string', catchUp: true },
   brushSlots: Array(12).fill(null),
   inkShared: false,
@@ -127,6 +129,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   keyPresets: [],
   layout: '',
   activeLayout: '',
+  tourDone: false,
   panelDragPreview: true,
   toolbarPos: 'left',
   lastFolder: '',

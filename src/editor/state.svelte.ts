@@ -666,6 +666,16 @@ export class Editor {
     return n;
   }
 
+  /** The tutorial is showing. */
+  tourOpen = $state(false);
+
+  /** Opens the tutorial (with a small practice picture when nothing is open, so there is a canvas). */
+  startTour(): void {
+    this.dialog = null;
+    if (!this.tabs.length || this.screen === 'home') this.newDocument(64, 64, t('tour.docName'), null, 'image');
+    this.tourOpen = true;
+  }
+
   /** Painting goes to the active layer's mask instead of its pixels. */
   maskEdit = $state(false);
   /** Shows the active layer's mask on the canvas (Alt+click on the mask picture). */

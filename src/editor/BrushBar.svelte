@@ -57,6 +57,35 @@
   }
 
   const sensors: Sensor[] = ['pressure', 'velocity'];
+
+  // pressure test pad: shows what the pen sends (line thickness follows the pressure)
+  let pad: HTMLCanvasElement | undefined = $state();
+  let padLast: { x: number; y: number } | null = null;
+  let padInfo = $state<{ kind: string; p: number }>({ kind: '', p: 0 });
+  function padDown(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const c = pad?.getContext('2d');
+    if (c && pad) c.clearRect(0, 0, pad.width, pad.height);
+    padLast = { x: e.offsetX, y: e.offsetY };
+    padMove(e);
+  }
+  function padMove(e: PointerEvent) {
+    padInfo = { kind: e.pointerType, p: e.pointerType === 'pen' ? e.pressure : 0 };
+    if (!padLast || !pad) return;
+    const c = pad.getContext('2d')!;
+    const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+    for (const ev of evs.length ? evs : [e]) {
+      const pr = ev.pointerType === 'pen' && ev.pressure > 0 ? ev.pressure : 1;
+      c.strokeStyle = '#ff7a45';
+      c.lineCap = 'round';
+      c.lineWidth = 1 + pr * 14;
+      c.beginPath();
+      c.moveTo(padLast.x, padLast.y);
+      c.lineTo(ev.offsetX, ev.offsetY);
+      c.stroke();
+      padLast = { x: ev.offsetX, y: ev.offsetY };
+    }
+  }
   function setSensor(row: 'size' | 'opacity' | 'gradient', s: Sensor) {
     settings.set({ dynamics: { ...dyn, [row]: dyn[row] === s ? 'none' : s } });
   }
@@ -188,12 +217,25 @@
                   <tr>
                     <th>{t(`dyn.${row}`)}</th>
                     {#each sensors as s (s)}
-                      <td><button class="cell" class:on={dyn[row] === s} aria-pressed={dyn[row] === s} aria-label="{t(`dyn.${row}`)} {t(`dyn.${s}`)}" onclick={() => setSensor(row, s)}>{dyn[row] === s ? '✓' : ''}</button></td>
+                      <td><button class="cell" class:on={dyn[row] === s} aria-pressed={dyn[row] === s} aria-label="{t(`dyn.${row}`)} {t(`dyn.${s}`)}" title={t('dyn.pick')} onclick={() => setSensor(row, s)}><span class="box">{dyn[row] === s ? '✓' : ''}</span></button></td>
                     {/each}
                   </tr>
                 {/each}
               </tbody>
             </table>
+            <div class="h">{t('dyn.test')}</div>
+            <canvas
+              class="pad"
+              width="300"
+              height="70"
+              bind:this={pad}
+              onpointerdown={padDown}
+              onpointermove={padMove}
+              onpointerup={() => (padLast = null)}
+              onpointerleave={() => (padLast = null)}></canvas>
+            <p class="testline" class:ok={padInfo.kind === 'pen' && padInfo.p > 0}>
+              {#if padInfo.kind === 'pen'}{padInfo.p > 0 ? t('dyn.testPen', { p: Math.round(padInfo.p * 100) }) : t('dyn.testNoPressure')}{:else if padInfo.kind === 'mouse'}{t('dyn.testMouse')}{:else if padInfo.kind === 'touch'}{t('dyn.testTouch')}{:else}{t('dyn.testHint')}{/if}
+            </p>
             <div class="h">{t('dyn.range')}</div>
             <div class="r"><span class="l">{t('dyn.minSize')}</span><Slider label={t('dyn.minSize')} min={1} max={64} value={dyn.minSize} reset={1} onchange={(v) => setDyn({ minSize: v })} /><NumberField min={1} max={64} width={54} unit={t('units.px')} value={dyn.minSize} onchange={(v) => setDyn({ minSize: v })} /></div>
             <div class="r"><span class="l">{t('dyn.minOpacity')}</span><Slider label={t('dyn.minOpacity')} min={0} max={100} value={dyn.minOpacity} reset={20} onchange={(v) => setDyn({ minOpacity: v })} /><NumberField min={0} max={100} width={54} unit="%" value={dyn.minOpacity} onchange={(v) => setDyn({ minOpacity: v })} /></div>
@@ -470,16 +512,48 @@
   .cell {
     width: 84px;
     height: 26px;
-    border: 1px solid var(--ui-border);
-    border-radius: 4px;
-    background: var(--ui-input-bg);
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: none;
     color: var(--ui-text);
     cursor: pointer;
   }
-  .cell.on {
-    border-color: var(--ui-accent);
-    background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-input-bg));
+  .cell .box {
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid var(--ui-text-dim);
+    border-radius: 4px;
+    font-size: 12px;
     font-weight: 700;
+    line-height: 1;
+  }
+  .cell:hover .box {
+    border-color: var(--ui-text);
+  }
+  .cell.on .box {
+    border-color: var(--ui-accent);
+    background: var(--ui-accent);
+    color: #fff;
+  }
+  .pad {
+    width: 100%;
+    height: 70px;
+    border: 1px dashed var(--ui-border);
+    border-radius: 4px;
+    background: var(--ui-input-bg);
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .testline {
+    margin: 3px 0 6px;
+    font-size: 11.5px;
+    color: var(--ui-text-dim);
+  }
+  .testline.ok {
+    color: #4ade80;
   }
   .note {
     margin: 4px 0 0;

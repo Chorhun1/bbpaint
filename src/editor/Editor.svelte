@@ -6,6 +6,7 @@
   // The editing window: menu, document tabs, shared options bar, tool bar, canvas, docked panels
   // (left / right / bottom), status bar, dialogs. Shows the start home when asked or when nothing is open.
   import { onMount } from 'svelte';
+  import Tour from './Tour.svelte';
   import { t } from '../i18n';
   import { editor as ed, syncStamps } from './state.svelte';
   import { settings } from './settings.svelte';
@@ -57,6 +58,8 @@
   setDevScreen(() => onDevScreen());
 
   onMount(() => {
+    // first run: the tutorial, once the window has settled
+    if (!settings.v.tourDone) setTimeout(() => ed.startTour(), 700);
     void refreshLists();
     (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes }; // handle for automated checks
     if (booted) return;
@@ -358,7 +361,7 @@
     },
     {
       key: 'menu.help',
-      items: () => [cmd('help.shortcuts'), cmd('help.about'), sep, cmd('help.dev')]
+      items: () => [cmd('help.tour'), cmd('help.shortcuts'), cmd('help.about'), sep, cmd('help.dev')]
     }
 ,
     {
@@ -558,6 +561,14 @@
     <div class="drop"><span>{t('files.dropHere')}</span></div>
   {/if}
 </div>
+
+{#if ed.tourOpen}
+  <Tour
+    onclose={() => {
+      ed.tourOpen = false;
+      settings.set({ tourDone: true });
+    }} />
+{/if}
 
 {#if ed.dialog === 'new'}
   <NewDocDialog onclose={closeDialog} preset={newPreset} />

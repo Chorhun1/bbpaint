@@ -25,6 +25,7 @@
     {#if GROUP_BREAK.has(tool.id)}<span class="sep"></span>{/if}
     <button
       class="tb"
+      data-tool={tool.id}
       class:left={ed.leftTool === tool.id}
       class:right={ed.rightTool === tool.id}
       class:off={!tool.ready}
