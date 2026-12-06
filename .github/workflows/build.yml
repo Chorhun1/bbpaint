@@ -24,7 +24,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            installer
 
       - name: Install packages
         run: npm ci
@@ -41,16 +43,76 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build installer
+      - name: Setup program check
+        run: cargo clippy --manifest-path installer/Cargo.toml -- -D warnings
+
+      - name: Build app package
         run: npx tauri build
+
+      # The file people download: the setup window with the NSIS package inside (installer/)
+      - name: Build setup program
+        shell: bash
+        run: |
+          export BB_PAYLOAD="$(cygpath -w "$(ls -d "$PWD"/src-tauri/target/release/bundle/nsis/*.exe | head -1)")"
+          export BB_APP_BYTES=$(stat -c %s src-tauri/target/release/bbpaint.exe)
+          export BB_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "payload $BB_PAYLOAD, app $BB_APP_BYTES bytes, version $BB_VERSION"
+          cargo build --release --manifest-path installer/Cargo.toml
+          mkdir -p out
+          cp installer/target/release/bbpaint-setup.exe "out/bbpaint_${BB_VERSION}_x64-setup.exe"
+          ls -la out
+
+      # Run it on the runner: screenshots of each screen, and a real install into the default folder
+      - name: Try the setup program
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots/$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          $exe = (Get-ChildItem out/*-setup.exe)[0].FullName
+          $ws = New-Object -ComObject WScript.Shell
+          foreach ($lang in 'ko','ja') {
+            $env:BB_SETUP_LANG = $lang
+            $p = Start-Process -FilePath $exe -PassThru
+            Start-Sleep 4; $null = $ws.AppActivate($p.Id); Start-Sleep 1
+            Shot "ready-$lang"
+            [System.Windows.Forms.SendKeys]::SendWait("{TAB}"); Start-Sleep 1; Shot "tab-$lang"
+            [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 2
+            if (!$p.HasExited) { Stop-Process $p -Force }
+          }
+          $env:BB_SETUP_LANG = 'en'
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep 4; $null = $ws.AppActivate($p.Id); Start-Sleep 1
+          Shot "ready-en"
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          Start-Sleep -Milliseconds 700; Shot "installing-en"
+          [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1; Shot "confirm-en"
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 1
+          for ($i = 0; $i -lt 90 -and !(Test-Path "$env:LOCALAPPDATA\bbpaint\uninstall.exe"); $i++) { Start-Sleep 1 }
+          Start-Sleep 5; Shot "done-en"
+          Get-ChildItem "$env:LOCALAPPDATA\bbpaint" | Format-Table Name, Length
+          Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint" | Select-Object DisplayName, DisplayVersion, InstallLocation
+          if (!$p.HasExited) { Stop-Process $p -Force }
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-screens
+          path: shots/*.png
+          if-no-files-found: warn
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: bbpaint-windows
-          path: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/msi/*.msi
+          path: out/*.exe
           if-no-files-found: error
 
       # Also publish the installers as the "latest build" release, so they can be downloaded
@@ -61,11 +123,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p out
-          cp src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi out/
           (cd out && 7z a ../bbpaint-windows.zip ./*)
           gh release delete latest-build --yes --cleanup-tag || true
           gh release create latest-build bbpaint-windows.zip out/* \
             --title "bbpaint 최신 빌드 (${GITHUB_SHA::7})" \
-            --notes "main 브랜치에 올라온 최신 코드로 만든 설치 파일이에요. exe를 실행해서 설치하세요." \
+            --notes "main 브랜치의 최신 코드로 만든 설치 파일입니다. exe를 실행해 설치하십시오." \
             --prerelease --target "$GITHUB_SHA"

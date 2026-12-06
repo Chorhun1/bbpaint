@@ -13,20 +13,31 @@
 
   const v = $derived(settings.v);
   type Key = { k: string; label?: string; w?: number; mod?: 'Ctrl' | 'Shift' | 'Alt'; dead?: boolean };
+  // Every row is 15 units wide and the navigation block 3 units, so keys line up like a real keyboard.
+  // Sizes are fixed (see --u / --g); the whole board is scaled to fit instead of squeezing keys.
   const ROWS: Key[][] = [
-    [{ k: 'Escape', label: 'Esc' }, { k: '', w: 0.6, dead: true }, ...[1, 2, 3, 4].map((n) => ({ k: `F${n}` })), { k: '', w: 0.4, dead: true }, ...[5, 6, 7, 8].map((n) => ({ k: `F${n}` })), { k: '', w: 0.4, dead: true }, ...[9, 10, 11, 12].map((n) => ({ k: `F${n}` }))],
-    [{ k: '`' }, ...'1234567890'.split('').map((k) => ({ k })), { k: '-' }, { k: '=' }, { k: 'Backspace', label: '←', w: 2 }],
+    [{ k: 'Escape', label: 'Esc' }, { k: '', w: 1, dead: true }, ...[1, 2, 3, 4].map((n) => ({ k: `F${n}` })), { k: '', w: 0.5, dead: true }, ...[5, 6, 7, 8].map((n) => ({ k: `F${n}` })), { k: '', w: 0.5, dead: true }, ...[9, 10, 11, 12].map((n) => ({ k: `F${n}` }))],
+    [{ k: '`' }, ...'1234567890'.split('').map((k) => ({ k })), { k: '-' }, { k: '=' }, { k: 'Backspace', label: 'Backspace', w: 2 }],
     [{ k: 'Tab', w: 1.5 }, ...'QWERTYUIOP'.split('').map((k) => ({ k })), { k: '[' }, { k: ']' }, { k: '\\', w: 1.5 }],
     [{ k: '', label: 'Caps', w: 1.75, dead: true }, ...'ASDFGHJKL'.split('').map((k) => ({ k })), { k: ';' }, { k: "'" }, { k: 'Enter', w: 2.25 }],
     [{ k: '', label: 'Shift', w: 2.25, mod: 'Shift' }, ...'ZXCVBNM'.split('').map((k) => ({ k })), { k: ',' }, { k: '.' }, { k: '/' }, { k: '', label: 'Shift', w: 2.75, mod: 'Shift' }],
-    [{ k: '', label: 'Ctrl', w: 1.5, mod: 'Ctrl' }, { k: '', label: 'Win', w: 1.25, dead: true }, { k: '', label: 'Alt', w: 1.25, mod: 'Alt' }, { k: 'Space', label: 'Space', w: 6.25, dead: true }, { k: '', label: 'Alt', w: 1.25, mod: 'Alt' }, { k: '', label: 'Ctrl', w: 1.5, mod: 'Ctrl' }]
+    [{ k: '', label: 'Ctrl', w: 1.5, mod: 'Ctrl' }, { k: '', label: 'Win', w: 1.25, dead: true }, { k: '', label: 'Alt', w: 1.5, mod: 'Alt' }, { k: 'Space', label: 'Space', w: 6.5, dead: true }, { k: '', label: 'Alt', w: 1.5, mod: 'Alt' }, { k: '', label: 'Menu', w: 1.25, dead: true }, { k: '', label: 'Ctrl', w: 1.5, mod: 'Ctrl' }]
   ];
+  const GAP: Key = { k: '', dead: true };
   const NAV: Key[][] = [
+    [GAP, GAP, GAP],
     [{ k: 'Insert', label: 'Ins' }, { k: 'Home' }, { k: 'PageUp', label: 'PgUp' }],
     [{ k: 'Delete', label: 'Del' }, { k: 'End' }, { k: 'PageDown', label: 'PgDn' }],
-    [{ k: '', dead: true, w: 1 }, { k: 'Up', label: '↑' }, { k: '', dead: true, w: 1 }],
+    [GAP, GAP, GAP],
+    [GAP, { k: 'Up', label: '↑' }, GAP],
     [{ k: 'Left', label: '←' }, { k: 'Down', label: '↓' }, { k: 'Right', label: '→' }]
   ];
+  const keyWidth = (w = 1) => `calc(var(--u) * ${w} + var(--g) * ${w - 1})`;
+
+  // the board keeps its own size and is scaled down as a whole when the window is narrow
+  const BOARD_W = 1024;
+  let fitW = $state(BOARD_W);
+  const zoom = $derived(Math.min(1, fitW / BOARD_W));
 
   let mods = $state({ Ctrl: false, Shift: false, Alt: false });
   let held = $state({ Ctrl: false, Shift: false, Alt: false });
@@ -179,13 +190,16 @@
     {/if}
   </div>
 
-  <div class="board">
-    <div class="modcol">
-      <span class="combo">{comboFor('?')}</span>
-      {#each ['Ctrl', 'Shift', 'Alt'] as const as m (m)}
-        <button class="modbtn" class:on={active[m]} aria-pressed={active[m]} onclick={() => (mods[m] = !mods[m])}>{m}</button>
-      {/each}
-    </div>
+  <div class="modbar">
+    <span class="dim">{t('keymap.mods')}</span>
+    {#each ['Ctrl', 'Shift', 'Alt'] as const as m (m)}
+      <button class="modbtn" class:on={active[m]} aria-pressed={active[m]} onclick={() => (mods[m] = !mods[m])}>{m}</button>
+    {/each}
+    <span class="combo">{comboFor(t('keymap.anyKey'))}</span>
+  </div>
+
+  <div class="fit" bind:clientWidth={fitW}>
+  <div class="board" style:width="{BOARD_W}px" style:zoom={zoom}>
     <div class="main">
       {#each ROWS as row, r (r)}
         <div class="krow">
@@ -196,7 +210,7 @@
               class="key {keyClass(key)}"
               class:picked={picked === key.k && !!key.k}
               class:spacer={key.dead && !key.label}
-              style:flex-grow={key.w ?? 1}
+              style:width={keyWidth(key.w)}
               title={ids.length ? ids.map(label).join(', ') : ''}
               ondragover={(e) => e.preventDefault()}
               ondrop={(e) => {
@@ -208,8 +222,8 @@
                 }
               }}
               onclick={() => clickKey(key)}>
+              <span class="ka">{ids.length ? label(ids[0]) : ''}</span>
               <span class="kn">{key.label ?? key.k}</span>
-              {#if ids.length}<span class="ka">{label(ids[0])}</span>{/if}
               {#if n}<span class="cnt">{n}</span>{/if}
             </button>
           {/each}
@@ -218,17 +232,18 @@
     </div>
     <div class="nav">
       {#each NAV as row, r (r)}
-        <div class="krow" class:gap={r === 2}>
+        <div class="krow">
           {#each row as key, i (i)}
             {@const ids = key.k && !key.dead ? (map.get(comboFor(key.k)) ?? []) : []}
-            <button class="key {keyClass(key)}" class:picked={picked === key.k && !!key.k} class:spacer={key.dead} title={ids.map(label).join(', ')} onclick={() => clickKey(key)}>
+            <button class="key {keyClass(key)}" class:picked={picked === key.k && !!key.k} class:spacer={key.dead} style:width={keyWidth(key.w)} title={ids.map(label).join(', ')} onclick={() => clickKey(key)}>
+              <span class="ka">{ids.length ? label(ids[0]) : ''}</span>
               <span class="kn">{key.label ?? key.k}</span>
-              {#if ids.length}<span class="ka">{label(ids[0])}</span>{/if}
             </button>
           {/each}
         </div>
       {/each}
     </div>
+  </div>
   </div>
   <p class="legend">
     <i class="sw used"></i>{t('keymap.lgUsed')}
@@ -349,25 +364,17 @@
   .chip.add {
     border-style: dashed;
   }
-  .board {
+  .modbar {
     display: flex;
-    gap: 12px;
-    padding: 12px;
-    border-radius: 8px;
-    background: var(--km-board);
-    border: 1px solid var(--ui-border);
-  }
-  .modcol {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 8px;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
   }
   .modbtn {
-    width: 62px;
-    height: 34px;
+    width: 64px;
+    height: 28px;
     border: 1px solid var(--km-key-border);
-    border-radius: 17px;
+    border-radius: 14px;
     background: var(--km-key);
     color: var(--ui-text);
     cursor: pointer;
@@ -378,31 +385,50 @@
     background: var(--ui-accent);
     color: #fff;
   }
-  .main {
-    flex: 1;
+  .combo {
+    margin-left: 6px;
+    padding: 3px 10px;
+    border-radius: 4px;
+    background: var(--km-board);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .fit {
+    width: 100%;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    overflow: hidden;
   }
+  /* fixed design size; zoom scales it as a whole so no key ever changes shape */
+  .board {
+    --u: 50px;
+    --g: 4px;
+    box-sizing: border-box;
+    display: flex;
+    justify-content: space-between;
+    padding: 14px;
+    border-radius: 8px;
+    background: var(--km-board);
+    border: 1px solid var(--ui-border);
+  }
+  .main,
   .nav {
-    flex: 0 0 150px;
+    flex: none;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-  }
-  .nav .krow.gap {
-    margin-top: 8px;
+    gap: var(--g);
   }
   .krow {
     display: flex;
-    gap: 4px;
+    gap: var(--g);
+  }
+  .krow:first-child {
+    margin-bottom: 10px;
   }
   .key {
     position: relative;
-    flex: 1 1 0;
-    min-width: 0;
-    height: 54px;
+    flex: none;
+    box-sizing: border-box;
+    height: 58px;
     padding: 4px 5px;
     border: 1px solid var(--km-key-border);
     border-radius: 5px;
@@ -410,11 +436,12 @@
     color: var(--ui-text);
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     justify-content: space-between;
     overflow: hidden;
     cursor: pointer;
     text-align: left;
+    font-family: var(--ui-font);
     box-shadow: 0 2px 0 var(--km-key-shadow);
   }
   .key:hover {
@@ -454,24 +481,33 @@
     outline: 2px solid var(--ui-accent);
     outline-offset: 1px;
   }
-  .kn {
-    font-size: 12px;
-    font-weight: 700;
-  }
+  /* command name on top (three lines at most), key name at the bottom, like Premiere */
   .ka {
-    width: 100%;
-    font-size: 10.5px;
-    line-height: 1.15;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    height: 33px;
+    font-size: 10px;
+    line-height: 11px;
+    overflow: hidden;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    color: inherit;
+  }
+  .kn {
+    height: 15px;
+    font-size: 12px;
+    line-height: 15px;
+    font-weight: 700;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-    color: inherit;
-    opacity: 0.95;
   }
   .cnt {
     position: absolute;
-    right: 4px;
-    top: 3px;
+    right: 5px;
+    bottom: 5px;
     font-size: 9.5px;
     color: inherit;
     opacity: 0.7;
@@ -504,14 +540,6 @@
     background: var(--ui-accent);
     color: #fff;
     text-align: center;
-  }
-  .combo {
-    min-height: 22px;
-    margin-bottom: 4px;
-    font-size: 11px;
-    font-weight: 600;
-    text-align: center;
-    color: var(--ui-text-dim);
   }
   .sw {
     width: 11px;

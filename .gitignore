@@ -7,3 +7,4 @@ src-tauri/gen/
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+installer/target/

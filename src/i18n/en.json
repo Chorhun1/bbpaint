@@ -1502,7 +1502,9 @@
     "unused": "This key is not used by any command",
     "all": "All",
     "resetPreset": "Reset this set",
-    "pickHint": "Press a key on your keyboard or click one above to see what it does here"
+    "pickHint": "Press a key on your keyboard or click one above to see what it does here",
+    "mods": "Modifiers",
+    "anyKey": "key"
   },
   "tour": {
     "title": "bbpaint tour",
