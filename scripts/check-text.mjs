@@ -34,6 +34,20 @@ for (const [key, value] of Object.entries(ko)) {
   if (value.includes(MIDDLE_DOT)) problems.push(`ko.json "${key}": 가운데 점이 있어요 -> ${value}`);
 }
 
+// 4. English and Japanese have exactly the same keys and placeholders as Korean.
+const placeholders = (v) => [...new Set(v.match(/\{\w+\}/g) ?? [])].sort().join(',');
+for (const id of ['en', 'ja']) {
+  const other = flatten(JSON.parse(readFileSync(join(root, `src/i18n/${id}.json`), 'utf8')));
+  for (const key of Object.keys(ko)) {
+    if (!(key in other)) problems.push(`${id}.json: missing key "${key}"`);
+    else if (placeholders(other[key]) !== placeholders(ko[key])) problems.push(`${id}.json "${key}": placeholders differ`);
+  }
+  for (const [key, value] of Object.entries(other)) {
+    if (!(key in ko)) problems.push(`${id}.json: unknown key "${key}"`);
+    if (value.includes(MIDDLE_DOT)) problems.push(`${id}.json "${key}": middle dot`);
+  }
+}
+
 const sourceFiles = walk(join(root, 'src')).filter(
   (p) => /\.(svelte|ts)$/.test(p) && !p.includes(`${sep}i18n${sep}`) && !p.endsWith('.test.ts')
 );

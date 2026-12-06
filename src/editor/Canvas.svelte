@@ -968,11 +968,31 @@
     if (!ed.tabs.length) return;
     if (session?.wheel?.(e.deltaY)) return;
     const s = local(e);
+    // brush size with the chosen key + wheel (tools that have a brush size)
+    const sw = settings.v.sizeWheel;
+    const held = sw === 'ctrl' ? e.ctrlKey || e.metaKey : sw === 'alt' ? e.altKey : sw === 'shift' ? e.shiftKey : false;
+    const tool = ed.toolFor('left');
+    if (held && SIZED_TOOLS.has(tool)) {
+      const cur = ed.brushFor('left').size;
+      const step = Math.max(1, Math.round(cur * 0.1));
+      const next = Math.max(1, Math.min(256, cur + (e.deltaY < 0 ? step : -step)));
+      ed.setBrush('left', { size: next });
+      sizeHud = { size: ed.brushFor('left').size, x: s.x, y: s.y };
+      clearTimeout(sizeHudTimer);
+      sizeHudTimer = window.setTimeout(() => (sizeHud = null), 900);
+      ed.overlayRev++;
+      return;
+    }
     const zoomWheel = settings.v.wheel === 'zoom' ? !e.ctrlKey : e.ctrlKey;
     if (zoomWheel) ed.zoomStep(e.deltaY < 0 ? 1 : -1, s.x, s.y);
     else if (e.shiftKey) ed.pan(-e.deltaY, 0);
     else ed.pan(-e.deltaX, -e.deltaY);
   }
+
+  /** Tools whose brush size the key + wheel changes. */
+  const SIZED_TOOLS = new Set<ToolId>(['brush', 'eraser', 'shading', 'shape']);
+  let sizeHud = $state<{ size: number; x: number; y: number } | null>(null);
+  let sizeHudTimer = 0;
 
   let textArea: HTMLTextAreaElement | undefined = $state();
   /** The text being typed, in document pixels (for dragging it around). */
@@ -1143,6 +1163,9 @@
     <canvas bind:this={cursorCv} class="overlay" class:invert={settings.v.brushCursorInvert}></canvas>
     {#if rotAngle}
       <div class="rotlabel" style:left="{rotAngle.x + 18}px" style:top="{rotAngle.y + 18}px">{rotAngle.deg}°</div>
+    {/if}
+    {#if sizeHud}
+      <div class="rotlabel" style:left="{sizeHud.x + 18}px" style:top="{sizeHud.y + 18}px">{t('brush.sizeHud', { size: sizeHud.size })}</div>
     {/if}
     {#if boxSize}
       <div class="rotlabel" style:left="{boxSize.x + 18}px" style:top="{boxSize.y + 18}px">{boxSize.w} × {boxSize.h} px</div>

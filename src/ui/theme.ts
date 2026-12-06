@@ -80,7 +80,7 @@ export function applyScale(scale: number, font: string, fontSize: number, target
   const s = Math.max(0.75, Math.min(2, scale || 1));
   target.style.setProperty('--ui-scale', String(s));
   target.style.setProperty('--ui-font-size', `${(fontSize || 12.5) * s}px`);
-  if (font.trim()) target.style.setProperty('--ui-font', `'${font.replace(/'/g, '')}', 'Pretendard', 'Malgun Gothic', system-ui, sans-serif`);
+  if (font.trim()) target.style.setProperty('--ui-font', `'${font.replace(/'/g, '')}', 'Pretendard', 'Malgun Gothic', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif`);
   else target.style.removeProperty('--ui-font');
 }
 

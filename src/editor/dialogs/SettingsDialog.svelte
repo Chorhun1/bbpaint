@@ -2,7 +2,7 @@
   // Settings (SPEC 4.14): search box on top, sections on the left. Every change applies at once
   // and is saved.
   import { onMount } from 'svelte';
-  import { t } from '../../i18n';
+  import { t, LANGUAGES, currentLanguage, setLanguage } from '../../i18n';
   import Dialog from '../../ui/Dialog.svelte';
   import NumberField from '../../ui/NumberField.svelte';
   import TextField from '../../ui/TextField.svelte';
@@ -141,7 +141,7 @@
       {#if sectionHas('general', ['settings.language', 'settings.startScreen', 'settings.autosave', 'settings.confirmOnExit', 'settings.backup', 'settings.autosaveToFile'])}
         {#if q}<h3>{t('settings.general')}</h3>{/if}
         {#if show('settings.language', 'general')}
-          <div class="row"><span class="lbl">{t('settings.language')}</span><Select label={t('settings.language')} options={[{ value: 'ko', label: t('settings.languageKo') }]} value="ko" onchange={() => {}} /></div>
+          <div class="row"><span class="lbl">{t('settings.language')}</span><Select label={t('settings.language')} options={LANGUAGES.map((l) => ({ value: l.id, label: l.name }))} value={currentLanguage()} onchange={(x) => (setLanguage(x), set({ language: x }))} /></div>
         {/if}
         {#if show('settings.startScreen', 'general')}
           <div class="row">
@@ -295,6 +295,19 @@
           <div class="row">
             <span class="lbl">{t('settings.wheel')}</span>
             <Seg label={t('settings.wheel')} options={[{ value: 'zoom', label: t('settings.wheelZoom') }, { value: 'scroll', label: t('settings.wheelScroll') }]} value={v.wheel} onchange={(x) => set({ wheel: x })} />
+          </div>
+          <div class="row">
+            <span class="lbl">{t('settings.sizeWheel')}</span>
+            <Seg
+              label={t('settings.sizeWheel')}
+              options={[
+                { value: 'ctrl', label: t('settings.sizeWheelCtrl') },
+                { value: 'alt', label: t('settings.sizeWheelAlt') },
+                { value: 'shift', label: t('settings.sizeWheelShift') },
+                { value: 'off', label: t('settings.sizeWheelOff') }
+              ]}
+              value={v.sizeWheel}
+              onchange={(x) => set({ sizeWheel: x as 'ctrl' | 'alt' | 'shift' | 'off' })} />
           </div>
           <div class="row">
             <span class="lbl">{t('settings.zoomStep')}</span>

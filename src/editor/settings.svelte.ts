@@ -65,6 +65,8 @@ export type AppSettings = {
   keyPreset: string;
   keyPresets: { id: string; name: string; shortcuts: Record<string, string[] | null> }[];
   layout: string; // current panel layout (JSON)
+  /** key held with the wheel to change the brush size over the canvas ('off' = none) */
+  sizeWheel: 'ctrl' | 'alt' | 'shift' | 'off';
   /** the first-run tutorial has been seen (finished or skipped) */
   tourDone: boolean;
   /** saved workspace in use ('' = the default) */
@@ -130,6 +132,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   layout: '',
   activeLayout: '',
   tourDone: false,
+  sizeWheel: 'ctrl',
   panelDragPreview: true,
   toolbarPos: 'left',
   lastFolder: '',

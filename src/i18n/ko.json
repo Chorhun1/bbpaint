@@ -116,7 +116,8 @@
     "leftBigger": "왼쪽 브러시 크게",
     "rightSmaller": "오른쪽 브러시 작게",
     "rightBigger": "오른쪽 브러시 크게",
-    "shape": "모양"
+    "shape": "모양",
+    "sizeHud": "크기 {size}px"
   },
   "bucket": {
     "tolerance": "허용 오차",
@@ -941,7 +942,12 @@
     "backupKeep": "보관 개수",
     "backupNote": "덮어쓰기 전 파일을 데이터 폴더의 backups에 보관합니다. 파일 > 백업에서 열기로 예전 버전을 새 탭에 열 수 있습니다.",
     "zoomStep": "확대 축소 단계",
-    "zoomStepList": "단계별"
+    "zoomStepList": "단계별",
+    "sizeWheel": "브러시 크기",
+    "sizeWheelCtrl": "Ctrl+휠",
+    "sizeWheelAlt": "Alt+휠",
+    "sizeWheelShift": "Shift+휠",
+    "sizeWheelOff": "쓰지 않음"
   },
   "shortcuts": {
     "title": "단축키 목록",

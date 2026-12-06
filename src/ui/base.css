@@ -26,6 +26,10 @@
   color-scheme: dark;
 }
 
+:root:lang(ja) {
+  --ui-font: 'Yu Gothic UI', 'Meiryo UI', 'Meiryo', 'Pretendard', system-ui, sans-serif;
+}
+
 *,
 *::before,
 *::after {
