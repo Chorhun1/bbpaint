@@ -5,7 +5,7 @@ import type { RGBA } from '../model/color';
 import { Painter, shadingMap, type Brush, type ShadeOpts } from '../tools/painter';
 import { palettes } from './palette.svelte';
 import { Stroke } from '../tools/stroke';
-import { anyMirror } from '../tools/mirror';
+import { anyMirror, mirrorPointsIn } from '../tools/mirror';
 import { floodFill, replaceColor } from '../tools/fill';
 import { pickComposite, pickLayer } from '../tools/pick';
 import {
@@ -24,7 +24,7 @@ import {
 import { ellipseShape, polygonShape, rectShape, wandShape, Selection, type SelMode } from '../model/selection';
 import { rotateImageAt, rotationCentre, rotspriteSource } from '../model/effects';
 import { clearArea, extract, stamp } from '../model/pixels';
-import type { Rect } from '../model/tiles';
+import { unionRect, type Rect } from '../model/tiles';
 import type { Editor, Side } from './state.svelte';
 import { gradColor, type GradientSpec } from '../tools/gradient';
 import { settings } from './settings.svelte';
@@ -342,10 +342,26 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
   let rect: Rect | null;
   const ink = target.mask ? 'copy' : ed.inkFor('bucket');
   if (target.mask) color = ed.maskColor(color);
-  if (ink === 'simple' && o.fillContiguous) rect = floodFill(grid, tx, p.x, p.y, color, o.fillTolerance, clip);
-  else {
+  // with the mirror following the bucket, every mirror point of the click is filled too
+  const pts = ed.mirrorFillSelect ? mirrorPointsIn(ed.mirror, p.x, p.y, ed.doc.width, ed.doc.height) : [[p.x, p.y] as [number, number]];
+  if (ink === 'simple' && o.fillContiguous) {
+    rect = null;
+    const before = pts.map(([x, y]) => grid.read(x, y, [0, 0, 0, 0]) as RGBA);
+    pts.forEach(([x, y], i) => {
+      // a mirror point already reached by an earlier fill is left alone (tolerance would grow the area)
+      const now = grid.read(x, y, [0, 0, 0, 0]);
+      if (i > 0 && now.some((v, k) => v !== before[i][k])) return;
+      const r = floodFill(grid, tx, x, y, color, o.fillTolerance, clip);
+      if (r) rect = unionRect(rect, r);
+    });
+  } else {
     // the area to fill, then each pixel goes through the ink
     const mask = wandShape(grid, p.x, p.y, o.fillTolerance, o.fillContiguous);
+    for (const [x, y] of pts.slice(1)) {
+      const s = wandShape(grid, x, y, o.fillTolerance, o.fillContiguous);
+      for (let i = 0; i < s.mask.length; i++) if (s.mask[i]) mask.mask[i] = 1;
+    }
+    if (pts.length > 1) mask.recomputeBounds();
     const b = mask.bounds;
     const pt = new Painter(grid, tx, color, 'paint', ed.alphaLock, null, clip, false);
     pt.ink = ink;

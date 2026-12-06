@@ -34,7 +34,7 @@ const tileRectOf = (key: string): Rect => {
 };
 import { makeSnapper, toHex, type RGBA } from '../model/color';
 import { INKS, stamps, type Brush, type Ink } from '../tools/painter';
-import { mirrorDefaults, type MirrorState } from '../tools/mirror';
+import { anyMirror, mirrorDefaults, mirrorMask, mirrorPointsIn, type MirrorState } from '../tools/mirror';
 import type { Background } from '../render/renderer';
 import { Selection, combine, selectAll as selAllShape, wandShape, type SelMode } from '../model/selection';
 import { compositeAt, flatten, flattenNodes, bufferToGrid, type Blend } from '../model/blend';
@@ -414,7 +414,7 @@ export class Editor {
     this.resetHook?.();
     const d = this.doc;
     this.selectedLayers = new Set([d.activeLayerId]);
-    this.mirror = { ...mirrorDefaults(d.width, d.height), vertical: this.mirror.vertical, horizontal: this.mirror.horizontal, diagDown: this.mirror.diagDown, diagUp: this.mirror.diagUp, showAxes: this.mirror.showAxes };
+    this.mirror = { ...mirrorDefaults(d.width, d.height), vertical: this.mirror.vertical, horizontal: this.mirror.horizontal, diagDown: this.mirror.diagDown, diagUp: this.mirror.diagUp, showAxes: this.mirror.showAxes, fillSelect: this.mirror.fillSelect };
     if (this.tabs.length) this.screen = 'editor';
     if (fresh) this.fit();
     else {
@@ -1324,7 +1324,14 @@ export class Editor {
     this.overlayRev++;
   }
 
-  combineSelection(shape: Selection, mode: SelMode): void {
+  /** True when the mirror buttons also apply to the paint bucket and the selection tools. */
+  get mirrorFillSelect(): boolean {
+    return this.mirror.fillSelect && anyMirror(this.mirror);
+  }
+
+  /** Selection tools end here. With the mirror following selections, the shape gets its mirror images. */
+  combineSelection(shape: Selection, mode: SelMode, mirrored = true): void {
+    if (mirrored && this.mirrorFillSelect) shape = new Selection(shape.width, shape.height, mirrorMask(this.mirror, shape.mask, shape.width, shape.height)).recomputeBounds();
     this.setSelection(combine(this.doc.selection, shape, mode));
   }
 
@@ -1432,7 +1439,15 @@ export class Editor {
       if (n?.kind !== 'pixel') return;
       grid = celOf(this.doc, n).grid;
     }
-    this.combineSelection(wandShape(grid, x, y, o.wandTolerance, o.wandContiguous), mode);
+    // with the mirror on, the wand also picks at each mirror point (same colour rule there)
+    const pts = this.mirrorFillSelect ? mirrorPointsIn(this.mirror, x, y, this.doc.width, this.doc.height) : [[x, y] as [number, number]];
+    let shape = wandShape(grid, x, y, o.wandTolerance, o.wandContiguous);
+    for (const [px, py] of pts.slice(1)) {
+      const s = wandShape(grid, px, py, o.wandTolerance, o.wandContiguous);
+      for (let i = 0; i < s.mask.length; i++) if (s.mask[i]) shape.mask[i] = 1;
+    }
+    if (pts.length > 1) shape = shape.recomputeBounds();
+    this.combineSelection(shape, mode, false);
   }
 
   // ---------- pixel edits on the selection ----------

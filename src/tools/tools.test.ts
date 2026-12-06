@@ -5,7 +5,7 @@ import { createDoc, celOf, findNode, newPixelLayer, type PixelLayer } from '../m
 import type { RGBA } from '../model/color';
 import { Painter, footprint } from './painter';
 import { Stroke } from './stroke';
-import { mirrorDefaults, mirrorPixels } from './mirror';
+import { mirrorDefaults, mirrorPixels, mirrorMask, mirrorPointsIn } from './mirror';
 import { dragBox, ellipseOutline, polygonFill, shapeVertices } from './raster';
 import { floodFill, replaceExact } from './fill';
 import { pickComposite } from './pick';
@@ -191,5 +191,19 @@ describe('eyedropper', () => {
     expect(c[3]).toBe(255);
     expect(c[0]).toBe(128);
     expect(c[2]).toBe(128);
+  });
+});
+
+describe('mirror for bucket and selections', () => {
+  it('mirrors a mask and drops points off the canvas', () => {
+    const m = { ...mirrorDefaults(8, 4), vertical: true };
+    const mask = new Uint8Array(32);
+    mask[1 * 8 + 1] = 1;
+    const out = mirrorMask(m, mask, 8, 4);
+    expect(out[1 * 8 + 1]).toBe(1);
+    expect(out[1 * 8 + 6]).toBe(1);
+    expect(out.reduce((a, b) => a + b, 0)).toBe(2);
+    const off = { ...m, ax2: 2 }; // axis at x = 1: the image of x = 1 is x = 0
+    expect(mirrorPointsIn(off, 3, 0, 8, 4)).toEqual([[3, 0]]);
   });
 });

@@ -70,8 +70,13 @@
   <span class="spacer"></span>
 
   <div class="shared" role="group" aria-label={t('shared.label')}>
-    <Toggle icon="mirror-vertical" label={t('shared.mirrorVertical')} on={ed.mirror.vertical} onclick={() => toggleMirror('vertical')} />
-    <Toggle icon="mirror-horizontal" label={t('shared.mirrorHorizontal')} on={ed.mirror.horizontal} onclick={() => toggleMirror('horizontal')} />
+    <Toggle
+      icon="mirror-fill-select"
+      label={t(anyMirror(ed.mirror) ? 'shared.mirrorFillSelect' : 'shared.mirrorFillSelectOff')}
+      on={ed.mirror.fillSelect}
+      onclick={() => (ed.mirror = { ...ed.mirror, fillSelect: !ed.mirror.fillSelect })} />
+    <Toggle icon="mirror-horizontal" label={t('shared.mirrorVertical')} on={ed.mirror.vertical} onclick={() => toggleMirror('vertical')} />
+    <Toggle icon="mirror-vertical" label={t('shared.mirrorHorizontal')} on={ed.mirror.horizontal} onclick={() => toggleMirror('horizontal')} />
     <Toggle icon="mirror-diagonal-down" label={t('shared.mirrorDiagDown')} on={ed.mirror.diagDown} onclick={() => toggleMirror('diagDown')} />
     <Toggle icon="mirror-diagonal-up" label={t('shared.mirrorDiagUp')} on={ed.mirror.diagUp} onclick={() => toggleMirror('diagUp')} />
     <div class="mirror-menu-wrap">

@@ -442,6 +442,8 @@
   },
   "shared": {
     "label": "공통 그리기 옵션",
+    "mirrorFillSelect": "미러를 페인트통과 선택 도구에도 적용",
+    "mirrorFillSelectOff": "미러를 페인트통과 선택 도구에도 적용 (미러 버튼을 하나 이상 켜야 동작합니다)",
     "mirrorVertical": "미러: 세로축 (좌우 대칭)",
     "mirrorHorizontal": "미러: 가로축 (상하 대칭)",
     "mirrorDiagDown": "미러: 왼대각",

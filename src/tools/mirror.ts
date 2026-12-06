@@ -8,6 +8,7 @@ export type MirrorState = {
   ax2: number;
   ay2: number;
   showAxes: boolean;
+  fillSelect: boolean; // the paint bucket and the selection tools follow the mirror too
 };
 
 export const mirrorDefaults = (width: number, height: number): MirrorState => ({
@@ -17,7 +18,8 @@ export const mirrorDefaults = (width: number, height: number): MirrorState => ({
   diagUp: false,
   ax2: width,
   ay2: height,
-  showAxes: true
+  showAxes: true,
+  fillSelect: false
 });
 
 export const anyMirror = (m: MirrorState): boolean => m.vertical || m.horizontal || m.diagDown || m.diagUp;
@@ -53,6 +55,22 @@ export function mirrorPixels(m: MirrorState, x: number, y: number): [number, num
       }
     }
   }
+  return out;
+}
+
+/** Mirror points of (x, y) that are on a canvas of the given size, the point itself first. */
+export function mirrorPointsIn(m: MirrorState, x: number, y: number, width: number, height: number): [number, number][] {
+  return mirrorPixels(m, x, y).filter(([px, py]) => px >= 0 && py >= 0 && px < width && py < height);
+}
+
+/** A 0/1 mask together with all its mirror images (pixels landing off the canvas are dropped). */
+export function mirrorMask(m: MirrorState, mask: Uint8Array, width: number, height: number): Uint8Array {
+  const out = mask.slice();
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (!mask[y * width + x]) continue;
+      for (const [px, py] of mirrorPixels(m, x, y)) if (px >= 0 && py >= 0 && px < width && py < height) out[py * width + px] = 1;
+    }
   return out;
 }
 

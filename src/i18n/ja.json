@@ -442,6 +442,8 @@
   },
   "shared": {
     "label": "共通の描画オプション",
+    "mirrorFillSelect": "ミラーを塗りつぶしと選択ツールにも適用",
+    "mirrorFillSelectOff": "ミラーを塗りつぶしと選択ツールにも適用（ミラーボタンを一つ以上オンにすると動作します）",
     "mirrorVertical": "ミラー: 縦軸（左右対称）",
     "mirrorHorizontal": "ミラー: 横軸（上下対称）",
     "mirrorDiagDown": "ミラー: 左斜め",

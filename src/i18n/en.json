@@ -442,6 +442,8 @@
   },
   "shared": {
     "label": "Common drawing options",
+    "mirrorFillSelect": "Mirror also the paint bucket and selections",
+    "mirrorFillSelectOff": "Mirror also the paint bucket and selections (turn on a mirror button for it to work)",
     "mirrorVertical": "Mirror: vertical axis (left-right)",
     "mirrorHorizontal": "Mirror: horizontal axis (top-bottom)",
     "mirrorDiagDown": "Mirror: diagonal \\",
