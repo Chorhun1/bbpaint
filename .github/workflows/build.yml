@@ -155,7 +155,7 @@ jobs:
           gh release delete latest-build --yes --cleanup-tag || true
           VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
           # this version's patch notes (Korean) as the release text
-          node -e "const n=require('./src/i18n/ko.json').notes;const k='v'+process.argv[1].replace(/\./g,'_');console.log((n[k]||'').split('\n').filter(Boolean).map(l=>'- '+l).join('\n'))" "$VER" > notes.md
+          node -e "const n=require('./src/i18n/ko.json').notes;const k='v'+process.argv[1].replace(/\./g,'_');console.log((n[k]||'').split(/\n\s*\n/).map(b=>{const [h,...r]=b.split('\n');return '### '+h+'\n'+r.join('\n')}).join('\n\n---\n\n'))" "$VER" > notes.md
           gh release delete "v$VER" --yes --cleanup-tag || true
           gh release create "v$VER" bbpaint-windows.zip out/* --title "bbpaint $VER" --notes-file notes.md --target "$GITHUB_SHA"
           gh release create latest-build bbpaint-windows.zip out/* \

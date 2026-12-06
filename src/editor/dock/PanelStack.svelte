@@ -3,38 +3,26 @@
   // collapse and close buttons. The left/right tool option panels get blue/orange headers.
   import { t } from '../../i18n';
   import Icon from '../../ui/Icon.svelte';
-  import { horizontalDock, layout, type DockId, type PanelId, type Stack } from '../layout.svelte';
+  import { layout, type PanelId, type Stack } from '../layout.svelte';
   import { pressTab } from './dockDrag';
   import { openPanelWindow } from '../remote';
   import PanelBody from './PanelBody.svelte';
 
-  let { stack, dock, slotId }: { stack: Stack; dock: DockId; slotId: string } = $props();
+  let { stack, vertical = true }: { stack: Stack; vertical?: boolean } = $props();
 
-  const activeId = $derived<PanelId>(stack.tabs[Math.min(stack.active, stack.tabs.length - 1)]);
+  // the canvas never shows up here (it has a stack of its own), so the tabs are panels
+  const tabs = $derived(stack.tabs as PanelId[]);
+  const activeId = $derived<PanelId>(tabs[Math.min(stack.active, tabs.length - 1)]);
   const tone = '';
   const locked = $derived(layout.l.locked);
   /** the panel shown in this stack is locked on its own */
   const panelLocked = $derived(!!layout.l.lockedPanels?.includes(activeId));
-  const ht = $derived(layout.hoverTarget);
-  const zone = $derived.by(() => {
-    if (!ht) return '';
-    if (ht.kind === 'tab' && ht.stackId === stack.id) return 'center';
-    if (ht.kind === 'beside' && ht.stackId === stack.id) return ht.after ? 'across-after' : 'across-before';
-    if (ht.kind === 'slot' && ht.slotId === slotId) return ht.after ? 'along-after' : 'along-before';
-    return '';
-  });
 </script>
 
-<section
-  class="stack {horizontalDock(dock) ? 'h' : 'v'}"
-  class:collapsed={stack.collapsed}
-  data-drop-stack={stack.id}
-  data-drop-slot={slotId}
-  data-panels={stack.tabs.join(' ')}
-  data-dock={dock}>
+<section class="stack {vertical ? 'v' : 'h'}" class:collapsed={stack.collapsed} data-drop-stack={stack.id} data-panels={tabs.join(' ')}>
   <header class="head {tone}">
     <div class="tabs" role="tablist">
-      {#each stack.tabs as p, i (p)}
+      {#each tabs as p, i (p)}
         <button
           role="tab"
           class="tab"
@@ -78,10 +66,9 @@
   </header>
   {#if !stack.collapsed}
     <div class="body">
-      {#key activeId}<PanelBody id={activeId} {dock} />{/key}
+      {#key activeId}<PanelBody id={activeId} />{/key}
     </div>
   {/if}
-  {#if zone}<div class="zone {zone}"></div>{/if}
 </section>
 
 <style>
@@ -178,43 +165,5 @@
     overflow: auto;
     display: flex;
     flex-direction: column;
-  }
-  .zone {
-    position: absolute;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--ui-accent) 28%, transparent);
-    border: 2px solid var(--ui-accent);
-    z-index: 10;
-  }
-  .zone.center {
-    inset: 0;
-  }
-  .v .zone.across-before,
-  .h .zone.along-before {
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 40%;
-  }
-  .v .zone.across-after,
-  .h .zone.along-after {
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: 40%;
-  }
-  .v .zone.along-before,
-  .h .zone.across-before {
-    left: 0;
-    right: 0;
-    top: 0;
-    height: 35%;
-  }
-  .v .zone.along-after,
-  .h .zone.across-after {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 35%;
   }
 </style>

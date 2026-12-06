@@ -1,10 +1,10 @@
-// Patch notes: what changed in each version. The text lives in i18n under notes.v<version with _>
-// (one item per line). After an update the notes of every version newer than the last one seen
+// Patch notes: what changed in each version. The text lives in i18n under notes.v<version with _>:
+// sections separated by an empty line, each a title line followed by its text. After an update the notes of every version newer than the last one seen
 // are shown once on the start screen, before the tutorial.
 export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 
 /** Versions with notes, newest first. Add the new version here (and its text) with every release. */
-export const NOTE_VERSIONS = ['0.1.1'];
+export const NOTE_VERSIONS = ['0.1.1', '0.1.0'];
 
 export const noteKey = (v: string): string => `notes.v${v.replace(/\./g, '_')}`;
 

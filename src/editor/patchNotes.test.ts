@@ -11,6 +11,7 @@ describe('patch notes', () => {
   it('shows the versions after the last one seen', () => {
     expect(unseenNotes('', '0.1.1')).toEqual(['0.1.1']);
     expect(unseenNotes('0.1.0', '0.1.1')).toEqual(['0.1.1']);
+    expect(unseenNotes('0.0.9', '0.1.1')).toEqual(['0.1.1', '0.1.0']);
     expect(unseenNotes('0.1.1', '0.1.1')).toEqual([]);
   });
   it('every listed version has text', () => {

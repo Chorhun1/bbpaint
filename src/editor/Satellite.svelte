@@ -34,7 +34,7 @@
   </header>
   <div class="body">
     {#if ready && ed.tabs.length}
-      <PanelBody id={panel} dock={panel === 'layers' ? 'bottom' : 'right'} />
+      <PanelBody id={panel} />
     {:else if ready}
       <p class="empty">{t('workspace.noProject')}</p>
     {/if}

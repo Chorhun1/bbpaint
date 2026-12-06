@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { DockId, PanelId } from '../layout.svelte';
+  // One panel's content. It measures its own box, so panels that lay out differently when wide
+  // (the layers panel with its timeline) follow wherever they are put.
+  import type { PanelId } from '../layout.svelte';
   import ToolsPanel from '../panels/ToolsPanel.svelte';
   import ColorPanel from '../panels/ColorPanel.svelte';
   import PalettePanel from '../panels/PalettePanel.svelte';
@@ -8,8 +10,12 @@
   import HistoryPanel from '../panels/HistoryPanel.svelte';
   import BrushesPanel from '../panels/BrushesPanel.svelte';
 
-  let { id, dock = 'right' }: { id: PanelId; dock?: DockId } = $props();
+  let { id }: { id: PanelId } = $props();
+  let w = $state(300), h = $state(400);
+  const wide = $derived(w > h * 1.3);
 </script>
+
+<div class="pb" bind:clientWidth={w} bind:clientHeight={h}>
 
 {#if id === 'tools'}
   <ToolsPanel />
@@ -18,7 +24,7 @@
 {:else if id === 'palette'}
   <PalettePanel />
 {:else if id === 'layers'}
-  <LayerPanel {dock} />
+  <LayerPanel {wide} />
 {:else if id === 'navigator'}
   <NavigatorPanel />
 {:else if id === 'brushes'}
@@ -26,3 +32,14 @@
 {:else if id === 'history'}
   <HistoryPanel />
 {/if}
+</div>
+
+<style>
+  .pb {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+</style>

@@ -3,34 +3,73 @@
 </script>
 
 <script lang="ts">
-  let mainEl: HTMLDivElement | undefined = $state();
-  // a maximized panel (` key) covers exactly the work area
+  let rootEl: HTMLDivElement | undefined = $state();
+  /** Where the canvas goes: over its slot in the panel tree (the canvas itself is never rebuilt). */
+  let canvasBox = $state({ x: 0, y: 0, w: 0, h: 0 });
+  /** Highlight of where a dragged panel would land. */
+  let dropBox = $state<{ x: number; y: number; w: number; h: number } | null>(null);
+  function placeCanvas() {
+    const root = rootEl;
+    if (!root) return;
+    const rr = root.getBoundingClientRect();
+    // ` key: a maximized panel or canvas covers exactly the work area
+    const st = document.documentElement.style;
+    st.setProperty('--max-l', `${rr.left}px`);
+    st.setProperty('--max-t', `${rr.top}px`);
+    st.setProperty('--max-w', `${rr.width}px`);
+    st.setProperty('--max-h', `${rr.height}px`);
+    if (layout.maximized === 'canvas') {
+      canvasBox = { x: 0, y: 0, w: rr.width, h: rr.height };
+      return;
+    }
+    const slot = root.querySelector<HTMLElement>('[data-canvas-slot]');
+    if (!slot) return;
+    const r = slot.getBoundingClientRect();
+    const next = { x: r.left - rr.left, y: r.top - rr.top, w: r.width, h: r.height };
+    if (next.x !== canvasBox.x || next.y !== canvasBox.y || next.w !== canvasBox.w || next.h !== canvasBox.h) canvasBox = next;
+  }
   $effect(() => {
-    const el = mainEl;
-    if (!el || !layout.maximized || layout.maximized === 'canvas') return;
-    const put = () => {
-      const r = el.getBoundingClientRect();
-      const st = document.documentElement.style;
-      st.setProperty('--max-l', `${r.left}px`);
-      st.setProperty('--max-t', `${r.top}px`);
-      st.setProperty('--max-w', `${r.width}px`);
-      st.setProperty('--max-h', `${r.height}px`);
-    };
-    put();
-    const ro = new ResizeObserver(put);
-    ro.observe(el);
+    // again whenever the tree, its sizes or the maximized panel change
+    void JSON.stringify(layout.l.root);
+    void layout.maximized;
+    const root = rootEl;
+    if (!root) return;
+    requestAnimationFrame(placeCanvas);
+    const ro = new ResizeObserver(() => placeCanvas());
+    ro.observe(root);
+    const slot = root.querySelector('[data-canvas-slot]');
+    if (slot) ro.observe(slot);
     return () => ro.disconnect();
+  });
+  $effect(() => {
+    const tg = layout.hoverTarget;
+    const root = rootEl;
+    if (!tg || !root) return void (dropBox = null);
+    const rr = root.getBoundingClientRect();
+    const id = tg.kind === 'tab' ? tg.stackId : tg.nodeId;
+    const el = id === layout.l.root.id ? root : root.querySelector<HTMLElement>(`[data-node="${id}"]`);
+    if (!el) return void (dropBox = null);
+    const r = el.getBoundingClientRect();
+    let b = { x: r.left - rr.left, y: r.top - rr.top, w: r.width, h: r.height };
+    if (tg.kind === 'side') {
+      const k = id === layout.l.root.id ? 0.2 : 0.4;
+      if (tg.side === 'left') b = { ...b, w: b.w * k };
+      if (tg.side === 'right') b = { ...b, x: b.x + b.w * (1 - k), w: b.w * k };
+      if (tg.side === 'top') b = { ...b, h: b.h * k };
+      if (tg.side === 'bottom') b = { ...b, y: b.y + b.h * (1 - k), h: b.h * k };
+    }
+    dropBox = b;
   });
   import PatchNotes from './dialogs/PatchNotes.svelte';
   import { APP_VERSION, unseenNotes } from './patchNotes';
-  // The editing window: menu, document tabs, shared options bar, tool bar, canvas, docked panels
-  // (left / right / bottom), status bar, dialogs. Shows the start home when asked or when nothing is open.
+  // The editing window: menu, document tabs, shared options bar, tool bar, the panel tree with the
+  // canvas in it (layout.svelte.ts), status bar, dialogs. Shows the start home when asked or when nothing is open.
   import { onMount } from 'svelte';
   import Tour from './Tour.svelte';
   import { t } from '../i18n';
   import { editor as ed, syncStamps } from './state.svelte';
   import { settings } from './settings.svelte';
-  import { layout, PANEL_IDS } from './layout.svelte';
+  import { layout, PANEL_IDS, stacks } from './layout.svelte';
   import { palettes } from './palette.svelte';
   import { ui } from './ui.svelte';
   import { COMMANDS, comboOf, dispatchKey, setDevScreen, shortcutText } from './commands';
@@ -44,7 +83,7 @@
   import Canvas from './Canvas.svelte';
   import StatusBar from './StatusBar.svelte';
   import StartHome from './StartHome.svelte';
-  import DockArea from './dock/DockArea.svelte';
+  import DockNode from './dock/DockNode.svelte';
   import NewDocDialog from './dialogs/NewDocDialog.svelte';
   import CanvasSizeDialog from './dialogs/CanvasSizeDialog.svelte';
   import ImageSizeDialog from './dialogs/ImageSizeDialog.svelte';
@@ -141,9 +180,13 @@
   $effect(() => {
     void ed.rev;
     if (grewForAnim || !ed.tabs.length || ed.doc.mode !== 'animation') return;
-    const b = layout.l.docks.bottom;
-    if (b.slots.some((sl) => sl.stacks.some((st) => st.tabs.includes('layers'))) && b.size < 250) layout.setDockSize('bottom', 250);
     grewForAnim = true;
+    // the layers panel, when short and wide, grows to about 250 px tall
+    const st = [...stacks(layout.l.root)].find((x) => x.tabs.includes('layers'));
+    const el = st && document.querySelector<HTMLElement>(`[data-node="${st.id}"]`);
+    if (!st || !el || el.offsetWidth < el.offsetHeight || el.offsetHeight >= 250 || el.offsetHeight < 20) return;
+    layout.setNodeSize(st.id, (st.size * 250) / el.offsetHeight);
+    layout.save();
   });
 
   // window title and the dirty marker
@@ -556,32 +599,25 @@
   {:else}
     <TabBar />
     <OptionsBar />
-    <div class="main" class:maxcanvas={layout.maximized === 'canvas'} bind:this={mainEl}>
-      <DockArea dock="leftOuter" />
-      <DockArea dock="left" />
-      {#if tb === 'left'}<div class="tools v l"><ToolBar {iconVersion} /></div>{/if}
-      <div class="center">
-        {#if tb === 'top'}<div class="tools h t"><ToolBar {iconVersion} horizontal /></div>{/if}
-        <DockArea dock="top" />
-        <div class="canvas">
+    <div class="main {tb}">
+      {#if tb === 'left' || tb === 'top'}<div class="tools {tb === 'top' ? 'h t' : 'v l'}"><ToolBar {iconVersion} horizontal={tb === 'top'} /></div>{/if}
+      <div class="dockroot" class:maxcanvas={layout.maximized === 'canvas'} bind:this={rootEl} data-node={layout.l.root.id}>
+        <div class="tree"><DockNode node={layout.l.root} /></div>
+        <div
+          class="canvashost"
+          data-drop-stack={layout.canvasStack.id}
+          data-canvas="1"
+          style:left="{canvasBox.x}px"
+          style:top="{canvasBox.y}px"
+          style:width="{canvasBox.w}px"
+          style:height="{canvasBox.h}px">
           <Canvas {spaceDown} {altDown} {shiftDown} {ctrlDown} />
-          {#if layout.drag}
-            <!-- dragging a panel: drop it on an edge of the canvas to dock it on that side -->
-            <div class="edgedrop" aria-hidden="true">
-              {#each [['left', 'l'], ['right', 'r'], ['top', 't'], ['bottom', 'b']] as [d, c] (d)}
-                <div class="ez {c}" class:on={layout.hoverTarget?.kind === 'dock' && layout.hoverTarget.dock === d} data-drop-dock={d} data-after={d === 'left' || d === 'top' ? '1' : '0'}>
-                  <span>{t(`panels.dock_${d}`)}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
         </div>
-        {#if tb === 'bottom'}<div class="tools h b"><ToolBar {iconVersion} horizontal /></div>{/if}
-        <DockArea dock="bottom" />
+        {#if layout.drag && dropBox}
+          <div class="dropbox" style:left="{dropBox.x}px" style:top="{dropBox.y}px" style:width="{dropBox.w}px" style:height="{dropBox.h}px"></div>
+        {/if}
       </div>
-      {#if tb === 'right'}<div class="tools v r"><ToolBar {iconVersion} /></div>{/if}
-      <DockArea dock="right" />
-      <DockArea dock="rightOuter" />
+      {#if tb === 'right' || tb === 'bottom'}<div class="tools {tb === 'bottom' ? 'h b' : 'v r'}"><ToolBar {iconVersion} horizontal={tb === 'bottom'} /></div>{/if}
     </div>
     <StatusBar />
   {/if}
@@ -662,73 +698,43 @@
     min-height: 0;
     display: flex;
   }
-  .center {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
+  .main.top,
+  .main.bottom {
     flex-direction: column;
   }
-  .canvas {
+  .dockroot {
     position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;
+    display: flex;
   }
-  /* ` on the canvas: every dock steps aside (kept alive, just not shown) */
-  .main.maxcanvas :global(.dock) {
-    display: none;
+  .tree {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
   }
-  .edgedrop {
+  .canvashost {
     position: absolute;
-    inset: 0;
-    z-index: 30;
+    z-index: 2;
+  }
+  /* ` on the canvas: the panels step aside (kept alive, just not shown) */
+  .dockroot.maxcanvas .tree {
+    visibility: hidden;
+  }
+  .dropbox {
+    position: absolute;
+    z-index: 80;
     pointer-events: none;
-  }
-  .ez {
-    position: absolute;
-    display: grid;
-    place-items: center;
-    pointer-events: auto;
-    border: 2px dashed color-mix(in srgb, var(--ui-accent) 55%, transparent);
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
-    color: var(--ui-text);
-    font-weight: 600;
-    transition: background 0.1s;
-  }
-  .ez span {
-    padding: 4px 10px;
+    border: 2px solid var(--ui-accent);
     border-radius: 4px;
-    background: color-mix(in srgb, var(--ui-panel) 85%, transparent);
-  }
-  .ez.on {
-    background: color-mix(in srgb, var(--ui-accent) 38%, transparent);
-    border-color: var(--ui-accent);
-  }
-  .ez.l {
-    left: 8px;
-    top: 22%;
-    bottom: 22%;
-    width: 18%;
-  }
-  .ez.r {
-    right: 8px;
-    top: 22%;
-    bottom: 22%;
-    width: 18%;
-  }
-  .ez.t {
-    top: 8px;
-    left: 22%;
-    right: 22%;
-    height: 18%;
-  }
-  .ez.b {
-    bottom: 8px;
-    left: 22%;
-    right: 22%;
-    height: 18%;
+    background: color-mix(in srgb, var(--ui-accent) 26%, transparent);
+    transition:
+      left 0.08s,
+      top 0.08s,
+      width 0.08s,
+      height 0.08s;
   }
   .tools {
     flex: none;

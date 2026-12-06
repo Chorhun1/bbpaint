@@ -1,28 +1,33 @@
-// Dragging a panel tab to another place (SPEC 4.11). Drop zones are found from the element under
-// the pointer: stacks carry data-drop-stack / data-drop-slot / data-drop-dock attributes.
-import { horizontalDock, layout, type DockId, type DropTarget, type PanelId } from '../layout.svelte';
+// Dragging a panel tab to another place (SPEC 4.11). Drop places are found from the element under
+// the pointer: panel stacks and the canvas carry data-drop-stack, the work area .dockroot.
+import { layout, type DropTarget, type PanelId, type Side } from '../layout.svelte';
 import { settings } from '../settings.svelte';
 
+/**
+ * Where a dragged panel would go (After Effects style): near an edge of the whole work area, a new
+ * row or column along that edge; on a panel (or the canvas), the side the pointer is nearest to
+ * splits it there; the middle of a panel adds a tab. The canvas only splits.
+ */
 function targetAt(x: number, y: number): DropTarget | null {
+  const root = document.querySelector<HTMLElement>('.dockroot');
+  if (!root) return null;
+  const rr = root.getBoundingClientRect();
+  if (x < rr.left || y < rr.top || x > rr.right || y > rr.bottom) return null;
+  const EDGE = 16;
+  const rootId = root.dataset.node!;
+  if (x - rr.left < EDGE) return { kind: 'side', nodeId: rootId, side: 'left' };
+  if (rr.right - x < EDGE) return { kind: 'side', nodeId: rootId, side: 'right' };
+  if (y - rr.top < EDGE) return { kind: 'side', nodeId: rootId, side: 'top' };
+  if (rr.bottom - y < EDGE) return { kind: 'side', nodeId: rootId, side: 'bottom' };
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
-  if (!el) return null;
-  const dockEnd = el.closest<HTMLElement>('[data-drop-dock]');
-  if (dockEnd) return { kind: 'dock', dock: dockEnd.dataset.dropDock as DockId, after: dockEnd.dataset.after === '1' };
-  const st = el.closest<HTMLElement>('[data-drop-stack]');
+  const st = el?.closest<HTMLElement>('[data-drop-stack]');
   if (!st) return null;
   const r = st.getBoundingClientRect();
   const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
-  const dock = st.dataset.dock as DockId;
-  const vertical = !horizontalDock(dock); // slots run top to bottom in side docks
-  const along = vertical ? fy : fx; // position along the dock
-  const across = vertical ? fx : fy; // position across the dock
-  const slotId = st.dataset.dropSlot!;
-  const stackId = st.dataset.dropStack!;
-  if (along < 0.22) return { kind: 'slot', slotId, after: false };
-  if (along > 0.78) return { kind: 'slot', slotId, after: true };
-  if (across < 0.25) return { kind: 'beside', stackId, after: false };
-  if (across > 0.75) return { kind: 'beside', stackId, after: true };
-  return { kind: 'tab', stackId };
+  const near = ([['left', fx], ['right', 1 - fx], ['top', fy], ['bottom', 1 - fy]] as [Side, number][]).sort((a, b) => a[1] - b[1])[0];
+  const id = st.dataset.dropStack!;
+  if (near[1] < 0.3 || st.dataset.canvas === '1') return { kind: 'side', nodeId: id, side: near[0] };
+  return { kind: 'tab', stackId: id };
 }
 
 /** Starts listening after a tab press; becomes a drag once the pointer has moved a few pixels. */
