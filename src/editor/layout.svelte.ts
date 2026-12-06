@@ -13,7 +13,8 @@ export type SlotId = PanelId | 'canvas';
 export type ToolbarPos = 'left' | 'right' | 'top' | 'bottom';
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 
-export type Stack = { kind: 'stack'; id: string; tabs: SlotId[]; active: number; collapsed: boolean; size: number };
+/** `sized`: the user gave it a height, so tool options no longer just fit their content. */
+export type Stack = { kind: 'stack'; id: string; tabs: SlotId[]; active: number; collapsed: boolean; size: number; sized?: boolean };
 export type Split = { kind: 'split'; id: string; dir: 'row' | 'col'; children: LNode[]; size: number };
 export type LNode = Stack | Split;
 /** A panel moved out into its own window (can sit on another monitor). Logical pixels. */
@@ -329,6 +330,21 @@ class LayoutStore {
     const f = findWithParent(this.l.root, splitId);
     if (f?.node.kind !== 'split') return;
     f.node.children.forEach((c, i) => (c.size = Math.max(0.0001, sizes[i] ?? c.size)));
+  }
+
+  /**
+   * Before a splitter moves: every child's share becomes its current size in pixels, and panels
+   * that fitted their content get a real share. Otherwise dragging next to such a panel would move
+   * a different line than the one dragged.
+   */
+  freezeSizes(splitId: string, px: number[]): void {
+    const f = findWithParent(this.l.root, splitId);
+    if (f?.node.kind !== 'split') return;
+    f.node.children.forEach((c, i) => {
+      if (c.kind === 'stack' && c.collapsed) return;
+      c.size = Math.max(1, px[i] ?? c.size);
+      if (c.kind === 'stack') c.sized = true;
+    });
   }
 
   /** Sets a node's share directly (e.g. to give a panel more room). */

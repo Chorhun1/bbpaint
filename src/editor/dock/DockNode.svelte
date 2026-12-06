@@ -15,7 +15,7 @@
 
   /** Collapsed panels (and the tool options) in a column take just the height they need. */
   function flexOf(c: LNode, dir: 'row' | 'col'): string {
-    if (dir === 'col' && c.kind === 'stack' && (c.collapsed || c.tabs[c.active] === 'tools')) return '0 0 auto';
+    if (dir === 'col' && c.kind === 'stack' && (c.collapsed || (c.tabs[c.active] === 'tools' && !c.sized))) return '0 0 auto';
     return `${c.size} 1 0`;
   }
 
@@ -24,8 +24,15 @@
     const n = node;
     const a = els[i], b = els[i + 1];
     if (!a || !b) return;
+    const ca = n.children[i], cb = n.children[i + 1];
+    // a folded panel has no height to give or take
+    if ((ca.kind === 'stack' && ca.collapsed) || (cb.kind === 'stack' && cb.collapsed)) return;
     const row = n.dir === 'row';
-    const pa = row ? a.offsetWidth : a.offsetHeight, pb = row ? b.offsetWidth : b.offsetHeight;
+    const along = (el: HTMLElement) => (row ? el.offsetWidth : el.offsetHeight);
+    // shares in pixels first (a panel that fitted its content gets a real share), so the line
+    // that moves is the one being dragged
+    layout.freezeSizes(n.id, els.slice(0, n.children.length).map((el) => (el ? along(el) : 1)));
+    const pa = along(a), pb = along(b);
     const sa = n.children[i].size, sb = n.children[i + 1].size;
     const min = row ? 120 : 48;
     splitterDrag(
