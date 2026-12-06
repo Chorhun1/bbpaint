@@ -29,6 +29,8 @@ export type AppSettings = {
   uiScale: number; // 0.75..2
   uiFont: string;
   uiFontSize: number; // px at scale 1
+  /** Left and right brush sizes change together. */
+  linkBrushSize: boolean;
   autosaveMinutes: number; // 0 = off
   autosaveToFile: boolean; // also save projects that have a file to that file
   backupOnSave: boolean;
@@ -102,6 +104,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiScale: 1,
   uiFont: '',
   uiFontSize: 12.5,
+  linkBrushSize: true,
   autosaveMinutes: 3,
   autosaveToFile: false,
   backupOnSave: true,

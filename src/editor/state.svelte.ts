@@ -707,6 +707,14 @@ export class Editor {
     b.hardness = Math.max(0, Math.min(1, b.hardness));
     if (side === 'left') this.leftBrush = b;
     else this.rightBrush = b;
+    // linked sizes: the other button's brush (eraser by default) follows
+    if (patch.size !== undefined && settings.v.linkBrushSize) {
+      const o = side === 'left' ? 'right' : 'left';
+      if (this.brushFor(o).size !== b.size) {
+        if (o === 'left') this.leftBrush = { ...this.leftBrush, size: b.size };
+        else this.rightBrush = { ...this.rightBrush, size: b.size };
+      }
+    }
     this.overlayRev++;
   }
 

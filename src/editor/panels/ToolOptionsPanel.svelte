@@ -116,7 +116,20 @@
       </div>
       {#if tool === 'brush'}<div class="row"><span class="lbl" style:width="{LW}px"></span><Check label={t('brushes.keepColors')} checked={!!brush.keepColors} onchange={(v) => ed.setBrush(side, { keepColors: v })} /></div>{/if}
     {/if}
-    <div class="row"><NumberField label={t('brush.size')} labelWidth={LW} unit={t('units.px')} min={1} max={64} width={0} value={brush.size} onchange={(v) => ed.setBrush(side, { size: v })} /></div>
+    <div class="row">
+      <NumberField label={t('brush.size')} labelWidth={LW} unit={t('units.px')} min={1} max={64} width={0} value={brush.size} onchange={(v) => ed.setBrush(side, { size: v })} />
+      <button
+        class="link"
+        class:on={settings.v.linkBrushSize}
+        aria-pressed={settings.v.linkBrushSize}
+        title={t(settings.v.linkBrushSize ? 'brush.linkOn' : 'brush.linkOff')}
+        aria-label={t('brush.link')}
+        onclick={() => {
+          const on = !settings.v.linkBrushSize;
+          settings.set({ linkBrushSize: on });
+          if (on) ed.setBrush(side, { size: brush.size });
+        }}><Icon id={settings.v.linkBrushSize ? 'link-ratio' : 'link-ratio-off'} size={16} /></button>
+    </div>
     <div class="row"><NumberField label={t('brush.hardness')} labelWidth={LW} unit={t('units.percent')} min={0} max={100} width={0} value={Math.round(brush.hardness * 100)} onchange={(v) => ed.setBrush(side, { hardness: v / 100 })} /></div>
   {:else if tool === 'bucket'}
     <div class="row"><NumberField label={t('bucket.tolerance')} labelWidth={LW} min={0} max={255} width={0} value={o.fillTolerance} onchange={(v) => set({ fillTolerance: v })} /></div>
@@ -246,6 +259,26 @@
     flex-direction: column;
     gap: 5px;
     padding: 6px var(--ui-gap) var(--ui-gap);
+  }
+  .link {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--ui-control-h);
+    height: var(--ui-control-h);
+    padding: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--ui-input-bg);
+    color: var(--ui-text-dim);
+    cursor: pointer;
+  }
+  .link:hover {
+    border-color: var(--ui-text-dim);
+  }
+  .link.on {
+    border-color: var(--ui-accent);
+    color: var(--ui-accent);
   }
   .row {
     display: flex;
