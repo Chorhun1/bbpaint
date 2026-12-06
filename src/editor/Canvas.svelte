@@ -6,6 +6,8 @@
   import { settings } from './settings.svelte';
   import { Renderer } from '../render/renderer';
   import { footprint } from '../tools/painter';
+  import { line } from '../tools/raster';
+  import { cssVar } from '../ui/theme';
   import { anyMirror, mirrorPixels } from '../tools/mirror';
   import { cssColor } from '../model/color';
   import type { Selection } from '../model/selection';
@@ -29,7 +31,8 @@
     shapeSession,
     wandClick,
     type Mods,
-    type Session
+    type Session,
+    strokeAnchor
   } from './sessions';
   import { toolCursor } from './cursors';
   import { palettes } from './palette.svelte';
@@ -185,6 +188,7 @@
     void ed.maskEdit;
     void ed.flipView;
     void ed.brushAdjust;
+    void shiftDown;
     void sizeHud;
     void ed.leftBrush;
     void ed.rightBrush;
@@ -446,6 +450,48 @@
       ctx.fillStyle = tool === 'eraser' ? 'rgba(255,255,255,0.35)' : cssColor([ed.leftColor[0], ed.leftColor[1], ed.leftColor[2], Math.min(200, ed.leftColor[3])]);
       for (const [cx, cy] of centres) for (const p of fp) ctx.fillRect(...rectOf(cx + p.dx, cy + p.dy, 1, 1));
       ctx.restore();
+      // Shift held (Pixelorama): the straight line a click would draw from the last stroke end
+      const anchor = shiftDown && !session && tool !== 'shape' && ed.paintTarget() ? strokeAnchor(ed.paintTarget()!.id) : null;
+      if (anchor) {
+        const cells = new Set<string>();
+        const list: [number, number][] = [];
+        const add = (x: number, y: number) => {
+          const k = `${x},${y}`;
+          if (!cells.has(k)) (cells.add(k), list.push([x, y]));
+        };
+        line(anchor.x, anchor.y, hv.x, hv.y, (x, y) => {
+          for (const q of fp) {
+            if (anyMirror(m)) for (const [mx, my] of mirrorPixels(m, x + q.dx, y + q.dy)) add(mx, my);
+            else add(x + q.dx, y + q.dy);
+          }
+        });
+        if (list.length <= 200000) {
+          const has = (x: number, y: number) => cells.has(`${x},${y}`);
+          const blue = getComputedStyle(document.documentElement).getPropertyValue(cssVar('toolLeft')).trim() || '#2f9bff';
+          ctx.save();
+          ctx.globalAlpha = 0.45;
+          ctx.fillStyle = tool === 'eraser' ? 'rgba(255,255,255,0.5)' : cssColor([ed.leftColor[0], ed.leftColor[1], ed.leftColor[2], 255]);
+          for (const [x, y] of list) ctx.fillRect(...rectOf(x, y, 1, 1));
+          ctx.globalAlpha = 1;
+          const leftDx = ed.flipView ? 1 : -1;
+          for (const [lw, col] of [[3, 'rgba(0,0,0,0.55)'], [1.5, blue]] as const) {
+            ctx.lineWidth = lw;
+            ctx.strokeStyle = col;
+            ctx.beginPath();
+            for (const [x, y] of list) {
+              const x0 = Math.round(ed.docX(x)), x1 = Math.round(ed.docX(x + 1));
+              const y0 = Math.round(ed.docY(y)), y1 = Math.round(ed.docY(y + 1));
+              const [l, r] = x0 < x1 ? [x0, x1] : [x1, x0];
+              if (!has(x, y - 1)) (ctx.moveTo(l, y0), ctx.lineTo(r, y0));
+              if (!has(x, y + 1)) (ctx.moveTo(l, y1), ctx.lineTo(r, y1));
+              if (!has(x + leftDx, y)) (ctx.moveTo(l, y0), ctx.lineTo(l, y1));
+              if (!has(x - leftDx, y)) (ctx.moveTo(r, y0), ctx.lineTo(r, y1));
+            }
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
       const off = Math.floor((brush.size - 1) / 2);
       const gd = session?.guide?.();
       // with the stabiliser the brush square sits where the brush is, not under the pointer

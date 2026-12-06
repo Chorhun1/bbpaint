@@ -49,6 +49,8 @@ export const selPreview = (): SelPreview => preview;
 
 /** Last point drawn by brush/eraser, for Shift+click straight lines. */
 let lastStrokeEnd: { layerId: string; p: Pt } | null = null;
+/** Where a Shift+click line would start on this layer (null when nothing was drawn there yet). */
+export const strokeAnchor = (layerId: string): Pt | null => (lastStrokeEnd?.layerId === layerId ? lastStrokeEnd.p : null);
 
 const other = (side: Side): Side => (side === 'left' ? 'right' : 'left');
 
