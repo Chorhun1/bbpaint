@@ -492,14 +492,28 @@
           ctx.restore();
         }
       }
-      const off = Math.floor((brush.size - 1) / 2);
       const gd = session?.guide?.();
       // with the stabiliser the brush square sits where the brush is, not under the pointer
       const at = gd ? { x: Math.floor(gd.bx), y: Math.floor(gd.by) } : hv;
-      const [bx, by, bw, bh] = rectOf(at.x - off, at.y - off, brush.size, brush.size);
+      // outline of the pixels the brush actually covers (a round brush shows its round shape)
+      const fcells = new Set(fp.map((q) => `${q.dx},${q.dy}`));
+      const fhas = (dx: number, dy: number) => fcells.has(`${dx},${dy}`);
+      const fleft = ed.flipView ? 1 : -1;
       cctx.lineWidth = 2;
       cctx.strokeStyle = cursorColor;
-      cctx.strokeRect(Math.round(bx), Math.round(by), Math.round(bw), Math.round(bh));
+      cctx.lineCap = 'square';
+      cctx.beginPath();
+      for (const q of fp) {
+        const x0 = Math.round(ed.docX(at.x + q.dx)), x1 = Math.round(ed.docX(at.x + q.dx + 1));
+        const y0 = Math.round(ed.docY(at.y + q.dy)), y1 = Math.round(ed.docY(at.y + q.dy + 1));
+        const [l, r] = x0 < x1 ? [x0, x1] : [x1, x0];
+        if (!fhas(q.dx, q.dy - 1)) (cctx.moveTo(l, y0), cctx.lineTo(r, y0));
+        if (!fhas(q.dx, q.dy + 1)) (cctx.moveTo(l, y1), cctx.lineTo(r, y1));
+        if (!fhas(q.dx + fleft, q.dy)) (cctx.moveTo(l, y0), cctx.lineTo(l, y1));
+        if (!fhas(q.dx - fleft, q.dy)) (cctx.moveTo(r, y0), cctx.lineTo(r, y1));
+      }
+      cctx.stroke();
+      cctx.lineCap = 'butt';
       if (gd) {
         const sx = ed.docX(gd.px), sy = ed.docY(gd.py), qx = ed.docX(gd.bx), qy = ed.docY(gd.by);
         cctx.save();
