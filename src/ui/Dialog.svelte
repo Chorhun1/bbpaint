@@ -7,6 +7,7 @@
   let {
     title,
     width = 440,
+    height,
     onclose,
     onapply,
     applyLabel,
@@ -17,6 +18,8 @@
   }: {
     title: string;
     width?: number;
+    /** fixed height (the body scrolls); content changes then never resize the window */
+    height?: number;
     onclose: () => void;
     onapply?: () => void;
     applyLabel?: string;
@@ -48,7 +51,7 @@
   }} />
 
 <div class="ov" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="dlg" bind:this={box} role="dialog" aria-modal="true" aria-label={title} style:width="{width}px">
+  <div class="dlg" bind:this={box} role="dialog" aria-modal="true" aria-label={title} style:width="{width}px" style:height={height ? `${height}px` : undefined}>
     <h2>{title}</h2>
     <div class="body">{@render children()}</div>
     <footer>
@@ -92,6 +95,7 @@
     flex: none;
   }
   .body {
+    flex: 1;
     padding: 14px;
     overflow: auto;
     min-height: 0;

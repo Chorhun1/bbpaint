@@ -127,7 +127,7 @@
 </script>
 
 
-<Dialog title={t('settings.title')} {onclose} width={section === 'input' ? 1060 : 760}>
+<Dialog title={t('settings.title')} {onclose} width={1140} height={820}>
   <div class="top">
     <TextField width={0} bind:value={query} placeholder={t('settings.search')} label={t('settings.search')} oncommit={(x) => (query = x)} />
   </div>
@@ -351,6 +351,7 @@
     display: flex;
     gap: 14px;
     min-height: 420px;
+    height: 100%;
   }
   .nav {
     width: 128px;
@@ -377,9 +378,12 @@
   .content {
     flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow: auto;
     display: flex;
     flex-direction: column;
     gap: 4px;
+    padding-right: 4px;
   }
   h3 {
     margin: 10px 0 2px;

@@ -84,6 +84,8 @@ I = {
 'color-swap': '<path d="M5 11V9.5A4.5 4.5 0 0 1 9.5 5H17"/><path d="M14.5 2.5L17 5l-2.5 2.5"/><path d="M19 13v1.5a4.5 4.5 0 0 1-4.5 4.5H7"/><path d="M9.5 21.5L7 19l2.5-2.5"/>',
 'color-add': '<path d="M12 5v14M5 12h14" stroke-width="1.9"/>',
 'color-picker-screen': '<rect x="2.5" y="4" width="19" height="13" rx="1.5"/><path d="M8.5 21h7M12 17v4"/><circle cx="12" cy="10.5" r="3"/><path d="M12 6v1.5M12 13.5V15M7.5 10.5H9M15 10.5h1.5"/>',
+'bg-checker': f'<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4h4v4H4zM12 4h4v4h-4zM8 8h4v4H8zM16 8h4v4h-4zM4 12h4v4H4zM12 12h4v4h-4zM8 16h4v4H8zM16 16h4v4h-4z" {F} stroke="none"/>',
+'bg-solid': f'<rect x="4" y="4" width="16" height="16" rx="1.5" {F}/>',
 'palette-new': '<path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5v4h4"/><path d="M12 10.5v7M8.5 14h7" stroke-width="1.8"/>',
 'palette-save': '<path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M8 4v5h7V4"/><rect x="8" y="13" width="8" height="5" rx=".5"/>',
 'palette-rename': '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',

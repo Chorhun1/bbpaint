@@ -181,6 +181,7 @@
 
   <div class="board">
     <div class="modcol">
+      <span class="combo">{comboFor('?')}</span>
       {#each ['Ctrl', 'Shift', 'Alt'] as const as m (m)}
         <button class="modbtn" class:on={active[m]} aria-pressed={active[m]} onclick={() => (mods[m] = !mods[m])}>{m}</button>
       {/each}
@@ -233,21 +234,23 @@
     <i class="sw used"></i>{t('keymap.lgUsed')}
     <i class="sw tool"></i>{t('keymap.lgTool')}
     <i class="sw conflict"></i>{t('keymap.lgConflict')}
-    <span class="dim">{cmd ? t('keymap.pickKeyFor', { name: label(cmd) }) : t('keymap.howto')}</span>
+    <span class="howto" class:wait={!!cmd} title={t('keymap.howto')}>{cmd ? t('keymap.pickKeyFor', { name: label(cmd) }) : t('keymap.howto')}</span>
   </p>
 
-  {#if picked}
-    {@const uses = usesOf(picked)}
-    <div class="detail">
-      <b>{picked}</b>
+  <div class="detail">
+    {#if picked}
+      {@const uses = usesOf(picked)}
+      <b class="pk">{picked}</b>
       {#if !uses.length}<span class="dim">{t('keymap.unused')}</span>{/if}
       {#each uses as u (u.combo)}
         {#each u.ids as id (id)}
           <span class="use" class:conflict={u.ids.length > 1}>{u.combo}: {label(id)}<button aria-label={t('settings.removeKey')} title={t('settings.removeKey')} onclick={() => removeCombo(id, u.combo)}>×</button></span>
         {/each}
       {/each}
-    </div>
-  {/if}
+    {:else}
+      <span class="dim">{t('keymap.pickHint')}</span>
+    {/if}
+  </div>
 
   <div class="cmds">
     <div class="groups" role="tablist">
@@ -291,8 +294,12 @@
   .km {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
+    --km-board: color-mix(in srgb, var(--ui-text) 6%, var(--ui-panel));
+    --km-key: var(--ui-input-bg);
+    --km-key-border: color-mix(in srgb, var(--ui-text) 22%, transparent);
+    --km-key-shadow: color-mix(in srgb, var(--ui-text) 14%, transparent);
   }
   .dim {
     color: var(--ui-text-dim);
@@ -344,10 +351,11 @@
   }
   .board {
     display: flex;
-    gap: 10px;
-    padding: 10px;
-    border-radius: 6px;
-    background: color-mix(in srgb, #000 30%, var(--ui-panel));
+    gap: 12px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--km-board);
+    border: 1px solid var(--ui-border);
   }
   .modcol {
     display: flex;
@@ -356,48 +364,50 @@
     gap: 8px;
   }
   .modbtn {
-    width: 56px;
-    height: 30px;
-    border: 1px solid var(--ui-border);
-    border-radius: 15px;
-    background: var(--ui-input-bg);
+    width: 62px;
+    height: 34px;
+    border: 1px solid var(--km-key-border);
+    border-radius: 17px;
+    background: var(--km-key);
+    color: var(--ui-text);
     cursor: pointer;
-    font-weight: 600;
+    font-weight: 700;
   }
   .modbtn.on {
     border-color: var(--ui-accent);
-    color: var(--ui-accent);
-    box-shadow: 0 0 0 1px var(--ui-accent);
+    background: var(--ui-accent);
+    color: #fff;
   }
   .main {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
   }
   .nav {
-    flex: 0 0 120px;
+    flex: 0 0 150px;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
   }
   .nav .krow.gap {
     margin-top: 8px;
   }
   .krow {
     display: flex;
-    gap: 3px;
+    gap: 4px;
   }
   .key {
     position: relative;
     flex: 1 1 0;
     min-width: 0;
-    height: 38px;
-    padding: 2px 3px;
-    border: 1px solid color-mix(in srgb, var(--ui-border) 80%, transparent);
-    border-radius: 4px;
-    background: var(--ui-input-bg);
+    height: 54px;
+    padding: 4px 5px;
+    border: 1px solid var(--km-key-border);
+    border-radius: 5px;
+    background: var(--km-key);
+    color: var(--ui-text);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -405,6 +415,7 @@
     overflow: hidden;
     cursor: pointer;
     text-align: left;
+    box-shadow: 0 2px 0 var(--km-key-shadow);
   }
   .key:hover {
     border-color: var(--ui-text-dim);
@@ -421,51 +432,86 @@
   }
   .key.mod.on {
     border-color: var(--ui-accent);
-    color: var(--ui-accent);
+    background: var(--ui-accent);
+    color: #fff;
   }
   .key.used {
-    background: color-mix(in srgb, #8b5cf6 55%, var(--ui-input-bg));
+    background: #7357e8;
+    border-color: #5d43cf;
+    color: #fff;
   }
   .key.tool {
-    background: color-mix(in srgb, #10b981 50%, var(--ui-input-bg));
+    background: #0f9f78;
+    border-color: #0b7f60;
+    color: #fff;
   }
   .key.conflict {
-    background: color-mix(in srgb, #ef4444 60%, var(--ui-input-bg));
+    background: #e5484d;
+    border-color: #c53035;
+    color: #fff;
   }
   .key.picked {
     outline: 2px solid var(--ui-accent);
     outline-offset: 1px;
   }
   .kn {
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 700;
   }
   .ka {
     width: 100%;
-    font-size: 9.5px;
-    line-height: 1.1;
+    font-size: 10.5px;
+    line-height: 1.15;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #fff;
+    color: inherit;
+    opacity: 0.95;
   }
   .cnt {
     position: absolute;
-    right: 3px;
-    top: 1px;
-    font-size: 9px;
-    color: var(--ui-text-dim);
+    right: 4px;
+    top: 3px;
+    font-size: 9.5px;
+    color: inherit;
+    opacity: 0.7;
   }
   .legend {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     margin: 0;
-    font-size: 11.5px;
+    height: 20px;
+    font-size: 12px;
+    white-space: nowrap;
   }
-  .legend .dim {
-    margin-left: auto;
+  .howto {
+    margin-left: 12px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ui-text-dim);
+  }
+  .howto.wait {
+    color: var(--ui-accent);
+    font-weight: 600;
+  }
+  .pk {
+    min-width: 34px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--ui-accent);
+    color: #fff;
+    text-align: center;
+  }
+  .combo {
+    min-height: 22px;
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--ui-text-dim);
   }
   .sw {
     width: 11px;
@@ -484,12 +530,16 @@
   }
   .detail {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 5px;
-    padding: 6px 8px;
+    gap: 6px;
+    height: 36px;
+    padding: 0 10px;
     border: 1px solid var(--ui-border);
-    border-radius: 4px;
+    border-radius: 5px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
   }
   .use,
   .kc {
@@ -522,11 +572,11 @@
     min-height: 0;
   }
   .groups {
-    flex: 0 0 120px;
+    flex: 0 0 130px;
     display: flex;
     flex-direction: column;
     gap: 1px;
-    max-height: 250px;
+    height: 266px;
     overflow: auto;
   }
   .groups button {
@@ -554,7 +604,7 @@
     gap: 6px;
   }
   .rows {
-    max-height: 210px;
+    height: 230px;
     overflow: auto;
     border: 1px solid var(--ui-border);
     border-radius: 4px;

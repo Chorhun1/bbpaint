@@ -31,20 +31,30 @@ export function pressTab(e: PointerEvent, panel: PanelId, fromStack: string): vo
   const sx = e.clientX, sy = e.clientY;
   let dragging = false;
   let ghost: HTMLElement | null = null;
+  let frame = 0, lastX = 0, lastY = 0;
   const section = (e.currentTarget as HTMLElement | null)?.closest<HTMLElement>('section.stack') ?? null;
   const move = (ev: PointerEvent) => {
     if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 5) {
       dragging = true;
       layout.drag = { panel, fromStack };
-      if (settings.v.panelDragPreview && section) ghost = makeGhost(section, sx, sy);
+      if (settings.v.panelDragPreview && section) ghost = makeGhost(section);
     }
     if (dragging) {
-      if (ghost) ghost.style.transform = `translate(${ev.clientX - sx}px, ${ev.clientY - sy}px)`;
-      layout.hoverTarget = targetAt(ev.clientX, ev.clientY);
+      // the picture sits right by the pointer and moves with it at once
+      if (ghost) ghost.style.transform = `translate3d(${ev.clientX + 14}px, ${ev.clientY + 14}px, 0)`;
+      // finding the drop place is slower, so at most once per frame
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          layout.hoverTarget = targetAt(lastX, lastY);
+        });
     }
   };
   const up = () => {
     ghost?.remove();
+    if (frame) cancelAnimationFrame(frame);
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('keydown', key);
@@ -67,7 +77,7 @@ export function pressTab(e: PointerEvent, panel: PanelId, fromStack: string): vo
  * A see-through copy of the panel that follows the pointer while it is dragged (it does not take
  * pointer events, so the drop place underneath is still found).
  */
-function makeGhost(section: HTMLElement, sx: number, sy: number): HTMLElement {
+function makeGhost(section: HTMLElement): HTMLElement {
   const r = section.getBoundingClientRect();
   const g = section.cloneNode(true) as HTMLElement;
   // canvases come over empty: copy what they show
@@ -83,31 +93,43 @@ function makeGhost(section: HTMLElement, sx: number, sy: number): HTMLElement {
       /* a WebGL canvas may not copy */
     }
   });
-  const w = Math.min(r.width, 360), h = Math.min(r.height, 300);
-  // keep the grabbed spot under the pointer
-  const ox = Math.min(sx - r.left, w - 20), oy = Math.min(sy - r.top, 24);
+  g.removeAttribute('data-drop-stack');
+  g.removeAttribute('data-drop-slot');
+  g.removeAttribute('data-panels');
+  // a small copy of the panel, shrunk to fit a fixed box
+  const k = Math.min(1, 260 / r.width, 190 / r.height);
   Object.assign(g.style, {
-    position: 'fixed',
-    left: `${sx - ox}px`,
-    top: `${sy - oy}px`,
+    position: 'absolute',
+    left: '0',
+    top: '0',
+    margin: '0',
     width: `${r.width}px`,
     height: `${r.height}px`,
-    maxWidth: `${w}px`,
-    maxHeight: `${h}px`,
+    transform: `scale(${k})`,
+    transformOrigin: '0 0',
+    transition: 'none'
+  });
+  const box = document.createElement('div');
+  box.setAttribute('aria-hidden', 'true');
+  Object.assign(box.style, {
+    position: 'fixed',
+    left: '0',
+    top: '0',
+    width: `${Math.round(r.width * k)}px`,
+    height: `${Math.round(r.height * k)}px`,
     overflow: 'hidden',
-    opacity: '0.78',
+    opacity: '0.85',
     pointerEvents: 'none',
     zIndex: '1000',
     borderRadius: '6px',
     outline: '2px solid var(--ui-accent)',
-    boxShadow: '0 14px 40px rgba(0,0,0,0.5)',
-    transition: 'none'
+    boxShadow: '0 14px 40px rgba(0,0,0,0.45)',
+    willChange: 'transform',
+    transform: 'translate3d(-9999px, 0, 0)'
   });
-  g.removeAttribute('data-drop-stack');
-  g.removeAttribute('data-drop-slot');
-  g.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(g);
-  return g;
+  box.appendChild(g);
+  document.body.appendChild(box);
+  return box;
 }
 
 /** Drag on a splitter between two elements; reports the pixel delta along `axis`. */

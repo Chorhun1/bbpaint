@@ -3,12 +3,22 @@
   // the left. Per-tool options live in the left/right tool panels.
   import { t } from '../i18n';
   import Toggle from '../ui/Toggle.svelte';
+  import { settings } from './settings.svelte';
   import Icon from '../ui/Icon.svelte';
   import { editor as ed } from './state.svelte';
   import { anyMirror, centerAxes } from '../tools/mirror';
 
   import BrushBar from './BrushBar.svelte';
   let mirrorMenu = $state(false);
+  let bgMenu = $state(false);
+  const CHECK_PRESETS = [
+    ['#ecebf0', '#cccad2'],
+    ['#ffffff', '#e6e6e6'],
+    ['#5a5a66', '#46464f'],
+    ['#2a2a30', '#202026'],
+    ['#ffd6f2', '#f5b8e0']
+  ];
+  const SOLID_PRESETS = ['#ffffff', '#c0c0c8', '#808080', '#3a3a44', '#000000', '#ff00ff', '#00ff00'];
   const sel = $derived.by(() => {
     void ed.selRev;
     void ed.overlayRev;
@@ -41,7 +51,11 @@
   }
 </script>
 
-<svelte:window onpointerdown={(e) => { const el = e.target as HTMLElement; if (!el.closest?.('.mirror-menu-wrap')) mirrorMenu = false; }} />
+<svelte:window
+  onpointerdown={(e) => {
+    const el = e.target as HTMLElement;
+    if (!el.closest?.('.mirror-menu-wrap')) mirrorMenu = bgMenu = false;
+  }} />
 
 <div class="opts">
   <BrushBar />
@@ -77,6 +91,47 @@
               mirrorMenu = false;
             }}><span class="ck" class:y={ed.mirror.showAxes}></span>{t('shared.showAxes')}</button>
           <div class="note">{anyMirror(ed.mirror) ? t('shared.axesHint') : t('shared.mirrorOffHint')}</div>
+        </div>
+      {/if}
+    </div>
+    <span class="vsep"></span>
+    <!-- canvas background: see-through checks or one colour, and its colours -->
+    <Toggle
+      icon={settings.v.canvasBg === 'checker' ? 'bg-checker' : 'bg-solid'}
+      label={t(settings.v.canvasBg === 'checker' ? 'shared.bgChecker' : 'shared.bgSolid')}
+      on={settings.v.canvasBg === 'checker'}
+      onclick={() => settings.set({ canvasBg: settings.v.canvasBg === 'checker' ? 'solid' : 'checker' })} />
+    <div class="mirror-menu-wrap">
+      <button
+        class="bgsw"
+        title={t('shared.bgColors')}
+        aria-label={t('shared.bgColors')}
+        aria-expanded={bgMenu}
+        style:background={settings.v.canvasBg === 'checker' ? `repeating-conic-gradient(${settings.v.checkerA} 0 25%, ${settings.v.checkerB} 0 50%) 0 0 / 8px 8px` : settings.v.canvasBgColor}
+        onclick={() => (bgMenu = !bgMenu)}></button>
+      {#if bgMenu}
+        <div class="menu bgmenu" role="menu">
+          {#if settings.v.canvasBg === 'checker'}
+            <div class="bgrow">
+              <input type="color" aria-label={t('shared.checkA')} title={t('shared.checkA')} value={settings.v.checkerA} oninput={(e) => settings.set({ checkerA: (e.currentTarget as HTMLInputElement).value })} />
+              <input type="color" aria-label={t('shared.checkB')} title={t('shared.checkB')} value={settings.v.checkerB} oninput={(e) => settings.set({ checkerB: (e.currentTarget as HTMLInputElement).value })} />
+              {#each [4, 8, 16] as n (n)}
+                <button class="sz" class:on={settings.v.checkerSize === n} title={t('shared.checkSize', { n })} aria-label={t('shared.checkSize', { n })} onclick={() => settings.set({ checkerSize: n })}>{n}</button>
+              {/each}
+            </div>
+            <div class="bgrow">
+              {#each CHECK_PRESETS as p (p.join())}
+                <button class="pre" title={p.join(' / ')} aria-label={p.join(' / ')} style:background="repeating-conic-gradient({p[0]} 0 25%, {p[1]} 0 50%) 0 0 / 8px 8px" onclick={() => settings.set({ checkerA: p[0], checkerB: p[1] })}></button>
+              {/each}
+            </div>
+          {:else}
+            <div class="bgrow">
+              <input type="color" aria-label={t('shared.bgSolidColor')} title={t('shared.bgSolidColor')} value={settings.v.canvasBgColor} oninput={(e) => settings.set({ canvasBgColor: (e.currentTarget as HTMLInputElement).value })} />
+              {#each SOLID_PRESETS as c (c)}
+                <button class="pre" title={c} aria-label={c} style:background={c} onclick={() => settings.set({ canvasBgColor: c })}></button>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
@@ -132,6 +187,60 @@
   }
   .mirror-menu-wrap {
     position: relative;
+  }
+  .bgsw {
+    width: 20px;
+    height: 20px;
+    margin: 0 4px 0 2px;
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  }
+  .bgsw:hover,
+  .bgsw[aria-expanded='true'] {
+    border-color: var(--ui-accent);
+  }
+  .bgmenu {
+    padding: 8px;
+    min-width: 0;
+  }
+  .bgrow {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .bgrow + .bgrow {
+    margin-top: 6px;
+  }
+  .bgrow input[type='color'] {
+    width: 28px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    background: none;
+    cursor: pointer;
+  }
+  .bgrow .pre {
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .bgrow .sz {
+    min-width: 26px;
+    height: 24px;
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    background: var(--ui-input-bg);
+    cursor: pointer;
+    font-size: 11px;
+  }
+  .bgrow .sz.on {
+    border-color: var(--ui-accent);
+    color: var(--ui-accent);
   }
   .menu-btn {
     width: 18px;

@@ -266,7 +266,7 @@
         aria-haspopup="menu"
         aria-expanded={shapeMenu}
         onclick={() => (shapeMenu = !shapeMenu)}>
-        <i class="sw {shape}"></i>
+        <i class="shp {shape}"></i>
         <svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
       </button>
       {#if shapeMenu}
@@ -280,7 +280,7 @@
                 settings.set({ colorPickerShape: v });
                 shapeMenu = false;
               }}>
-              <i class="sw {v}"></i>{t(`color.shape_${v}`)}
+              <i class="shp {v}"></i>{t(`color.shape_${v}`)}
             </button>
           {/each}
         </div>
@@ -497,33 +497,33 @@
     color: var(--ui-accent);
   }
   /* small pictures of each picker shape */
-  .sw {
+  .shp {
     flex: none;
     width: 16px;
     height: 16px;
     border-radius: 2px;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
   }
-  .sw.square,
-  .sw.vhs {
+  .shp.square,
+  .shp.vhs {
     background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, #f22);
   }
-  .sw.vhs {
+  .shp.vhs {
     box-shadow: inset 0 -4px 0 #888;
   }
-  .sw.okhs,
-  .sw.okhl {
+  .shp.okhs,
+  .shp.okhl {
     background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #f44, #ec3, #3c6, #39f, #b4f, #f44);
   }
-  .sw.okhl {
+  .shp.okhl {
     background: linear-gradient(to bottom, #fff, transparent 45%, transparent 55%, #000), linear-gradient(to right, #f44, #ec3, #3c6, #39f, #b4f, #f44);
   }
-  .sw.wheel,
-  .sw.okwheel {
+  .shp.wheel,
+  .shp.okwheel {
     border-radius: 50%;
     background: radial-gradient(circle, #fff 0 22%, transparent 62%), conic-gradient(#f22, #ff2, #2f2, #2ff, #22f, #f2f, #f22);
   }
-  .sw.okwheel {
+  .shp.okwheel {
     background: radial-gradient(circle, #888 0 22%, transparent 62%), conic-gradient(#f55, #ec4, #4c7, #4af, #b5f, #f55);
   }
   .shape {
