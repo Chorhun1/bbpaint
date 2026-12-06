@@ -74,6 +74,8 @@ I = {
 'mirror-diagonal-down': f'<path d="M4 4l16 16" stroke-dasharray="2 2.2"/><path d="M8 5.5h11v11z" {FS}/><path d="M5.5 8v11h11z"/>',
 'mirror-diagonal-up': f'<path d="M4 20L20 4" stroke-dasharray="2 2.2"/><path d="M5.5 16V5h11z" {FS}/><path d="M8 18.5h11v-11z"/>',
 'mirror-fill-select': f'<path d="M12 2.5v19" stroke-dasharray="2 2.2"/><rect x="3" y="6.5" width="6.5" height="11" rx=".5" stroke-dasharray="2 1.7"/><rect x="14.5" y="6.5" width="6.5" height="11" rx=".5" stroke-dasharray="2 1.7"/><path d="M6.25 9.4s2 2.4 2 3.7a2 2 0 0 1-4 0c0-1.3 2-3.7 2-3.7z" {F}/><path d="M17.75 9.4s2 2.4 2 3.7a2 2 0 0 1-4 0c0-1.3 2-3.7 2-3.7z" {F}/>',
+'flip-h': f'<path d="M12 3v18" stroke-dasharray="2 2.2"/><path d="M9.5 6.5L3.5 17.5h6z" {FS}/><path d="M14.5 6.5l6 11h-6z"/>',
+'flip-v': f'<path d="M3 12h18" stroke-dasharray="2 2.2"/><path d="M6.5 9.5l11-6v6z" {FS}/><path d="M6.5 14.5l11 6v-6z"/>',
 'mirror-menu': '<path d="M7 10l5 5 5-5"/>',
 'pixel-perfect': f'<path d="M4 20h4v-4h4v-4h4V8h4V4" stroke-width="1.8"/><rect x="2.8" y="18.8" width="2.4" height="2.4" {F}/><rect x="18.8" y="2.8" width="2.4" height="2.4" {F}/>',
 'pressure': f'<path d="M4 19.5c3.5-.2 6.2-1.6 8.7-4.1l6.8-6.8c.8-.8.8-2 0-2.8s-2-.8-2.8 0l-6.8 6.8C7.4 15.1 5.9 16.9 4 19.5z" {FS} fill-opacity=".2"/><path d="M15.2 7.6l1.4 1.4"/>',

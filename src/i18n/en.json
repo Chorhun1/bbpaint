@@ -851,7 +851,13 @@
     "hint": "Before pressing, Shift: add, Ctrl: subtract, both: intersect\nWhile dragging, Shift: keep proportions, Ctrl: from the centre, Alt: move it\nA plain click deselects",
     "hintPolygon": "Click to place corners. Click the first point again, double-click or press Enter to close. Esc cancels\nBefore pressing, Shift: add, Ctrl: subtract",
     "info": "Selection {w} × {h} ({x}, {y})",
-    "noSameColor": "No pixels of that colour"
+    "noSameColor": "No pixels of that colour",
+    "flipH": "Flip horizontally (Shift+H)",
+    "flipV": "Flip vertically (Shift+V)",
+    "floating": "Floating pixels",
+    "place": "Place (Enter)",
+    "cancelFloat": "Cancel (Esc)",
+    "sizeLive": "{w} × {h} px"
   },
   "selectAmount": {
     "grow": "Grow selection",
@@ -1641,5 +1647,13 @@
         "body": "Now go ahead and draw. You can see this tutorial again any time with 'Show the tutorial again' in the Help menu."
       }
     }
+  },
+  "notes": {
+    "title": "What's new",
+    "version": "Version {v}",
+    "ok": "OK",
+    "menu": "What's new",
+    "current": "Current",
+    "v0_1_1": "Pasted pixels and moved selections now float above the picture: nothing underneath is erased as they pass. Enter places them, Esc cancels.\nA paste keeps the whole copied selection area and selects it again.\nNew buttons in the options bar flip the selection horizontally or vertically (Shift+H, Shift+V).\nThe size of a selection is shown next to the pointer while you draw it.\nNew setup: install location, space needed and desktop shortcut on one screen, and new versions now install as updates.\nKeys in the shortcut editor keep their size when Ctrl, Shift or Alt is pressed.\nA button left of the mirror buttons makes the paint bucket and the selection tools follow the mirror too.\nEnglish and Japanese (Settings > General > Language).\nCtrl+wheel changes the brush size (change it in Settings > Shortcuts > Brush size).\nOne button switches between a see-through and a solid canvas background; the one next to it sets the colours.\nUninstalling with 'delete app data' now also removes settings and palettes."
   }
 }

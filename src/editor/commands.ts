@@ -1,6 +1,7 @@
 // Every action the user can run from a menu or a key (SPEC 5). Keys can be changed in Settings;
 // settings.shortcuts holds the overrides. Tool keys follow the rule "Alt + tool key = right button".
 import { t } from '../i18n';
+import { APP_VERSION, NOTE_VERSIONS, newer } from './patchNotes';
 import { editor as ed, TOOLS, type ShapeKind, type ToolId } from './state.svelte';
 import { settings } from './settings.svelte';
 import { layout, PANEL_IDS, type PanelId } from './layout.svelte';
@@ -161,6 +162,7 @@ export const COMMANDS: Command[] = [
   { id: 'window.resetLayout', label: 'menu.resetLayout', group: 'menu.window', keys: [], run: () => layout.reset() },
   // help
   { id: 'help.shortcuts', label: 'menu.shortcutList', group: 'menu.help', keys: ['F1'], run: () => (ed.dialog = 'shortcuts') },
+  { id: 'help.notes', label: 'notes.menu', group: 'menu.help', keys: [], run: () => (ed.notesOpen = NOTE_VERSIONS.filter((v) => !newer(v, APP_VERSION))) },
   { id: 'help.tour', label: 'tour.menu', group: 'menu.help', keys: [], run: () => ed.startTour() },
   { id: 'help.about', label: 'menu.about', group: 'menu.help', keys: [], run: () => (ed.dialog = 'about') },
   { id: 'help.dev', label: 'menu.devScreen', group: 'menu.help', keys: [], run: () => devScreen() },

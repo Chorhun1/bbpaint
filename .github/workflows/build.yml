@@ -103,6 +103,18 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\bbpaint" | Format-Table Name, Length
           Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint" | Select-Object DisplayName, DisplayVersion, InstallLocation
           if (!$p.HasExited) { Stop-Process $p -Force }
+          Get-Process bbpaint -ErrorAction SilentlyContinue | Stop-Process -Force
+          # pretend an older version is installed: the setup offers an update
+          Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint" DisplayVersion "0.1.0"
+          $env:BB_SETUP_LANG = 'ko'
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep 4; $null = $ws.AppActivate($p.Id); Start-Sleep 1
+          Shot "update-ready-ko"
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint").DisplayVersion -ne "0.1.0") { break } }
+          Start-Sleep 3; Shot "update-done-ko"
+          Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint" | Select-Object DisplayVersion
+          if (!$p.HasExited) { Stop-Process $p -Force }
           # the downloaded file as Explorer shows it (icon at small and large sizes)
           Start-Process explorer.exe (Resolve-Path out).Path; Start-Sleep 4; Shot "explorer"
 
@@ -141,6 +153,11 @@ jobs:
         run: |
           (cd out && 7z a ../bbpaint-windows.zip ./*)
           gh release delete latest-build --yes --cleanup-tag || true
+          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          # this version's patch notes (Korean) as the release text
+          node -e "const n=require('./src/i18n/ko.json').notes;const k='v'+process.argv[1].replace(/\./g,'_');console.log((n[k]||'').split('\n').filter(Boolean).map(l=>'- '+l).join('\n'))" "$VER" > notes.md
+          gh release delete "v$VER" --yes --cleanup-tag || true
+          gh release create "v$VER" bbpaint-windows.zip out/* --title "bbpaint $VER" --notes-file notes.md --target "$GITHUB_SHA"
           gh release create latest-build bbpaint-windows.zip out/* \
             --title "bbpaint 최신 빌드 (${GITHUB_SHA::7})" \
             --notes "main 브랜치의 최신 코드로 만든 설치 파일입니다. exe를 실행해 설치하십시오." \

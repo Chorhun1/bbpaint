@@ -65,6 +65,13 @@
     <button class="txtbtn" onclick={() => ed.deselect()}>{t('menu.deselect')}</button>
     <button class="txtbtn" onclick={() => ed.invertSelection()}>{t('menu.invert')}</button>
     <button class="txtbtn" onclick={() => ed.cropToSelection()}>{t('menu.crop')}</button>
+    <button class="txtbtn ico" title={t('select.flipH')} aria-label={t('select.flipH')} onclick={() => ed.flip('h')}><Icon id="flip-h" size={16} /></button>
+    <button class="txtbtn ico" title={t('select.flipV')} aria-label={t('select.flipV')} onclick={() => ed.flip('v')}><Icon id="flip-v" size={16} /></button>
+  {/if}
+  {#if ed.floating}
+    <span class="floatnote">{t('select.floating')}</span>
+    <button class="txtbtn place" onclick={() => ed.settleFloating()}>{t('select.place')}</button>
+    <button class="txtbtn" onclick={() => ed.cancelFloating()}>{t('select.cancelFloat')}</button>
   {/if}
 
   <span class="spacer"></span>
@@ -174,6 +181,22 @@
   }
   .txtbtn:hover {
     border-color: var(--ui-text-dim);
+  }
+  .txtbtn.ico {
+    width: 26px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  .txtbtn.place {
+    border-color: var(--ui-accent);
+    background: var(--ui-accent);
+    color: #fff;
+  }
+  .floatnote {
+    color: var(--ui-accent);
+    font-weight: 600;
+    white-space: nowrap;
   }
   .spacer {
     flex: 1;

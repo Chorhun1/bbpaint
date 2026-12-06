@@ -69,6 +69,8 @@ export type AppSettings = {
   sizeWheel: 'ctrl' | 'alt' | 'shift' | 'off';
   /** the first-run tutorial has been seen (finished or skipped) */
   tourDone: boolean;
+  /** version whose patch notes were last seen ('' = none yet) */
+  notesSeen: string;
   /** saved workspace in use ('' = the default) */
   activeLayout: string;
   /** show the panel following the pointer while it is dragged to another place */
@@ -132,6 +134,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   layout: '',
   activeLayout: '',
   tourDone: false,
+  notesSeen: '',
   sizeWheel: 'ctrl',
   panelDragPreview: true,
   toolbarPos: 'left',

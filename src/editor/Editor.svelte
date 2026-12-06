@@ -3,6 +3,8 @@
 </script>
 
 <script lang="ts">
+  import PatchNotes from './dialogs/PatchNotes.svelte';
+  import { APP_VERSION, unseenNotes } from './patchNotes';
   // The editing window: menu, document tabs, shared options bar, tool bar, canvas, docked panels
   // (left / right / bottom), status bar, dialogs. Shows the start home when asked or when nothing is open.
   import { onMount } from 'svelte';
@@ -58,8 +60,10 @@
   setDevScreen(() => onDevScreen());
 
   onMount(() => {
-    // first run: the tutorial, once the window has settled
-    if (!settings.v.tourDone) setTimeout(() => ed.startTour(), 700);
+    // start screen, then what changed in this version (once), then the tutorial (once)
+    const unseen = unseenNotes(settings.v.notesSeen);
+    if (unseen.length) setTimeout(() => (ed.notesOpen = unseen), 500);
+    else if (!settings.v.tourDone) setTimeout(() => ed.startTour(), 700);
     void refreshLists();
     (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes }; // handle for automated checks
     if (booted) return;
@@ -361,7 +365,7 @@
     },
     {
       key: 'menu.help',
-      items: () => [cmd('help.tour'), cmd('help.shortcuts'), cmd('help.about'), sep, cmd('help.dev')]
+      items: () => [cmd('help.notes'), cmd('help.tour'), cmd('help.shortcuts'), cmd('help.about'), sep, cmd('help.dev')]
     }
 ,
     {
@@ -561,6 +565,17 @@
     <div class="drop"><span>{t('files.dropHere')}</span></div>
   {/if}
 </div>
+
+{#if ed.notesOpen}
+  <PatchNotes
+    versions={ed.notesOpen}
+    onclose={() => {
+      const first = settings.v.notesSeen !== APP_VERSION;
+      ed.notesOpen = null;
+      settings.set({ notesSeen: APP_VERSION });
+      if (first && !settings.v.tourDone) setTimeout(() => ed.startTour(), 200);
+    }} />
+{/if}
 
 {#if ed.tourOpen}
   <Tour

@@ -112,8 +112,19 @@ enum Step {
     Finish,
 }
 
+/// What is on the PC already.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Fresh,
+    Update,
+    Same,
+    Newer,
+}
+
 struct App {
     s: Strings,
+    installed: Option<String>,
+    mode: Mode,
     hwnd: Cell<HWND>,
     dpi: Cell<u32>,
     pal: Cell<Palette>,
@@ -146,6 +157,21 @@ fn app() -> Option<&'static App> {
 impl App {
     fn sc(&self, v: i32) -> i32 {
         ((v as i64 * self.dpi.get() as i64 + 48) / 96) as i32
+    }
+    /// Text of the version line under the header (None on a fresh install).
+    fn version_line(&self) -> Option<(String, bool)> {
+        let old = self.installed.clone().unwrap_or_default();
+        let new = install::version().to_string();
+        let args = [("old", old), ("new", new)];
+        match self.mode {
+            Mode::Fresh => None,
+            Mode::Update => Some((self.s.fill("versionUpdate", &args), false)),
+            Mode::Same => Some((self.s.fill("versionSame", &args), false)),
+            Mode::Newer => Some((self.s.fill("versionNewer", &args), true)),
+        }
+    }
+    fn updating(&self) -> bool {
+        self.mode == Mode::Update
     }
     fn fonts(&self) -> Fonts {
         self.fonts.get().expect("fonts")
@@ -365,6 +391,9 @@ impl Flow<'_> {
         let path = a.path.borrow().clone();
         match a.screen.get() {
             Screen::Ready => {
+                if let Some((line, warn)) = a.version_line() {
+                    y += self.para(f.small, if warn { pal.error } else { pal.primary }, &line, m, y, w - 2 * m) + self.sc(14);
+                }
                 let lh = self.line_h(f.bold);
                 if self.paint {
                     unsafe { draw(self.hdc, f.bold, pal.text, s.get("location"), m, y, w - 2 * m, lh, LINE) };
@@ -394,11 +423,11 @@ impl Flow<'_> {
                 let ch = self.sc(24);
                 self.place(ID_CHECK, m, y, cw, ch, Some(s.get("desktop")));
                 y += ch;
-                self.footer(y, Some(s.get("cancel")), Some(s.get("install")))
+                self.footer(y, Some(s.get("cancel")), Some(s.get(if a.updating() { "update" } else { "install" })))
             }
             Screen::Installing | Screen::Cancelling => {
                 let cancelling = a.screen.get() == Screen::Cancelling;
-                y += self.heading(s.get(if cancelling { "cancelling" } else { "installing" }), y) + self.sc(6);
+                y += self.heading(s.get(if cancelling { "cancelling" } else if a.updating() { "updating" } else { "installing" }), y) + self.sc(6);
                 if !cancelling {
                     let step = s.get(match a.step.get() {
                         Step::Prepare => "stepPrepare",
@@ -429,8 +458,13 @@ impl Flow<'_> {
                 self.footer(y, Some(s.get("stopInstall")), Some(s.get("keepGoing")))
             }
             Screen::Done => {
-                y += self.heading(s.get("done"), y) + self.sc(6);
-                y += self.para(f.body, pal.text2, s.get("doneText"), m, y, w - 2 * m) + self.sc(10);
+                let (title, text) = if a.updating() {
+                    (s.get("updated"), s.fill("updatedText", &[("new", install::version().to_string())]))
+                } else {
+                    (s.get("done"), s.get("doneText").to_string())
+                };
+                y += self.heading(title, y) + self.sc(6);
+                y += self.para(f.body, pal.text2, &text, m, y, w - 2 * m) + self.sc(10);
                 y += self.path_box(&path, m, y, w - 2 * m, self.sc(40));
                 if a.launch_failed.get() {
                     y += self.sc(8);
@@ -625,6 +659,11 @@ fn problem_text(s: &Strings, p: Problem) -> String {
 }
 
 fn start_install(a: &App) {
+    if a.mode == Mode::Newer {
+        *a.error.borrow_mut() = Some(a.s.get("errNewer").into());
+        relayout(a);
+        return;
+    }
     let path = a.path.borrow().trim().to_string();
     match install::check(&path) {
         Err(p) => {
@@ -853,8 +892,17 @@ fn main() {
         };
         RegisterClassExW(&wc);
 
+        let installed = install::installed_version();
+        let mode = match installed.as_deref() {
+            None => Mode::Fresh,
+            Some(v) if install::newer(install::version(), v) => Mode::Update,
+            Some(v) if install::newer(v, install::version()) => Mode::Newer,
+            Some(_) => Mode::Same,
+        };
         let a: &'static App = Box::leak(Box::new(App {
             s: Strings::for_user(),
+            installed,
+            mode,
             hwnd: Cell::new(std::ptr::null_mut()),
             dpi: Cell::new(96),
             pal: Cell::new(palette()),
@@ -884,7 +932,7 @@ fn main() {
         mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(mon, &mut mi);
 
-        let title = wide(a.s.get("title"));
+        let title = wide(a.s.get(if mode == Mode::Update { "titleUpdate" } else { "title" }));
         let hwnd = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class.as_ptr(),

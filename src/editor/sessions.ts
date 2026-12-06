@@ -21,8 +21,8 @@ import {
   type Box,
   type Pt
 } from '../tools/raster';
-import { ellipseShape, polygonShape, rectShape, wandShape, Selection, type SelMode } from '../model/selection';
-import { rotateImageAt, rotationCentre, rotspriteSource } from '../model/effects';
+import { ellipseShape, polygonShape, rectShape, wandShape, type SelMode } from '../model/selection';
+import { rotationCentre } from '../model/effects';
 import { clearArea, extract, stamp } from '../model/pixels';
 import { unionRect, type Rect } from '../model/tiles';
 import type { Editor, Side } from './state.svelte';
@@ -622,17 +622,18 @@ export function wandClick(ed: Editor, side: Side, p: Pt, mods: Mods): void {
   ed.wandSelect(side, p.x, p.y, selModeFor(ed, side, mods));
 }
 
-/** Move tool: drags the selected pixels, or whole layers when nothing is selected. Shift keeps one axis. */
+/** Move tool: drags the selected pixels (they float until placed), or whole layers when nothing is
+ * selected. Shift keeps one axis. */
 export function moveSession(ed: Editor, p: Pt): Session | null {
+  if (ed.doc.selection?.bounds) return floatMoveSession(ed, p);
   const layers = ed.editableSelectedLayers();
   if (!layers.length) {
     ed.toast('layers.lockedCannotDraw');
     return null;
   }
   const doc = ed.doc;
-  const sel: Selection | null = doc.selection;
   const grids = layers.map((l) => celOf(doc, l).grid);
-  const imgs = grids.map((g) => extract(g, sel));
+  const imgs = grids.map((g) => extract(g, null));
   const tx = new Transaction('history.move');
   let dx = 0, dy = 0;
   const full = { x: 0, y: 0, w: doc.width, h: doc.height };
@@ -641,11 +642,10 @@ export function moveSession(ed: Editor, p: Pt): Session | null {
     grids.forEach((g, i) => {
       const img = imgs[i];
       if (!img) return;
-      clearArea(g, tx, sel);
+      clearArea(g, tx, null);
       stamp(g, tx, img, img.x + dx, img.y + dy);
       ed.markDirty(g, full);
     });
-    if (sel) doc.selection = dx || dy ? sel.translated(dx, dy) : sel;
     ed.overlayRev++;
   };
   return {
@@ -665,98 +665,79 @@ export function moveSession(ed: Editor, p: Pt): Session | null {
         tx.revert(ed.markDirty);
         return;
       }
-      const after = doc.selection;
-      ed.commit(tx, sel ? { before: sel, after: after && !after.isEmpty() ? after : null } : undefined);
-      if (after?.isEmpty()) doc.selection = null;
+      ed.commit(tx);
     },
     cancel() {
       tx.revert(ed.markDirty);
-      doc.selection = sel;
       ed.overlayRev++;
     }
   };
 }
 
+/** Drags floating pixels (lifting the selected ones first). Nothing underneath is touched until they are placed. */
+function floatMoveSession(ed: Editor, p: Pt): Session | null {
+  const fl = ed.liftSelection();
+  if (!fl) return null;
+  const start = { ...fl.box };
+  let dx = 0, dy = 0;
+  const place = () => {
+    fl.box = { ...start, x: start.x + dx, y: start.y + dy };
+    ed.updateFloating();
+  };
+  return {
+    move(q, m) {
+      let nx = q.x - p.x, ny = q.y - p.y;
+      if (m.shift) {
+        if (Math.abs(nx) > Math.abs(ny)) ny = 0;
+        else nx = 0;
+      }
+      if (nx === dx && ny === dy) return;
+      dx = nx;
+      dy = ny;
+      place();
+    },
+    up() {},
+    cancel() {
+      dx = dy = 0;
+      place();
+    }
+  };
+}
+
 /**
- * Turns the selected pixels (and the selection) around the selection's centre, like Photoshop when
- * dragging just outside a corner. Shift snaps to 15 degrees. Big selections preview with plain
- * pixels and get the smooth pixel-art rotation when released.
+ * Turns the selected pixels (and the selection) around the box centre, like Photoshop when
+ * dragging just outside a corner. Shift snaps to 15 degrees. The pixels float until placed.
  */
 export function rotateSession(ed: Editor, screen: { x: number; y: number }, onAngle?: (deg: number | null) => void): Session | null {
-  const doc = ed.doc;
-  const sel = doc.selection;
-  if (!sel?.bounds) return null;
-  const layers = ed.editableSelectedLayers();
-  if (!layers.length) {
-    ed.toast('layers.lockedCannotDraw');
-    return null;
-  }
-  const b = sel.bounds;
-  const [cx, cy] = rotationCentre(b);
+  if (!ed.doc.selection?.bounds) return null;
+  const fl = ed.liftSelection();
+  if (!fl) return null;
+  const [cx, cy] = rotationCentre(fl.box);
   const centre = { x: ed.docX(cx), y: ed.docY(cy) };
   const a0 = Math.atan2(screen.y - centre.y, screen.x - centre.x);
-  const grids = layers.map((l) => celOf(doc, l).grid);
-  const imgs = grids.map((g) => extract(g, sel));
-  const smooth = b.w * b.h <= 160 * 160;
-  const srcs = imgs.map((im) => (im && smooth ? rotspriteSource(im) : null));
-  // the selection itself as a picture (opaque where selected)
-  const selImg = { x: b.x, y: b.y, width: b.w, height: b.h, data: new Uint8ClampedArray(b.w * b.h * 4) };
-  for (let y = 0; y < b.h; y++)
-    for (let x = 0; x < b.w; x++) if (sel.mask[(b.y + y) * doc.width + b.x + x]) selImg.data[(y * b.w + x) * 4 + 3] = 255;
-  const tx = new Transaction('history.rotate');
-  const full = { x: 0, y: 0, w: doc.width, h: doc.height };
-  let angle = 0;
-  const apply = (final: boolean) => {
-    tx.revert(ed.markDirty);
-    grids.forEach((g, i) => {
-      const img = imgs[i];
-      if (!img) return;
-      clearArea(g, tx, sel);
-      const src = srcs[i];
-      const r = src && (final || smooth) ? rotateImageAt(img, angle, cx, cy, src, 8) : rotateImageAt(img, angle, cx, cy);
-      stamp(g, tx, r, r.x, r.y);
-      ed.markDirty(g, full);
-    });
-    const rm = rotateImageAt(selImg, angle, cx, cy);
-    const ns = new Selection(doc.width, doc.height);
-    for (let y = 0; y < rm.height; y++)
-      for (let x = 0; x < rm.width; x++) {
-        const X = rm.x + x, Y = rm.y + y;
-        if (X >= 0 && Y >= 0 && X < doc.width && Y < doc.height && rm.data[(y * rm.width + x) * 4 + 3]) ns.mask[Y * doc.width + X] = 1;
-      }
-    ns.recomputeBounds();
-    doc.selection = ns.isEmpty() ? sel : ns;
-    ed.overlayRev++;
-  };
+  const angle0 = fl.angle;
+  let delta = 0;
   return {
     move(_q, m, sc) {
       if (!sc) return;
       let deg = ((Math.atan2(sc.y - centre.y, sc.x - centre.x) - a0) * 180) / Math.PI;
-      deg = ((deg % 360) + 540) % 360 - 180;
-      if (m.shift) deg = Math.round(deg / 15) * 15;
-      else deg = Math.round(deg);
-      onAngle?.(deg);
-      if (deg === angle) return;
-      angle = deg;
-      apply(false);
+      let total = angle0 + deg;
+      total = ((total % 360) + 540) % 360 - 180;
+      total = m.shift ? Math.round(total / 15) * 15 : Math.round(total);
+      deg = total - angle0;
+      onAngle?.(total);
+      if (deg === delta) return;
+      delta = deg;
+      fl.angle = total;
+      ed.updateFloating();
     },
     up() {
       onAngle?.(null);
-      if (!angle) {
-        tx.revert(ed.markDirty);
-        doc.selection = sel;
-        ed.overlayRev++;
-        return;
-      }
-      apply(true);
-      const after = doc.selection;
-      ed.commit(tx, { before: sel, after });
     },
     cancel() {
       onAngle?.(null);
-      tx.revert(ed.markDirty);
-      doc.selection = sel;
-      ed.overlayRev++;
+      fl.angle = angle0;
+      ed.updateFloating();
     }
   };
 }
@@ -765,59 +746,18 @@ export type Edge = 'n' | 's' | 'e' | 'w';
 
 /**
  * Stretches the selected pixels (and the selection) by dragging one side of the selection box;
- * the opposite side stays put. Plain pixel copying keeps pixel art crisp.
+ * the opposite side stays put. Plain pixel copying keeps pixel art crisp. The pixels float until placed.
  */
 export function scaleSession(ed: Editor, edge: Edge, onSize?: (s: { w: number; h: number } | null) => void): Session | null {
-  const doc = ed.doc;
-  const sel = doc.selection;
-  if (!sel?.bounds) return null;
-  const layers = ed.editableSelectedLayers();
-  if (!layers.length) {
-    ed.toast('layers.lockedCannotDraw');
-    return null;
+  if (!ed.doc.selection?.bounds) return null;
+  const fl = ed.liftSelection();
+  if (!fl) return null;
+  if (fl.angle) {
+    // a turned box: its pixels become the new upright box first, so the handles fit
+    fl.bake();
+    ed.updateFloating();
   }
-  const b = { ...sel.bounds };
-  const grids = layers.map((l) => celOf(doc, l).grid);
-  const imgs = grids.map((g) => extract(g, sel));
-  const selImg = { x: b.x, y: b.y, width: b.w, height: b.h, data: new Uint8ClampedArray(b.w * b.h * 4) };
-  for (let y = 0; y < b.h; y++)
-    for (let x = 0; x < b.w; x++) if (sel.mask[(b.y + y) * doc.width + b.x + x]) selImg.data[(y * b.w + x) * 4 + 3] = 255;
-  const tx = new Transaction('history.scale');
-  const full = { x: 0, y: 0, w: doc.width, h: doc.height };
-  let box = { ...b };
-  /** nearest-neighbour stretch of a picture to w x h */
-  const stretch = (img: { width: number; height: number; data: Uint8ClampedArray }, w: number, h: number) => {
-    const out = new Uint8ClampedArray(w * h * 4);
-    for (let y = 0; y < h; y++) {
-      const sy = Math.min(img.height - 1, Math.floor(((y + 0.5) * img.height) / h));
-      for (let x = 0; x < w; x++) {
-        const sx = Math.min(img.width - 1, Math.floor(((x + 0.5) * img.width) / w));
-        const si = (sy * img.width + sx) * 4;
-        out.set(img.data.subarray(si, si + 4), (y * w + x) * 4);
-      }
-    }
-    return { width: w, height: h, data: out };
-  };
-  const apply = () => {
-    tx.revert(ed.markDirty);
-    grids.forEach((g, i) => {
-      const img = imgs[i];
-      if (!img) return;
-      clearArea(g, tx, sel);
-      stamp(g, tx, stretch(img, box.w, box.h), box.x, box.y);
-      ed.markDirty(g, full);
-    });
-    const m = stretch(selImg, box.w, box.h);
-    const ns = new Selection(doc.width, doc.height);
-    for (let y = 0; y < box.h; y++)
-      for (let x = 0; x < box.w; x++) {
-        const X = box.x + x, Y = box.y + y;
-        if (X >= 0 && Y >= 0 && X < doc.width && Y < doc.height && m.data[(y * box.w + x) * 4 + 3]) ns.mask[Y * doc.width + X] = 1;
-      }
-    ns.recomputeBounds();
-    doc.selection = ns.isEmpty() ? sel : ns;
-    ed.overlayRev++;
-  };
+  const b = { ...fl.box };
   return {
     move(q) {
       const next = { ...b };
@@ -833,26 +773,19 @@ export function scaleSession(ed: Editor, edge: Edge, onSize?: (s: { w: number; h
         next.y = y;
         next.h = b.y + b.h - y;
       }
-      if (next.x === box.x && next.y === box.y && next.w === box.w && next.h === box.h) return;
-      box = next;
-      onSize?.({ w: box.w, h: box.h });
-      apply();
+      const cur = fl.box;
+      if (next.x === cur.x && next.y === cur.y && next.w === cur.w && next.h === cur.h) return;
+      fl.box = next;
+      onSize?.({ w: next.w, h: next.h });
+      ed.updateFloating();
     },
     up() {
       onSize?.(null);
-      if (box.w === b.w && box.h === b.h && box.x === b.x && box.y === b.y) {
-        tx.revert(ed.markDirty);
-        doc.selection = sel;
-        ed.overlayRev++;
-        return;
-      }
-      ed.commit(tx, { before: sel, after: doc.selection });
     },
     cancel() {
       onSize?.(null);
-      tx.revert(ed.markDirty);
-      doc.selection = sel;
-      ed.overlayRev++;
+      fl.box = b;
+      ed.updateFloating();
     }
   };
 }

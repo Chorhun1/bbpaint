@@ -852,6 +852,8 @@
       poly.click(p, side, md, ed.view.zoom);
       return;
     }
+    // painting tools put floating pixels down first, so the stroke goes on top of them
+    if (tool !== 'select' && tool !== 'lasso' && tool !== 'wand' && tool !== 'move' && tool !== 'pointer' && tool !== 'eyedropper') ed.settleFloating();
     let next: Session | null = null;
     switch (tool) {
       case 'brush':
@@ -917,7 +919,10 @@
     const inside = d.x >= 0 && d.y >= 0 && d.x < ed.doc.width && d.y < ed.doc.height;
     const prev = ed.hover;
     if (!prev || prev.x !== d.x || prev.y !== d.y || !inside) ed.hover = inside || session ? { x: d.x, y: d.y } : null;
-    if (poly.active) poly.hover({ x: d.x, y: d.y });
+    if (poly.active) {
+      poly.hover({ x: d.x, y: d.y });
+      updateSelSize(s);
+    } else if (!session && selSize) selSize = null;
     lastScreen = s;
     if (!session) {
       const nz = boxZone(s, e.shiftKey || e.ctrlKey || e.metaKey || e.altKey);
@@ -941,6 +946,7 @@
       session.move({ x: dd.x, y: dd.y }, mods(ev), sc);
       if (moveFrom) moveOff = { dx: dd.x - moveFrom.x, dy: dd.y - moveFrom.y, x: sc.x, y: sc.y };
     }
+    if (sessionKind === 'draw') updateSelSize(s);
   }
 
   function onUp(e: PointerEvent) {
@@ -952,6 +958,7 @@
     sessionKind = null;
     moveFrom = null;
     moveOff = null;
+    if (!poly.active) selSize = null;
     ed.overlayRev++;
   }
 
@@ -992,6 +999,24 @@
   /** Tools whose brush size the key + wheel changes. */
   const SIZED_TOOLS = new Set<ToolId>(['brush', 'eraser', 'shading', 'shape']);
   let sizeHud = $state<{ size: number; x: number; y: number } | null>(null);
+  /** Size of the selection being drawn, shown next to the pointer while dragging (like Pixelorama). */
+  let selSize = $state<{ w: number; h: number; x: number; y: number } | null>(null);
+  function updateSelSize(sc: { x: number; y: number }) {
+    const pv = selPreview();
+    let w = 0, h = 0;
+    if (pv?.kind === 'poly') {
+      if (pv.pts.length > 1) {
+        const xs = pv.pts.map((q) => q.x), ys = pv.pts.map((q) => q.y);
+        w = Math.max(...xs) - Math.min(...xs) + 1;
+        h = Math.max(...ys) - Math.min(...ys) + 1;
+      }
+    } else if (pv) {
+      w = pv.box.x1 - pv.box.x0 + 1;
+      h = pv.box.y1 - pv.box.y0 + 1;
+    }
+    const next = w && h ? { w, h, x: sc.x, y: sc.y } : null;
+    if (next?.w !== selSize?.w || next?.h !== selSize?.h || next?.x !== selSize?.x || next?.y !== selSize?.y) selSize = next;
+  }
   let sizeHudTimer = 0;
 
   let textArea: HTMLTextAreaElement | undefined = $state();
@@ -1067,16 +1092,30 @@
     }
   }
 
+  /** Enter places floating pixels, Esc drops them (before any shortcut sees the key). */
+  function onFloatKey(e: KeyboardEvent) {
+    if (!ed.floating || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    const el = e.target as HTMLElement | null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('[role=dialog]'))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (session) onCancel();
+    if (e.key === 'Escape') ed.cancelFloating();
+    else ed.settleFloating();
+  }
+
   function onKey(e: KeyboardEvent) {
     if (!poly.active) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       poly.cancel();
+      selSize = null;
     } else if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
       poly.close();
+      selSize = null;
     }
   }
 
@@ -1132,7 +1171,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onkeydowncapture={onFloatKey} />
 
 <div class="wrap" class:rulers={ed.showRulers}>
   {#if ed.showRulers}
@@ -1166,6 +1205,9 @@
     {/if}
     {#if sizeHud}
       <div class="rotlabel" style:left="{sizeHud.x + 18}px" style:top="{sizeHud.y + 18}px">{t('brush.sizeHud', { size: sizeHud.size })}</div>
+    {/if}
+    {#if selSize}
+      <div class="rotlabel" style:left="{selSize.x + 18}px" style:top="{selSize.y + 18}px">{t('select.sizeLive', { w: selSize.w, h: selSize.h })}</div>
     {/if}
     {#if boxSize}
       <div class="rotlabel" style:left="{boxSize.x + 18}px" style:top="{boxSize.y + 18}px">{boxSize.w} × {boxSize.h} px</div>

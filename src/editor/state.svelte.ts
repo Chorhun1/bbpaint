@@ -51,6 +51,7 @@ import type { Dither } from '../tools/gradient';
 import { BRUSH_PRESETS, b64ToBytes, rowsToB64 } from '../tools/brushPresets';
 import { Painter } from '../tools/painter';
 import { settings, hexToRgb } from './settings.svelte';
+import { Floating, maskImage, selectionFrom } from './floating';
 
 export type ToolId =
   | 'pointer'
@@ -216,7 +217,9 @@ export class DocTab {
   }
 }
 
-export type Clip = { img: Image; x: number; y: number };
+/** Copied pixels. `mask` (width x height, 1 = selected) keeps the whole copied area, so a paste
+ * selects the same area as was copied, painted or not. */
+export type Clip = { img: Image; x: number; y: number; mask?: Uint8Array };
 
 export type DialogKind =
   | 'new'
@@ -265,6 +268,75 @@ export class Editor {
   /** Finishes text being typed before anything that would leave it behind. */
   finishText(): void {
     if (this.textEdit) this.textCommitHook?.();
+    this.settleFloating();
+  }
+
+  // ---------- floating pixels (pasted or lifted, not placed yet) ----------
+  /** Pixels hovering above the layer; see floating.ts. */
+  floating = $state.raw<Floating | null>(null);
+
+  /** The floating pixels of this document, lifting the selected pixels first when there are none. */
+  liftSelection(): Floating | null {
+    const fl = this.floating;
+    if (fl && fl.owner === this.doc) return fl;
+    this.settleFloating();
+    const sel = this.doc.selection;
+    const mask = sel ? maskImage(sel) : null;
+    if (!sel || !mask) return null;
+    const layers = this.editableSelectedLayers();
+    if (!layers.length) {
+      this.toast('layers.lockedCannotDraw');
+      return null;
+    }
+    const grids = layers.map((l) => celOf(this.doc, l).grid);
+    const next = new Floating('history.move', grids, grids.map((g) => extract(g, sel)), mask, sel, sel, new Transaction('history.move'), this.doc);
+    this.floating = next;
+    return next;
+  }
+
+  /** Redraws the floating pixels after their box, turn or flips changed. */
+  updateFloating(final = false): void {
+    const fl = this.floating;
+    if (!fl) return;
+    const sel = fl.apply(this.markDirty, this.doc.width, this.doc.height, final);
+    this.doc.selection = sel.isEmpty() ? null : sel;
+    this.overlayRev++;
+    this.selRev++;
+  }
+
+  /** Puts the floating pixels down for good (one undo step). */
+  settleFloating(): void {
+    const fl = this.floating;
+    if (!fl) return;
+    this.floating = null;
+    if (fl.owner !== this.doc) {
+      // its tab is no longer the active one: put it down there without touching this one
+      const tab = this.tabs.find((x) => x.doc === fl.owner);
+      if (tab) {
+        fl.apply(this.markDirty, tab.doc.width, tab.doc.height, true);
+        tab.history.commitPixels(fl.tx, { before: fl.before, after: tab.doc.selection });
+      }
+      return;
+    }
+    if (fl.unchanged) {
+      fl.tx.revert(this.markDirty);
+      return;
+    }
+    if (fl.angle) this.updateFloating(true);
+    this.commit(fl.tx, { before: fl.before, after: this.doc.selection });
+    this.overlayRev++;
+  }
+
+  /** Esc: drops the floating pixels (a paste disappears, moved pixels go back). */
+  cancelFloating(): boolean {
+    const fl = this.floating;
+    if (!fl) return false;
+    this.floating = null;
+    fl.tx.revert(this.markDirty);
+    if (fl.owner === this.doc) this.doc.selection = fl.before;
+    this.overlayRev++;
+    this.selRev++;
+    return true;
   }
 
   pixelPerfect = $state(true);
@@ -396,6 +468,8 @@ export class Editor {
 
   /** Removes the tab without asking (the caller has already asked). */
   dropTab(i: number): void {
+    // floating pixels of a tab that is closed without saving are dropped with it
+    if (this.floating && this.floating.owner === this.tabs[i]?.doc) this.floating = null;
     const tabs = [...this.tabs];
     tabs.splice(i, 1);
     this.saveView();
@@ -668,6 +742,8 @@ export class Editor {
 
   /** The tutorial is showing. */
   tourOpen = $state(false);
+  /** patch notes window: the versions to show (null = closed) */
+  notesOpen = $state<string[] | null>(null);
 
   /** Opens the tutorial (with a small practice picture when nothing is open, so there is a canvas). */
   startTour(): void {
@@ -803,6 +879,7 @@ export class Editor {
   }
 
   commit(tx: Transaction, sel?: { before: Selection | null; after: Selection | null }): void {
+    if (this.floating && this.floating.tx !== tx) this.settleFloating();
     this.snapToPalette(tx);
     if (this.history.commitPixels(tx, sel)) {
       this.histRev++;
@@ -882,6 +959,7 @@ export class Editor {
   }
 
   undo(): void {
+    this.settleFloating();
     const label = this.history.undo(this.doc, this.markDirty);
     if (!label) return;
     this.afterHistory();
@@ -889,6 +967,7 @@ export class Editor {
   }
 
   redo(): void {
+    this.settleFloating();
     const label = this.history.redo(this.doc, this.markDirty);
     if (!label) return;
     this.afterHistory();
@@ -896,6 +975,7 @@ export class Editor {
   }
 
   historyJump(applied: number): void {
+    this.settleFloating();
     if (this.history.jumpTo(this.doc, applied, this.markDirty)) this.afterHistory();
   }
 
@@ -909,6 +989,7 @@ export class Editor {
   }
 
   structural(label: string, change: () => void, extraBytes = 0) {
+    this.settleFloating();
     this.history.structural(this.doc, label, change, extraBytes);
     this.bump();
   }
@@ -1314,6 +1395,7 @@ export class Editor {
   }
 
   setSelection(sel: Selection | null, label = 'history.select'): void {
+    this.settleFloating();
     const before = this.doc.selection;
     if (before === sel) return;
     if (before) this.tab.lastSelection = before;
@@ -1506,9 +1588,12 @@ export class Editor {
       this.toast('layers.noPixelLayer');
       return false;
     }
-    const img = extract(celOf(this.doc, n).grid, this.doc.selection);
+    const sel = this.doc.selection;
+    const img = extract(celOf(this.doc, n).grid, sel);
     if (!img) return false;
-    this.clip = { img, x: img.x, y: img.y };
+    const mask = new Uint8Array(img.width * img.height).fill(1);
+    if (sel) for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) mask[y * img.width + x] = sel.mask[(img.y + y) * sel.width + img.x + x];
+    this.clip = { img, x: img.x, y: img.y, mask };
     this.clipFresh = true;
     if (cut) {
       if (isEffectivelyLocked(this.doc, n)) this.toast('layers.lockedCannotDraw');
@@ -1535,13 +1620,14 @@ export class Editor {
       if (clip.img.width > d.width) x = 0;
       if (clip.img.height > d.height) y = 0;
     }
-    const sel = new Selection(d.width, d.height);
-    for (let j = 0; j < clip.img.height; j++)
-      for (let i = 0; i < clip.img.width; i++)
-        if (clip.img.data[(j * clip.img.width + i) * 4 + 3] && x + i >= 0 && y + j >= 0 && x + i < d.width && y + j < d.height) sel.mask[(y + j) * d.width + x + i] = 1;
-    sel.recomputeBounds();
-    const after = sel.isEmpty() ? null : sel;
+    // the selection is the whole copied area (painted or not), placed where the paste goes
+    const W = clip.img.width, H = clip.img.height;
+    const maskImg = { x, y, width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+    for (let i = 0; i < W * H; i++) if (clip.mask ? clip.mask[i] : 1) maskImg.data[i * 4 + 3] = 255;
+    const placed = { ...clip.img, x, y };
     if (asNewLayer) {
+      const sel = selectionFrom(maskImg, d.width, d.height);
+      const after = sel.isEmpty() ? null : sel;
       const layer = newPixelLayer(t('layers.pastedName'), d.frames, d.width, d.height);
       const tx = new Transaction('history.pasteNewLayer');
       stamp(celOf(d, layer).grid, tx, clip.img, x, y);
@@ -1556,27 +1642,32 @@ export class Editor {
     }
     const layer = this.drawableLayer();
     if (!layer) return;
-    this.pixelEdit('history.paste', [layer], (g, tx) => stamp(g, tx, clip.img, x, y), { before: d.selection, after });
+    // floats above the layer until it is placed (Enter, another tool, another selection) or dropped (Esc)
+    this.settleFloating();
+    const grid = celOf(d, layer).grid;
+    this.floating = new Floating('history.paste', [grid], [placed], maskImg, null, d.selection, new Transaction('history.paste'), d);
+    this.updateFloating();
+    this.histRev++;
   }
 
   /** Moves the selected pixels (or whole layers) by (dx, dy): arrow keys. */
   nudge(dx: number, dy: number): void {
+    if (this.doc.selection) {
+      const fl = this.liftSelection();
+      if (!fl) return;
+      fl.box = { ...fl.box, x: fl.box.x + dx, y: fl.box.y + dy };
+      this.updateFloating();
+      return;
+    }
     const layers = this.editableSelectedLayers();
     if (!layers.length) return;
-    const sel = this.doc.selection;
-    const after = sel ? sel.translated(dx, dy) : null;
-    this.pixelEdit(
-      'history.move',
-      layers,
-      (g, tx) => {
-        const img = extract(g, sel);
-        if (!img) return null;
-        clearArea(g, tx, sel);
-        stamp(g, tx, img, img.x + dx, img.y + dy);
-        return { x: 0, y: 0, w: g.width, h: g.height };
-      },
-      sel ? { before: sel, after: after && !after.isEmpty() ? after : null } : undefined
-    );
+    this.pixelEdit('history.move', layers, (g, tx) => {
+      const img = extract(g, null);
+      if (!img) return null;
+      clearArea(g, tx, null);
+      stamp(g, tx, img, img.x + dx, img.y + dy);
+      return { x: 0, y: 0, w: g.width, h: g.height };
+    });
   }
 
   // ---------- frames (animation mode) ----------
@@ -1952,6 +2043,15 @@ export class Editor {
 
   /** Shift+H / Shift+V: flips the selected pixels, or the active layers when nothing is selected. */
   flip(axis: 'h' | 'v'): void {
+    if (this.doc.selection?.bounds) {
+      const fl = this.liftSelection();
+      if (!fl) return;
+      if (fl.angle) fl.bake();
+      if (axis === 'h') fl.flipH = !fl.flipH;
+      else fl.flipV = !fl.flipV;
+      this.updateFloating();
+      return;
+    }
     const layers = this.editableSelectedLayers();
     if (!layers.length) return;
     const sel = this.doc.selection;
