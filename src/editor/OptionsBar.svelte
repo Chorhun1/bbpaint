@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ColorField from '../ui/ColorField.svelte';
   // Shared drawing options (SPEC 4.4-1) on the right end; the selection size and quick actions on
   // the left. Per-tool options live in the left/right tool panels.
   import { t } from '../i18n';
@@ -54,7 +55,8 @@
 <svelte:window
   onpointerdown={(e) => {
     const el = e.target as HTMLElement;
-    if (!el.closest?.('.mirror-menu-wrap')) mirrorMenu = bgMenu = false;
+    // the colour picker opened from the menu lives outside it (on top of everything)
+    if (!el.closest?.('.mirror-menu-wrap') && !el.closest?.('.cpop, .cpop-back')) mirrorMenu = bgMenu = false;
   }} />
 
 <div class="opts">
@@ -125,8 +127,8 @@
         <div class="menu bgmenu" role="menu">
           {#if settings.v.canvasBg === 'checker'}
             <div class="bgrow">
-              <input type="color" aria-label={t('shared.checkA')} title={t('shared.checkA')} value={settings.v.checkerA} oninput={(e) => settings.set({ checkerA: (e.currentTarget as HTMLInputElement).value })} />
-              <input type="color" aria-label={t('shared.checkB')} title={t('shared.checkB')} value={settings.v.checkerB} oninput={(e) => settings.set({ checkerB: (e.currentTarget as HTMLInputElement).value })} />
+              <ColorField label={t('shared.checkA')} value={settings.v.checkerA} onchange={(h) => settings.set({ checkerA: h })} />
+              <ColorField label={t('shared.checkB')} value={settings.v.checkerB} onchange={(h) => settings.set({ checkerB: h })} />
               {#each [4, 8, 16] as n (n)}
                 <button class="sz" class:on={settings.v.checkerSize === n} title={t('shared.checkSize', { n })} aria-label={t('shared.checkSize', { n })} onclick={() => settings.set({ checkerSize: n })}>{n}</button>
               {/each}
@@ -138,7 +140,7 @@
             </div>
           {:else}
             <div class="bgrow">
-              <input type="color" aria-label={t('shared.bgSolidColor')} title={t('shared.bgSolidColor')} value={settings.v.canvasBgColor} oninput={(e) => settings.set({ canvasBgColor: (e.currentTarget as HTMLInputElement).value })} />
+              <ColorField label={t('shared.bgSolidColor')} value={settings.v.canvasBgColor} onchange={(h) => settings.set({ canvasBgColor: h })} />
               {#each SOLID_PRESETS as c (c)}
                 <button class="pre" title={c} aria-label={c} style:background={c} onclick={() => settings.set({ canvasBgColor: c })}></button>
               {/each}
@@ -240,15 +242,6 @@
   }
   .bgrow + .bgrow {
     margin-top: 6px;
-  }
-  .bgrow input[type='color'] {
-    width: 28px;
-    height: 24px;
-    padding: 0;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    background: none;
-    cursor: pointer;
   }
   .bgrow .pre {
     width: 22px;

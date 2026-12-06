@@ -3,6 +3,24 @@
 </script>
 
 <script lang="ts">
+  let mainEl: HTMLDivElement | undefined = $state();
+  // a maximized panel (` key) covers exactly the work area
+  $effect(() => {
+    const el = mainEl;
+    if (!el || !layout.maximized || layout.maximized === 'canvas') return;
+    const put = () => {
+      const r = el.getBoundingClientRect();
+      const st = document.documentElement.style;
+      st.setProperty('--max-l', `${r.left}px`);
+      st.setProperty('--max-t', `${r.top}px`);
+      st.setProperty('--max-w', `${r.width}px`);
+      st.setProperty('--max-h', `${r.height}px`);
+    };
+    put();
+    const ro = new ResizeObserver(put);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
   import PatchNotes from './dialogs/PatchNotes.svelte';
   import { APP_VERSION, unseenNotes } from './patchNotes';
   // The editing window: menu, document tabs, shared options bar, tool bar, canvas, docked panels
@@ -341,6 +359,7 @@
         },
         cmd('view.gray'),
         cmd('view.flip'),
+        cmd('view.maximize'),
         sep,
         cmd('view.grid'),
         cmd('view.pixelGrid'),
@@ -512,6 +531,7 @@
 </script>
 
 <svelte:window
+  onpointermove={(e) => layout.trackPointer(e.clientX, e.clientY)}
   onpointerdowncapture={(e) => {
     // pressing anywhere else finishes a field being typed in (no Enter needed): some places
     // (the canvas, sliders) keep focus from moving, so the field would never notice otherwise
@@ -536,13 +556,26 @@
   {:else}
     <TabBar />
     <OptionsBar />
-    <div class="main">
+    <div class="main" class:maxcanvas={layout.maximized === 'canvas'} bind:this={mainEl}>
       <DockArea dock="leftOuter" />
       <DockArea dock="left" />
       {#if tb === 'left'}<div class="tools v l"><ToolBar {iconVersion} /></div>{/if}
       <div class="center">
         {#if tb === 'top'}<div class="tools h t"><ToolBar {iconVersion} horizontal /></div>{/if}
-        <div class="canvas"><Canvas {spaceDown} {altDown} {shiftDown} {ctrlDown} /></div>
+        <DockArea dock="top" />
+        <div class="canvas">
+          <Canvas {spaceDown} {altDown} {shiftDown} {ctrlDown} />
+          {#if layout.drag}
+            <!-- dragging a panel: drop it on an edge of the canvas to dock it on that side -->
+            <div class="edgedrop" aria-hidden="true">
+              {#each [['left', 'l'], ['right', 'r'], ['top', 't'], ['bottom', 'b']] as [d, c] (d)}
+                <div class="ez {c}" class:on={layout.hoverTarget?.kind === 'dock' && layout.hoverTarget.dock === d} data-drop-dock={d} data-after={d === 'left' || d === 'top' ? '1' : '0'}>
+                  <span>{t(`panels.dock_${d}`)}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
         {#if tb === 'bottom'}<div class="tools h b"><ToolBar {iconVersion} horizontal /></div>{/if}
         <DockArea dock="bottom" />
       </div>
@@ -637,9 +670,65 @@
     flex-direction: column;
   }
   .canvas {
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;
+  }
+  /* ` on the canvas: every dock steps aside (kept alive, just not shown) */
+  .main.maxcanvas :global(.dock) {
+    display: none;
+  }
+  .edgedrop {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+  }
+  .ez {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    pointer-events: auto;
+    border: 2px dashed color-mix(in srgb, var(--ui-accent) 55%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+    color: var(--ui-text);
+    font-weight: 600;
+    transition: background 0.1s;
+  }
+  .ez span {
+    padding: 4px 10px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--ui-panel) 85%, transparent);
+  }
+  .ez.on {
+    background: color-mix(in srgb, var(--ui-accent) 38%, transparent);
+    border-color: var(--ui-accent);
+  }
+  .ez.l {
+    left: 8px;
+    top: 22%;
+    bottom: 22%;
+    width: 18%;
+  }
+  .ez.r {
+    right: 8px;
+    top: 22%;
+    bottom: 22%;
+    width: 18%;
+  }
+  .ez.t {
+    top: 8px;
+    left: 22%;
+    right: 22%;
+    height: 18%;
+  }
+  .ez.b {
+    bottom: 8px;
+    left: 22%;
+    right: 22%;
+    height: 18%;
   }
   .tools {
     flex: none;

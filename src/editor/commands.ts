@@ -147,6 +147,7 @@ export const COMMANDS: Command[] = [
   { id: 'view.actual', label: 'menu.actualSize', group: 'menu.view', keys: ['Ctrl+1'], run: () => ed.zoomTo(1), enabled: hasDoc },
   { id: 'view.center', label: 'menu.center', group: 'menu.view', keys: ['Shift+B'], run: () => ed.center(), enabled: hasDoc },
   { id: 'view.gray', label: 'menu.grayView', group: 'menu.view', keys: [], run: () => toggle('grayView'), checked: () => ed.grayView },
+  { id: 'view.maximize', label: 'menu.maximizePanel', group: 'menu.view', keys: ['`'], run: () => layout.toggleMaximize(), checked: () => !!layout.maximized },
   { id: 'view.flip', label: 'menu.flipView', group: 'menu.view', keys: ['Shift+M'], run: () => toggle('flipView'), checked: () => ed.flipView },
   { id: 'view.grid', label: 'menu.grid', group: 'menu.view', keys: ["Ctrl+'"], run: () => toggle('showGrid'), checked: () => ed.showGrid },
   { id: 'view.pixelGrid', label: 'menu.pixelGrid', group: 'menu.view', keys: ['Ctrl+H'], run: () => toggle('showPixelGrid'), checked: () => ed.showPixelGrid },

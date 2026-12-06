@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ColorField from '../../ui/ColorField.svelte';
   // Grow / shrink / border selection (one number), the question window, about and the shortcut list.
   import { onMount } from 'svelte';
   import { t } from '../../i18n';
@@ -111,7 +112,7 @@
     <div class="lcgrid">
       {#each settings.v.labelColors as c, i (i)}
         <label class="lcell">
-          <input type="color" value={c} oninput={(e) => setLabel(i, (e.currentTarget as HTMLInputElement).value)} />
+          <ColorField value={c} label={t('labels.n', { n: i + 1 })} width={36} height={26} onchange={(h) => setLabel(i, h)} />
           <span>{i + 1}</span>
         </label>
       {/each}
@@ -200,15 +201,6 @@
     gap: 2px;
     color: var(--ui-text-dim);
     font-size: 0.9em;
-    cursor: pointer;
-  }
-  .lcell input {
-    width: 36px;
-    height: 26px;
-    padding: 0;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    background: none;
     cursor: pointer;
   }
   .presets {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ColorField from '../../ui/ColorField.svelte';
   // Settings (SPEC 4.14): search box on top, sections on the left. Every change applies at once
   // and is saved.
   import { onMount } from 'svelte';
@@ -221,7 +222,7 @@
           {#each COLOR_TOKENS as k (k)}
             {#if show(`theme.tokens.${k}`, 'colors') || show('settings.colors', 'colors')}
               <label class="crow">
-                <input type="color" value={toHex6(colors[k])} oninput={(e) => setColor(k, (e.currentTarget as HTMLInputElement).value)} />
+                <ColorField value={toHex6(colors[k])} label={t(`theme.tokens.${k}`)} onchange={(h) => setColor(k, h)} />
                 <span>{t(`theme.tokens.${k}`)}</span>
                 <code>{colors[k]}</code>
               </label>
@@ -255,21 +256,21 @@
           <div class="row">
             <span class="lbl">{t('settings.canvasBg')}</span>
             <Seg label={t('settings.canvasBg')} options={[{ value: 'checker', label: t('settings.bgChecker') }, { value: 'solid', label: t('settings.bgSolid') }]} value={v.canvasBg} onchange={(x) => set({ canvasBg: x })} />
-            {#if v.canvasBg === 'solid'}<input type="color" value={v.canvasBgColor} oninput={(e) => set({ canvasBgColor: (e.currentTarget as HTMLInputElement).value })} />{/if}
+            {#if v.canvasBg === 'solid'}<ColorField value={v.canvasBgColor} label={t('settings.bgSolid')} onchange={(h) => set({ canvasBgColor: h })} />{/if}
           </div>
         {/if}
         {#if show('settings.checker', 'canvas')}
           <div class="row">
             <span class="lbl">{t('settings.checker')}</span>
-            <input type="color" value={v.checkerA} oninput={(e) => set({ checkerA: (e.currentTarget as HTMLInputElement).value })} aria-label={t('settings.checkerA')} />
-            <input type="color" value={v.checkerB} oninput={(e) => set({ checkerB: (e.currentTarget as HTMLInputElement).value })} aria-label={t('settings.checkerB')} />
+            <ColorField value={v.checkerA} label={t('settings.checkerA')} onchange={(h) => set({ checkerA: h })} />
+            <ColorField value={v.checkerB} label={t('settings.checkerB')} onchange={(h) => set({ checkerB: h })} />
             <NumberField label={t('settings.cellSize')} unit={t('units.px')} min={2} max={64} width={64} value={v.checkerSize} onchange={(x) => set({ checkerSize: x })} />
           </div>
         {/if}
         {#if show('settings.grid', 'canvas')}
           <div class="row">
             <span class="lbl">{t('settings.grid')}</span>
-            <input type="color" value={toHex6(v.gridColor)} oninput={(e) => set({ gridColor: (e.currentTarget as HTMLInputElement).value })} aria-label={t('settings.gridColor')} />
+            <ColorField value={toHex6(v.gridColor)} label={t('settings.gridColor')} onchange={(h) => set({ gridColor: h })} />
             <NumberField label={t('fields.width')} unit={t('units.px')} min={1} max={512} width={64} value={v.gridW} onchange={(x) => set({ gridW: x })} />
             <NumberField label={t('fields.height')} unit={t('units.px')} min={1} max={512} width={64} value={v.gridH} onchange={(x) => set({ gridH: x })} />
           </div>
@@ -277,7 +278,7 @@
         {#if show('settings.brushCursor', 'canvas')}
           <div class="row">
             <span class="lbl">{t('settings.brushCursor')}</span>
-            <input type="color" value={v.brushCursorColor} disabled={v.brushCursorInvert} oninput={(e) => set({ brushCursorColor: (e.currentTarget as HTMLInputElement).value })} aria-label={t('settings.brushCursor')} />
+            <ColorField value={v.brushCursorColor} disabled={v.brushCursorInvert} label={t('settings.brushCursor')} onchange={(h) => set({ brushCursorColor: h })} />
             <Check label={t('settings.brushCursorInvert')} checked={v.brushCursorInvert} onchange={(x) => set({ brushCursorInvert: x })} />
           </div>
         {/if}
@@ -506,15 +507,6 @@
     margin-left: auto;
     color: var(--ui-text-dim);
     font-size: 0.9em;
-  }
-  input[type='color'] {
-    width: 30px;
-    height: 22px;
-    padding: 0;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    background: none;
-    cursor: pointer;
   }
   .themes {
     display: flex;

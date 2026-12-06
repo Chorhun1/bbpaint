@@ -366,7 +366,8 @@
     "animationMode": "Animation mode",
     "importAnim": "Import animation",
     "newAdjust": "New adjustment layer",
-    "brushSlots": "Brush presets"
+    "brushSlots": "Brush presets",
+    "maximizePanel": "Maximize panel (` key, again to restore)"
   },
   "newDoc": {
     "title": "New",
@@ -787,7 +788,11 @@
     "brushes": "Brushes",
     "lockPanel": "Lock this panel (no moving or closing)",
     "unlockPanel": "Unlock this panel",
-    "lockedTip": "{name}: locked panel"
+    "lockedTip": "{name}: locked panel",
+    "dock_left": "Dock left",
+    "dock_right": "Dock right",
+    "dock_top": "Dock on top",
+    "dock_bottom": "Dock at the bottom"
   },
   "props": {
     "title": "Project properties",
@@ -1658,6 +1663,17 @@
     "ok": "OK",
     "menu": "What's new",
     "current": "Current",
-    "v0_1_1": "Pasted pixels and moved selections now float above the picture: nothing underneath is erased as they pass. Enter places them, Esc cancels.\nA paste keeps the whole copied selection area and selects it again.\nNew buttons in the options bar flip the selection horizontally or vertically (Shift+H, Shift+V).\nThe size of a selection is shown next to the pointer while you draw it.\nCtrl+Shift+click a pixel to jump to the layer it is on (like Clip Studio). With the selection tools only a click picks; a drag still intersects.\nNew setup: install location, space needed and desktop shortcut on one screen, and new versions now install as updates.\nKeys in the shortcut editor keep their size when Ctrl, Shift or Alt is pressed.\nA button left of the mirror buttons makes the paint bucket and the selection tools follow the mirror too.\nEnglish and Japanese (Settings > General > Language).\nCtrl+wheel changes the brush size (change it in Settings > Shortcuts > Brush size).\nOne button switches between a see-through and a solid canvas background; the one next to it sets the colours.\nUninstalling with 'delete app data' now also removes settings and palettes."
+    "v0_1_1": "Pasted pixels and moved selections now float above the picture: nothing underneath is erased as they pass. Enter places them, Esc cancels.\nA paste keeps the whole copied selection area and selects it again.\nNew buttons in the options bar flip the selection horizontally or vertically (Shift+H, Shift+V).\nThe size of a selection is shown next to the pointer while you draw it.\nCtrl+Shift+click a pixel to jump to the layer it is on (like Clip Studio). With the selection tools only a click picks; a drag still intersects.\nNew setup: install location, space needed and desktop shortcut on one screen, and new versions now install as updates.\nKeys in the shortcut editor keep their size when Ctrl, Shift or Alt is pressed.\nA button left of the mirror buttons makes the paint bucket and the selection tools follow the mirror too.\nEnglish and Japanese (Settings > General > Language).\nCtrl+wheel changes the brush size (change it in Settings > Shortcuts > Brush size).\nOne button switches between a see-through and a solid canvas background; the one next to it sets the colours.\nUninstalling with 'delete app data' now also removes settings and palettes.\nEvery colour picker now works like Photoshop's: a big square, a vertical hue strip, new and original colour, H S B and R G B, hex code, a screen eyedropper, OK and Cancel.\nIn the gradient editor (gradient map and others) clicking a colour stop opens the colour picker right below it, with no extra click.\nPress ` to make the panel under the pointer (or the canvas) fill the work area; press again to go back (like After Effects).\nWhile dragging a panel, drop places appear on the left, right, top and bottom of the canvas, so panels can sit on both sides of it. There is a new place above the canvas too.\nWhile Ctrl+wheel changes the brush size, the area the brush covers is outlined at the pointer."
+  },
+  "colorPicker": {
+    "square": "Saturation and brightness",
+    "hue": "Hue",
+    "newOld": "Top: new colour, bottom: original",
+    "old": "Original colour (click to go back)",
+    "hex": "Hex colour code",
+    "ok": "OK",
+    "cancel": "Cancel",
+    "eyedropper": "Pick a colour from the screen",
+    "preview": "Preview"
   }
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   // One dock (left, right or bottom): slots along the dock, stacks side by side inside a slot.
   import { t } from '../../i18n';
-  import { layout, type DockId } from '../layout.svelte';
+  import { horizontalDock, layout, type DockId } from '../layout.svelte';
   import PanelStack from './PanelStack.svelte';
   import { splitterDrag } from './dockDrag';
 
@@ -12,10 +12,10 @@
   /** Docks never take more than their share of the window, whatever the monitor size. */
   const shown = $derived.by(() => {
     if (!d.slots.length) return 34;
-    const max = dock === 'bottom' ? winH * 0.5 : winW * 0.32;
-    return Math.round(Math.max(dock === 'bottom' ? 80 : 150, Math.min(d.size, max)));
+    const max = horizontalDock(dock) ? winH * 0.5 : winW * 0.32;
+    return Math.round(Math.max(horizontalDock(dock) ? 80 : 150, Math.min(d.size, max)));
   });
-  const vertical = $derived(dock !== 'bottom');
+  const vertical = $derived(!horizontalDock(dock));
   const locked = $derived(layout.l.locked);
   const dragging = $derived(!!layout.drag);
   const slotEls: HTMLElement[] = [];
@@ -33,7 +33,7 @@
     splitterDrag(
       e,
       vertical ? 'x' : 'y',
-      (dx) => layout.setDockSize(dock, dock === 'left' || dock === 'leftOuter' ? start + dx : start - dx),
+      (dx) => layout.setDockSize(dock, dock === 'left' || dock === 'leftOuter' || dock === 'top' ? start + dx : start - dx),
       () => layout.save()
     );
   }
@@ -97,7 +97,7 @@
       {#each d.slots as s, i (s.id)}
         <div class="slot" bind:this={slotEls[i]} style:flex={allCollapsed(i) ? '0 0 auto' : `${s.weight} 1 0`}>
           {#each s.stacks as st, j (st.id)}
-            <div class="stackwrap" use:stackRef={{ slot: s.id, i: j }} style:flex="{st.weight} 1 0">
+            <div class="stackwrap" class:maxed={layout.maximized === st.id} use:stackRef={{ slot: s.id, i: j }} style:flex="{st.weight} 1 0">
               <PanelStack stack={st} {dock} slotId={s.id} />
             </div>
             {#if j < s.stacks.length - 1}
@@ -129,7 +129,8 @@
     width: var(--size);
     height: 100%;
   }
-  .dock.bottom {
+  .dock.bottom,
+  .dock.top {
     height: var(--size);
     width: 100%;
   }
@@ -143,6 +144,9 @@
   }
   .dock.bottom {
     border-top: 1px solid var(--ui-border);
+  }
+  .dock.top {
+    border-bottom: 1px solid var(--ui-border);
   }
   .slots {
     flex: 1;
@@ -158,7 +162,8 @@
     min-width: 0;
     min-height: 0;
   }
-  .bottom .slot {
+  .bottom .slot,
+  .top .slot {
     flex-direction: column;
   }
   .stackwrap {
@@ -166,17 +171,30 @@
     min-width: 0;
     min-height: 0;
   }
+  /* ` key: this stack fills the work area (see Editor) */
+  .stackwrap.maxed {
+    position: fixed;
+    left: var(--max-l);
+    top: var(--max-t);
+    width: var(--max-w);
+    height: var(--max-h);
+    z-index: 60;
+    background: var(--ui-bg);
+    box-shadow: 0 0 0 1px var(--ui-accent);
+  }
   .split {
     flex: none;
     background: var(--ui-border);
   }
   .vertical .split.along,
-  .bottom .split.across {
+  .bottom .split.across,
+  .top .split.across {
     height: 3px;
     cursor: row-resize;
   }
   .vertical .split.across,
-  .bottom .split.along {
+  .bottom .split.along,
+  .top .split.along {
     width: 3px;
     cursor: col-resize;
   }
@@ -202,6 +220,13 @@
     bottom: 0;
     width: 6px;
     cursor: col-resize;
+  }
+  .top .edge {
+    bottom: -3px;
+    left: 0;
+    right: 0;
+    height: 6px;
+    cursor: row-resize;
   }
   .bottom .edge {
     top: -3px;

@@ -3,7 +3,7 @@
   // collapse and close buttons. The left/right tool option panels get blue/orange headers.
   import { t } from '../../i18n';
   import Icon from '../../ui/Icon.svelte';
-  import { layout, type DockId, type PanelId, type Stack } from '../layout.svelte';
+  import { horizontalDock, layout, type DockId, type PanelId, type Stack } from '../layout.svelte';
   import { pressTab } from './dockDrag';
   import { openPanelWindow } from '../remote';
   import PanelBody from './PanelBody.svelte';
@@ -26,7 +26,7 @@
 </script>
 
 <section
-  class="stack {dock === 'bottom' ? 'h' : 'v'}"
+  class="stack {horizontalDock(dock) ? 'h' : 'v'}"
   class:collapsed={stack.collapsed}
   data-drop-stack={stack.id}
   data-drop-slot={slotId}

@@ -4,7 +4,7 @@
   // multi-selected (Ctrl / Shift) and dragged above, below or into groups.
   import { t } from '../../i18n';
   import { editor as ed, labelColor, satellitePanel } from '../state.svelte';
-  import { layout, type DockId } from '../layout.svelte';
+  import { layout, type DockId, horizontalDock } from '../layout.svelte';
   import { settings } from '../settings.svelte';
   import type { LayerNode } from '../../model/doc';
   import { BLEND_MODES, type Blend } from '../../model/blend';
@@ -15,7 +15,7 @@
   import Timeline from './Timeline.svelte';
 
   let { dock = 'bottom' }: { dock?: DockId } = $props();
-  const vertical = $derived(dock !== 'bottom');
+  const vertical = $derived(!horizontalDock(dock));
   function flipOrientation() {
     layout.drop('layers', { kind: 'dock', dock: vertical ? 'bottom' : 'right', after: true });
   }

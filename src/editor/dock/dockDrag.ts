@@ -1,6 +1,6 @@
 // Dragging a panel tab to another place (SPEC 4.11). Drop zones are found from the element under
 // the pointer: stacks carry data-drop-stack / data-drop-slot / data-drop-dock attributes.
-import { layout, type DockId, type DropTarget, type PanelId } from '../layout.svelte';
+import { horizontalDock, layout, type DockId, type DropTarget, type PanelId } from '../layout.svelte';
 import { settings } from '../settings.svelte';
 
 function targetAt(x: number, y: number): DropTarget | null {
@@ -13,7 +13,7 @@ function targetAt(x: number, y: number): DropTarget | null {
   const r = st.getBoundingClientRect();
   const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
   const dock = st.dataset.dock as DockId;
-  const vertical = dock !== 'bottom'; // slots run top to bottom in side docks
+  const vertical = !horizontalDock(dock); // slots run top to bottom in side docks
   const along = vertical ? fy : fx; // position along the dock
   const across = vertical ? fx : fy; // position across the dock
   const slotId = st.dataset.dropSlot!;

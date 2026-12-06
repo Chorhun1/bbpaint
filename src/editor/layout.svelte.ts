@@ -5,8 +5,10 @@ import { settings } from './settings.svelte';
 
 export const PANEL_IDS = ['tools', 'color', 'palette', 'brushes', 'layers', 'navigator', 'history'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
-export type DockId = 'leftOuter' | 'left' | 'right' | 'rightOuter' | 'bottom';
-export const DOCK_IDS: DockId[] = ['leftOuter', 'left', 'right', 'rightOuter', 'bottom'];
+export type DockId = 'leftOuter' | 'left' | 'right' | 'rightOuter' | 'top' | 'bottom';
+export const DOCK_IDS: DockId[] = ['leftOuter', 'left', 'right', 'rightOuter', 'top', 'bottom'];
+/** Docks along the top and bottom of the canvas lay their panels out side by side. */
+export const horizontalDock = (d: DockId): boolean => d === 'top' || d === 'bottom';
 export type ToolbarPos = 'left' | 'right' | 'top' | 'bottom';
 
 export type Stack = { id: string; tabs: PanelId[]; active: number; collapsed: boolean; weight: number };
@@ -30,6 +32,7 @@ export function defaultLayout(): Layout {
       leftOuter: { slots: [], size: 240 },
       rightOuter: { slots: [], size: 260 },
       left: { slots: [], size: 220 },
+      top: { slots: [], size: 160 },
       right: {
         size: 392,
         slots: [slot([stack(['tools'])], 0.55), slot([stack(['color'])], 1.55), slot([stack(['palette', 'brushes', 'navigator', 'history'])], 0.8)]
@@ -54,6 +57,22 @@ export type DropTarget =
 class LayoutStore {
   l = $state<Layout>(defaultLayout());
   drag = $state<{ panel: PanelId; fromStack: string } | null>(null);
+  /** ` key (like After Effects): a panel stack (its id) or the canvas fills the work area. */
+  maximized = $state<string | null>(null);
+  private pointer = { x: -1, y: -1 };
+  trackPointer(x: number, y: number): void {
+    this.pointer = { x, y };
+  }
+  /** Fills the work area with the panel under the pointer (or the canvas); again to go back. */
+  toggleMaximize(): void {
+    if (this.maximized) {
+      this.maximized = null;
+      return;
+    }
+    const el = document.elementFromPoint(this.pointer.x, this.pointer.y) as HTMLElement | null;
+    const st = el?.closest<HTMLElement>('[data-drop-stack]');
+    this.maximized = st?.dataset.dropStack ?? 'canvas';
+  }
   hoverTarget = $state<DropTarget | null>(null);
 
   load(): void {
@@ -74,6 +93,7 @@ class LayoutStore {
     // layouts saved before the outer docks and windows existed
     l.docks.leftOuter ??= { slots: [], size: 240 };
     l.docks.rightOuter ??= { slots: [], size: 260 };
+    l.docks.top ??= { slots: [], size: 160 };
     l.windows = Array.isArray(l.windows) ? l.windows : [];
     const seen = new Set<string>();
     for (const w of l.windows) seen.add(w.panel);
@@ -223,7 +243,7 @@ class LayoutStore {
   }
 
   setDockSize(dock: DockId, size: number): void {
-    const min = dock === 'bottom' ? 80 : 160;
+    const min = horizontalDock(dock) ? 80 : 160;
     this.l.docks[dock].size = Math.max(min, Math.min(1400, Math.round(size)));
   }
 

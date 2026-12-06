@@ -1,16 +1,29 @@
 <script lang="ts">
   // Gradient bar with colour stops, used by the gradient, gradient map and outline effects.
   // Click the bar to add a stop, drag a stop to move it, drag it down off the bar (or right-click)
-  // to remove it. The picked stop's colour and position are edited below the bar.
+  // to remove it. The picked stop's position and opacity are edited below the bar, and its colour
+  // right there in the colour picker (no extra click, like Photoshop's gradient editor).
+  import { untrack } from 'svelte';
   import { t } from '../i18n';
   import NumberField from './NumberField.svelte';
+  import ColorPicker from './ColorPicker.svelte';
   import Select from './Select.svelte';
   import { stopColor, sortStops, type Stop } from '../model/effects';
-  import { toHex, parseHex, type RGBA } from '../model/color';
+  import type { RGBA } from '../model/color';
 
   let { stops, onchange, left, right }: { stops: Stop[]; onchange: (s: Stop[]) => void; left?: RGBA; right?: RGBA } = $props();
 
   let picked = $state(0);
+  /** colour of the picked stop when it was picked (the picker's 'old' swatch) */
+  let pickedFrom = $state<[number, number, number] | null>(null);
+  $effect(() => {
+    const i = picked;
+    // only when another stop is picked, not on every colour change
+    untrack(() => {
+      const st = stops[Math.min(i, stops.length - 1)];
+      pickedFrom = st ? [st.color[0], st.color[1], st.color[2]] : null;
+    });
+  });
   let bar: HTMLDivElement;
   const sorted = $derived(stops);
 
@@ -137,7 +150,6 @@
   </div>
   <div class="row">
     {#if cur}
-      <input type="color" aria-label={t('gradientEditor.color')} value={toHex(cur.color, false).slice(0, 7)} oninput={(e) => { const c = parseHex((e.currentTarget as HTMLInputElement).value); if (c) emit(stops.map((s, k) => (k === picked ? { ...s, color: [c[0], c[1], c[2], s.color[3]] as RGBA } : s))); }} />
       {#key picked + ':' + Math.round(cur.pos * 1000) + ':' + cur.color[3]}
         <NumberField label={t('gradientEditor.pos')} unit="%" min={0} max={100} width={64} value={Math.round(cur.pos * 100)} onchange={(v) => emit(stops.map((s, k) => (k === picked ? { ...s, pos: v / 100 } : s)))} />
         <NumberField label={t('gradientEditor.alpha')} min={0} max={255} width={58} value={cur.color[3]} onchange={(v) => emit(stops.map((s, k) => (k === picked ? { ...s, color: [s.color[0], s.color[1], s.color[2], v] as RGBA } : s)))} />
@@ -145,6 +157,15 @@
       <button class="btn small" disabled={stops.length <= 2} onclick={() => remove(picked)}>{t('gradientEditor.remove')}</button>
     {/if}
   </div>
+  {#if cur}
+    <div class="picker">
+      <ColorPicker
+        size={176}
+        rgb={[cur.color[0], cur.color[1], cur.color[2]]}
+        old={pickedFrom ?? undefined}
+        onchange={(c) => emit(stops.map((s, k) => (k === picked ? { ...s, color: [c[0], c[1], c[2], s.color[3]] as RGBA } : s)))} />
+    </div>
+  {/if}
   <div class="row">
     <Select
       label={t('gradientEditor.presets')}
@@ -221,14 +242,10 @@
     gap: 6px;
     flex-wrap: wrap;
   }
-  input[type='color'] {
-    width: 34px;
-    height: 24px;
-    padding: 0;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    background: none;
-    cursor: pointer;
+  .picker {
+    padding: 8px 0 4px;
+    border-top: 1px solid var(--ui-border);
+    border-bottom: 1px solid var(--ui-border);
   }
   .small {
     height: 24px;

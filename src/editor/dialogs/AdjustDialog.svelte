@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ColorField from '../../ui/ColorField.svelte';
   // Adjustment layer settings: the canvas shows the change while the values move;
   // OK records one undo step, Cancel puts the old values back.
   import { t } from '../../i18n';
@@ -52,7 +53,7 @@
     {:else if p.type === 'tint'}
       <div class="row">
         <span class="lbl">{t('adjust.color')}</span>
-        <input type="color" value={tintHex} aria-label={t('adjust.color')} oninput={(e) => { const c = parseHex((e.target as HTMLInputElement).value); if (c) set({ a: (c[0] << 16) | (c[1] << 8) | c[2] }); }} />
+        <ColorField value={tintHex} label={t('adjust.color')} onchange={(h) => { const c = parseHex(h); if (c) set({ a: (c[0] << 16) | (c[1] << 8) | c[2] }); }} />
       </div>
       <div class="row"><span class="lbl">{t('adjust.strength')}</span><NumberField unit={t('units.percent')} min={0} max={100} width={80} value={p.b} onchange={(v) => set({ b: v })} /></div>
     {:else if p.type === 'threshold'}

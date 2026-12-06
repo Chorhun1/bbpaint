@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ColorField from '../../ui/ColorField.svelte';
   // Effect window (SPEC 4.9). Left: a preview of the whole picture with the effect applied (the
   // canvas shows it too). Some effects are placed right on the preview: drag to rotate, to place
   // a gradient, to move, to aim a shadow. Right: the values. Bottom: what to apply it to.
@@ -453,7 +454,7 @@
 {/snippet}
 
 {#snippet colorField(label: string, key: string)}
-  <div class="row"><span class="lbl">{label}</span><input type="color" aria-label={label} value={color(key)} oninput={(e) => setColor(key, (e.currentTarget as HTMLInputElement).value)} /></div>
+  <div class="row"><span class="lbl">{label}</span><ColorField {label} value={color(key)} onchange={(h) => setColor(key, h)} /></div>
 {/snippet}
 
 <Dialog title={t(`effects.${id}`)} {onclose} onapply={apply} width={dialogWidth}>
@@ -587,7 +588,7 @@
           {@const st = p.stops as Stop[]}
           <div class="row">
             <span class="lbl">{t('effects.color')}</span>
-            <input type="color" aria-label={t('effects.color')} value={toHex(st[0].color, false).slice(0, 7)} oninput={(e) => { const c = parseHex((e.currentTarget as HTMLInputElement).value); if (c) p.stops = [{ pos: 0, color: [c[0], c[1], c[2], 255] }, ...st.slice(1)]; }} />
+            <ColorField label={t('effects.color')} value={toHex(st[0].color, false).slice(0, 7)} onchange={(h) => { const c = parseHex(h); if (c) p.stops = [{ pos: 0, color: [c[0], c[1], c[2], 255] }, ...st.slice(1)]; }} />
             <button class="btn small" onclick={() => (p.stops = [{ pos: 0, color: [...ed.leftColor] as RGBA }, ...st.slice(1)])}>{t('effects.useLeft')}</button>
           </div>
         {/if}
@@ -720,15 +721,6 @@
     border-color: var(--ui-accent);
     color: var(--ui-text);
     background: color-mix(in srgb, var(--ui-accent) 22%, var(--ui-input-bg));
-  }
-  input[type='color'] {
-    width: 34px;
-    height: 24px;
-    padding: 0;
-    border: 1px solid var(--ui-border);
-    border-radius: 3px;
-    background: none;
-    cursor: pointer;
   }
   .curve {
     display: block;

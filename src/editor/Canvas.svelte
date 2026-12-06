@@ -182,6 +182,7 @@
     void ed.maskEdit;
     void ed.flipView;
     void ed.brushAdjust;
+    void sizeHud;
     void ed.leftBrush;
     void ed.rightBrush;
     void ed.leftColor;
@@ -537,6 +538,31 @@
       ctx.lineTo(vw, Y);
       ctx.stroke();
       ctx.restore();
+    }
+
+    // key + wheel resizing: the exact area the brush covers, outlined at the pointer
+    if (sizeHud && hv) {
+      const fp = footprint(ed.leftBrush);
+      const cells = new Set(fp.map((q) => `${q.dx},${q.dy}`));
+      const has = (dx: number, dy: number) => cells.has(`${dx},${dy}`);
+      cctx.save();
+      for (const [lw, col] of [[4, 'rgba(0,0,0,0.6)'], [2, '#fff']] as const) {
+        cctx.lineWidth = lw;
+        cctx.strokeStyle = col;
+        cctx.beginPath();
+        for (const q of fp) {
+          const x0 = ed.docX(hv.x + q.dx), x1 = ed.docX(hv.x + q.dx + 1);
+          const y0 = ed.docY(hv.y + q.dy), y1 = ed.docY(hv.y + q.dy + 1);
+          const [l, r] = x0 < x1 ? [x0, x1] : [x1, x0];
+          if (!has(q.dx, q.dy - 1)) (cctx.moveTo(l, y0), cctx.lineTo(r, y0));
+          if (!has(q.dx, q.dy + 1)) (cctx.moveTo(l, y1), cctx.lineTo(r, y1));
+          const leftDx = ed.flipView ? 1 : -1;
+          if (!has(q.dx + leftDx, q.dy)) (cctx.moveTo(l, y0), cctx.lineTo(l, y1));
+          if (!has(q.dx - leftDx, q.dy)) (cctx.moveTo(r, y0), cctx.lineTo(r, y1));
+        }
+        cctx.stroke();
+      }
+      cctx.restore();
     }
 
     // Alt + right drag readout
@@ -1012,7 +1038,10 @@
       ed.setBrush('left', { size: next });
       sizeHud = { size: ed.brushFor('left').size, x: s.x, y: s.y };
       clearTimeout(sizeHudTimer);
-      sizeHudTimer = window.setTimeout(() => (sizeHud = null), 900);
+      sizeHudTimer = window.setTimeout(() => {
+        sizeHud = null;
+        ed.overlayRev++;
+      }, 900);
       ed.overlayRev++;
       return;
     }
