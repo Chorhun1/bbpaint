@@ -833,6 +833,14 @@
       ed.deselect();
       return;
     }
+    // Ctrl+Shift+click picks the layer with a pixel under the pointer (Clip Studio). Rectangle and
+    // freehand selection keep Ctrl+Shift+drag for "intersect": there only a click without a drag picks.
+    const pick = e.button === 0 && md.ctrl && md.shift && !md.alt;
+    const dragSelect = tool === 'select' || (tool === 'lasso' && ed.opts(side).lassoMode !== 'polygon');
+    if (pick && !dragSelect && !poly.active) {
+      ed.pickLayerAt(p.x, p.y);
+      return;
+    }
     host.setPointerCapture(e.pointerId);
     if (grabsSelection(tool, side, p, md)) {
       const polyLasso = tool === 'lasso' && ed.opts(side).lassoMode === 'polygon';
@@ -906,6 +914,24 @@
       }
       default:
         ed.toast('tools.notReady', { name: t(`tools.${tool}`) });
+    }
+    if (pick && next) {
+      const inner = next;
+      let dragged = false;
+      next = {
+        ...inner,
+        move(q, m, sc) {
+          if (q.x !== p.x || q.y !== p.y) dragged = true;
+          inner.move(q, m, sc);
+        },
+        up(q, m) {
+          if (dragged) inner.up(q, m);
+          else {
+            inner.cancel();
+            ed.pickLayerAt(p.x, p.y);
+          }
+        }
+      };
     }
     session = next;
     sessionKind = next ? 'draw' : null;

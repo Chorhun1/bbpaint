@@ -179,7 +179,7 @@
         {/each}
       {/each}
       <h3>{t('shortcuts.groupMouse')}</h3>
-      {#each ['mouseSpace', 'mouseAltLeft', 'mouseAltRight', 'mouseAltKey', 'mouseShiftBrush', 'mouseSelect', 'mouseWheel'] as k (k)}
+      {#each ['mouseSpace', 'mouseAltLeft', 'mouseAltRight', 'mouseAltKey', 'mouseShiftBrush', 'mouseSelect', 'mousePickLayer', 'mouseWheel'] as k (k)}
         <div class="kr"><span>{t(`shortcuts.${k}`)}</span><span class="keys"><kbd>{t(`shortcuts.${k}Key`)}</kbd></span></div>
       {/each}
     </div>

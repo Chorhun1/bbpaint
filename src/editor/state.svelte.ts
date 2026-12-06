@@ -2176,6 +2176,19 @@ export class Editor {
     return null;
   }
 
+  /** Ctrl+Shift+click (like Clip Studio): makes the top visible layer with a pixel there the active one. */
+  pickLayerAt(x: number, y: number): boolean {
+    if (x < 0 || y < 0 || x >= this.doc.width || y >= this.doc.height) return false;
+    const hit = this.layerAt(x, y);
+    if (!hit) {
+      this.toast('layers.pickNone');
+      return false;
+    }
+    if (hit.id !== this.doc.activeLayerId || this.selectedLayers.size !== 1) this.selectLayer(hit.id);
+    this.toast('layers.picked', { name: hit.name });
+    return true;
+  }
+
   setActiveLayer(id: string): void {
     this.finishText();
     if (id !== this.doc.activeLayerId) this.maskEdit = this.maskView = false;
