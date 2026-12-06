@@ -149,7 +149,10 @@
         // keep the picture where it was relative to the middle (maximising the window keeps it centred)
         ed.view = { ...ed.view, panX: Math.round(ed.view.panX + (w - old.w) / 2), panY: Math.round(ed.view.panY + (h - old.h) / 2) };
       }
-      schedule();
+      // a canvas that changes size is wiped (black until drawn again): draw it now, before the
+      // browser shows it, instead of on the next frame, or panel resizing flickers
+      if (raf) cancelAnimationFrame(raf);
+      frame();
     });
     ro.observe(host);
     host.addEventListener('wheel', onWheel, { passive: false }); // Svelte's wheel listeners are passive

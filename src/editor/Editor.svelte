@@ -34,7 +34,8 @@
     void layout.maximized;
     const root = rootEl;
     if (!root) return;
-    requestAnimationFrame(placeCanvas);
+    // at once (not a frame later), so the canvas never lags behind its slot while a splitter moves
+    placeCanvas();
     const ro = new ResizeObserver(() => placeCanvas());
     ro.observe(root);
     const slot = root.querySelector('[data-canvas-slot]');
