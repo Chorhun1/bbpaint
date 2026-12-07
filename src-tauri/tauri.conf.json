@@ -54,9 +54,6 @@
         "language": "ko-KR"
       }
     },
-    "resources": {
-      "icons/bbp.ico": "bbp.ico"
-    },
     "fileAssociations": [
       {
         "ext": [
