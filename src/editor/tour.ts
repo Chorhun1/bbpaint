@@ -11,6 +11,9 @@ export type TourStep = {
 };
 export type TourChapter = { id: string; steps: TourStep[] };
 
+/** Raised when the tour is rewritten: people who saw an older one get the new one once. */
+export const TOUR_REV = 2;
+
 export const TOUR: TourChapter[] = [
   {
     id: 'start',
@@ -26,6 +29,7 @@ export const TOUR: TourChapter[] = [
       { id: 'shape', sel: '[data-tool="shape"]' },
       { id: 'shading', sel: '[data-tool="shading"]' },
       { id: 'brushBar', sel: '.bb' },
+      { id: 'mirror', sel: '.opts .shared' },
       { id: 'toolOptions', sel: 'section.stack[data-panels~="tools"]', panel: 'tools' }
     ]
   },
@@ -34,7 +38,8 @@ export const TOUR: TourChapter[] = [
     steps: [
       { id: 'colorPanel', sel: 'section.stack[data-panels~="color"]', panel: 'color' },
       { id: 'palette', sel: 'section.stack[data-panels~="palette"]', panel: 'palette' },
-      { id: 'eyedropper', sel: '[data-tool="eyedropper"]' }
+      { id: 'eyedropper', sel: '[data-tool="eyedropper"]' },
+      { id: 'colorShading', menu: 'menu.tools' }
     ]
   },
   {
@@ -49,13 +54,22 @@ export const TOUR: TourChapter[] = [
     id: 'select',
     steps: [
       { id: 'selectTools', sel: '[data-tool="select"]' },
+      { id: 'paste', sel: '.canvas' },
       { id: 'transform', sel: '.canvas' },
       { id: 'move', sel: '[data-tool="move"]' }
     ]
   },
   {
-    id: 'effects',
-    steps: [{ id: 'effects', menu: 'menu.effects' }]
+    id: 'extras',
+    steps: [{ id: 'isoBox', menu: 'menu.tools' }, { id: 'effects', menu: 'menu.effects' }]
+  },
+  {
+    id: 'view',
+    steps: [
+      { id: 'preview', sel: 'section.stack[data-panels~="navigator"]', panel: 'navigator' },
+      { id: 'workspace', menu: 'menu.workspace' },
+      { id: 'theme' }
+    ]
   },
   {
     id: 'save',
@@ -66,6 +80,6 @@ export const TOUR: TourChapter[] = [
   },
   {
     id: 'finish',
-    steps: [{ id: 'shortcuts', menu: 'menu.help' }, { id: 'workspace', menu: 'menu.workspace' }, { id: 'done' }]
+    steps: [{ id: 'shortcuts', menu: 'menu.help' }, { id: 'done' }]
   }
 ];

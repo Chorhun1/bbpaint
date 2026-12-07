@@ -73,6 +73,8 @@ export type AppSettings = {
   sizeWheel: 'ctrl' | 'alt' | 'shift' | 'off';
   /** the first-run tutorial has been seen (finished or skipped) */
   tourDone: boolean;
+  /** Which version of the tour was last seen (see TOUR_REV). */
+  tourRev: number;
   /** version whose patch notes were last seen ('' = none yet) */
   notesSeen: string;
   /** saved workspace in use ('' = the default) */
@@ -140,6 +142,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   layout: '',
   activeLayout: '',
   tourDone: false,
+  tourRev: 0,
   notesSeen: '',
   sizeWheel: 'ctrl',
   panelDragPreview: true,

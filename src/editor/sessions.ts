@@ -40,6 +40,8 @@ export interface Session {
   allPoints?: boolean;
   /** Stabiliser picture: brush point and pointer (document), circle radius (screen pixels, 0 = none). */
   guide?: () => { bx: number; by: number; px: number; py: number; radius: number };
+  /** Width and height of what is being dragged out (shapes), shown next to the pointer. */
+  size?: () => { w: number; h: number } | null;
 }
 
 /** What the overlay shows while a selection is being drawn. */
@@ -445,6 +447,11 @@ export function shapeSession(ed: Editor, side: Side, p: Pt): Session | null {
   draw();
 
   return {
+    size() {
+      const { a, b, box } = dragBox(start, last, lastMods, kind === 'line');
+      if (kind === 'line') return { w: Math.abs(b.x - a.x) + 1, h: Math.abs(b.y - a.y) + 1 };
+      return { w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1 };
+    },
     move(q, mods) {
       if (mods.alt) start = { x: start.x + (q.x - last.x), y: start.y + (q.y - last.y) }; // Alt: move the shape
       last = q;

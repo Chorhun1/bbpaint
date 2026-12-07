@@ -1535,127 +1535,152 @@
     "ch_color": "Colour",
     "ch_layers": "Layers and animation",
     "ch_select": "Selecting and transforming",
-    "ch_effects": "Effects",
     "ch_save": "Saving and exporting",
     "ch_finish": "Wrapping up",
     "steps": {
       "welcome": {
         "title": "Welcome to bbpaint",
-        "body": "A program for pixel art and animation.\nThis tour walks through the main features. 'Skip this chapter' skips one chapter and 'Skip all' ends the tour. You can see it again any time from the Help menu."
+        "body": "A program for pixel art and animation.\nThis tour walks through the main features. 'Skip chapter' skips one chapter and 'Skip all' ends the tour. You can see it again any time from the Help menu."
       },
       "menubar": {
         "title": "Menus",
-        "body": "File, Edit, Select, Layer, Frame, Effects, View, Help and Workspace. Almost every feature is here, with its shortcut next to it."
+        "body": "File, Edit, Select, Layer, Frame, Effects, Tools, View, Help and Workspace. Almost everything is here, with shortcuts listed beside it."
       },
       "tabs": {
         "title": "Document tabs",
-        "body": "Each open picture gets a tab. Unsaved documents show a dot. The house at the far left is the start screen."
+        "body": "Each open picture gets a tab. Unsaved ones show a dot, and saving renames the tab after the file. The house at the far left is the start screen."
       },
       "toolbar": {
-        "title": "Toolbar",
-        "body": "Drawing, selection and move tools. Left-click puts a tool on the left mouse button, right-click on the right button. Hover over a tool to see its name and shortcut."
+        "title": "Tool bar",
+        "body": "Drawing, selection and move tools. Click puts a tool on the left mouse button, right-click on the right button. Hover a tool to see its name and current shortcut."
       },
       "canvas": {
         "title": "Canvas",
-        "body": "Where you draw. Wheel to zoom, hold Space and drag to move the view, hold Alt for a quick eyedropper."
+        "body": "Where you draw. The wheel zooms, Space+drag moves the view, and holding Alt gives a quick eyedropper. Ctrl+Shift+click a pixel to jump to the layer it is on."
       },
       "status": {
         "title": "Status bar",
         "body": "Shows the cursor position, canvas size, current tools and zoom. You can change the zoom right here."
       },
       "twoButtons": {
-        "title": "Left and right colour",
-        "body": "The left and right mouse buttons each have their own colour and tool. For example, brush on the left and eraser on the right. Click a square to edit that colour in the colour panel."
+        "title": "Left and right colours",
+        "body": "The left and right mouse buttons each have their own colour and tool, for example brush on the left and eraser on the right. Click a square to edit that colour in the colour panel."
       },
       "brush": {
-        "title": "Brush",
-        "body": "Draws dots and lines. Shift+click draws a straight line; stabilizer and pressure are set in the brush bar at the top."
+        "title": "Brush ({k_brush})",
+        "body": "Draws dots and lines. Ctrl+wheel changes the size and shows it at the cursor; a round brush shows its exact painted shape. After drawing, hold Shift to preview a straight line and click to draw it."
       },
       "eraser": {
-        "title": "Eraser",
-        "body": "Erases pixels. Change size and shape in the tool options."
+        "title": "Eraser ({k_eraser})",
+        "body": "Erases pixels. Brush and eraser sizes are linked at first; the link button next to the size field in Tool options turns that off and on."
       },
       "bucket": {
-        "title": "Paint bucket",
-        "body": "Fills a connected area of the same colour. With tolerance and 'Connected area only' turned off, it changes that colour everywhere at once."
+        "title": "Bucket ({k_bucket})",
+        "body": "Fills an area of the same connected colour. Turn off 'Contiguous' to replace that colour everywhere."
       },
       "shape": {
-        "title": "Shapes and gradient",
-        "body": "Draws lines, rectangles, ellipses, polygons and stars. The gradient tool just below mixes colours with dither patterns for a pixel look."
+        "title": "Shapes ({k_shape})",
+        "body": "Draws lines, rectangles, ellipses, polygons and stars. Press {k_shape} again with the shape tool in hand for the next shape, or 1 to 5 to pick one. The width and height show at the cursor while dragging. The gradient tool below mixes colours with pixel dithering."
       },
       "shading": {
-        "title": "Shading",
-        "body": "Makes the pixels you pass over one step darker or lighter; choose the direction in the tool options. Colours in the palette follow the palette order; others change lightness."
+        "title": "Shading ({k_shading})",
+        "body": "Makes pixels one step darker or lighter as you pass. Pick the direction in Tool options. Palette colours follow palette order; others change brightness."
       },
       "brushBar": {
         "title": "Brush bar",
-        "body": "Brush slots, ink (paint over, paint behind, lock alpha and more), stabilizer and pressure settings. You can also check here that your tablet pressure comes through."
+        "body": "Brush slots, ink (overlay, behind, alpha lock and more), line cleanup and pressure. You can also check that pen pressure comes through here."
+      },
+      "mirror": {
+        "title": "Mirror and shared options",
+        "body": "Mirror buttons draw symmetrically left-right, up-down or diagonally. The button left of them applies the mirror to the bucket and selection tools too. Next to them: pixel-perfect lines, alpha lock, stabiliser and canvas background."
       },
       "toolOptions": {
         "title": "Tool options",
-        "body": "Settings of the left button tool and the right button tool side by side. Numbers apply as soon as you click elsewhere."
+        "body": "Settings for the left and right button tools side by side, with the current shortcut beside each tool name. Numbers apply as soon as you click elsewhere."
       },
       "colorPanel": {
         "title": "Colour panel",
-        "body": "Edits the current colour. The small button at the top right changes the picker shape (square, wheel...), and recent colours collect below. Right-click changes the right colour."
+        "body": "Edits the current colour. The small button at the top right changes the picker shape, and recent colours collect below. The eyedropper in the colour picker window takes a colour from anywhere on the screen."
       },
       "palette": {
         "title": "Palette",
-        "body": "Your set of colours. The buttons on top make a new palette, save as, import, export and delete. Click a colour for the left colour, right-click for the right colour."
+        "body": "Your colour sets. The buttons above make, save as, import, export and delete palettes. Click a colour for the left colour, right-click for the right."
       },
       "eyedropper": {
-        "title": "Eyedropper",
-        "body": "Picks a colour from the canvas. In other tools, hold Alt for a quick eyedropper."
+        "title": "Eyedropper ({k_eyedropper})",
+        "body": "Takes a colour from the canvas. Hold Alt with any other tool for a quick eyedropper."
+      },
+      "colorShading": {
+        "title": "Color shading",
+        "body": "The Color shading panel in the Tools menu suggests seven shades, lightness, saturation and hue steps for a base colour. Click for the left colour, right-click for the right, middle-click to build from it."
       },
       "layerPanel": {
         "title": "Layers",
-        "body": "Draw in separate layers. The eye shows and hides, the lock locks. Drag to reorder and group layers together."
+        "body": "Draw in stacked layers. The eye shows or hides, the lock locks. Drag to reorder and group them."
       },
       "mask": {
         "title": "Masks and clipping",
-        "body": "The mask button in the layer bar makes a layer mask. Black painted on the mask hides, white shows again; the original pixels are not erased. Clipping and adjustment layers are in the Layer menu."
+        "body": "The mask button on the layer bar adds a layer mask. Black hides, white shows again, and the picture itself is kept. Clipping and adjustment layers are in the Layer menu."
       },
       "animation": {
         "title": "Animation",
-        "body": "Switch to animation mode in the Frame menu and a timeline appears next to the layers. Add frames, tags, onion skin (see neighbouring frames) and link frames."
+        "body": "Switch to animation mode in the Frame menu for a timeline beside the layers: add frames, tags, onion skin and linked cels."
       },
       "selectTools": {
         "title": "Selection tools",
-        "body": "Rectangle select (R), lasso (F) and magic wand (Q) pick an area. Shift adds, Ctrl subtracts. Drag inside the selection to move those pixels."
+        "body": "Pick areas with rectangle select ({k_select}), lasso ({k_lasso}) and magic wand ({k_wand}). Shift adds, Alt subtracts, and the width and height show at the cursor while dragging."
+      },
+      "paste": {
+        "title": "Copy and paste",
+        "body": "Select an area, then Ctrl+C and Ctrl+V: it comes back floating, the whole area as selected. Drag it without harming the picture below, and flip it with the flip buttons. Enter places it, Esc cancels."
       },
       "transform": {
         "title": "Rotate and resize",
-        "body": "A selection gets handles around its box. Drag a corner to rotate, a side to resize that side, the inside to move. Distance and angle show next to the cursor."
+        "body": "A selection gets handles around it. Drag a corner to rotate, an edge to resize that side, the inside to move. The distance and angle show at the cursor."
       },
       "move": {
-        "title": "Move",
-        "body": "Moves layers or the selected part. V picks the layer under the cursor and moves it; M moves the current layer."
+        "title": "Move ({k_move})",
+        "body": "Moves layers or the selected part. The pointer ({k_pointer}) picks the layer under the click; move ({k_move}) moves the current layer."
+      },
+      "isoBox": {
+        "title": "Isometric box",
+        "body": "The Tools menu makes 2:1 pixel boxes. Set the lengths, height, face colours and outline with a preview; it goes in floating, then Enter places it."
       },
       "effects": {
         "title": "Effects",
-        "body": "Outline, gradient map, hue and saturation, curves, blur, glow, shadows and more. Adjust the values while watching a large preview."
+        "body": "Outline, gradient map, hue and saturation, curves, blur, glow, shadow and more, with a large preview while you set values."
       },
-      "save": {
-        "title": "Saving",
-        "body": "Ctrl+S saves. .bbp is the native format holding layers, masks and frames; you can also save Aseprite files. Recovery files are kept automatically, so work can be restored after a crash."
-      },
-      "export": {
-        "title": "Exporting",
-        "body": "Ctrl+E makes PNG, GIF, APNG, video and sprite sheets. You can choose scale, frame range, a file per layer and JSON data."
-      },
-      "shortcuts": {
-        "title": "Shortcuts",
-        "body": "F1 shows the shortcut list. In Settings > Shortcuts you can change keys on a keyboard picture, or switch to Photoshop or Aseprite style at once."
+      "preview": {
+        "title": "Preview",
+        "body": "Shows the picture apart from the main canvas. The wheel zooms, dragging moves, double-click fits. Switch to Navigate below to use it as a map that moves the main view."
       },
       "workspace": {
         "title": "Workspace",
-        "body": "Drag panels to dock them anywhere or open them in a new window. Save a layout you like under a name in the Workspace menu. Each panel can be locked too."
+        "body": "Drag panels to stack them above, below or beside each other, or pop them out into windows. Press ` over a panel to maximise it, again to restore. Save layouts you like by name in the Workspace menu."
+      },
+      "theme": {
+        "title": "Theme and font",
+        "body": "File > Settings > Display changes the theme colours, UI scale and UI font. Imported theme files are saved to the theme list under their name."
+      },
+      "save": {
+        "title": "Save",
+        "body": "Ctrl+S saves. bbp keeps layers, masks and frames, and double-clicking a bbp file in Explorer opens it in bbpaint. You can also save Aseprite files, and recovery files bring work back after a crash."
+      },
+      "export": {
+        "title": "Export",
+        "body": "Ctrl+E makes PNG, GIF, APNG, video and sprite sheets, with scale, frame range, per-layer files and JSON data."
+      },
+      "shortcuts": {
+        "title": "Shortcuts",
+        "body": "F1 lists the shortcuts. The shortcut screen in Settings lets you change keys on a keyboard picture, or switch to Photoshop or Aseprite keys at once. The keys in this tour follow your current shortcuts."
       },
       "done": {
-        "title": "All set",
-        "body": "Now go ahead and draw. You can see this tutorial again any time with 'Show the tutorial again' in the Help menu."
+        "title": "You're ready",
+        "body": "Go ahead and draw. 'Show tutorial again' in the Help menu brings this tour back any time."
       }
-    }
+    },
+    "ch_extras": "Tools menu and effects",
+    "ch_view": "View and workspace"
   },
   "notes": {
     "title": "What's new",
@@ -1673,7 +1698,8 @@
     "v0_1_4": "Eyedropper fix\nThe colour picker's eyedropper didn't work; it now reads the colour straight from the screen. Press it and the current colour shows next to the mouse; click to take it. Hold and drag to pick outside the bbpaint window too, and Esc cancels.\n\nChoose the UI font\nSettings > Display > UI font is now picked from a list instead of typed. The default font, the bundled Galmuri fonts, fonts in the data folder and the PC's fonts each show in their own typeface, with a search box.\n\nTidier color shading\nThe color shading panel lost its help text and got a simpler look. Each colour line has a dark inner outline and a light outer one, both following the screen theme.",
     "v0_1_5": "Shift line preview\nAfter drawing with the brush or eraser, hold Shift to see the straight line a click would draw from the last point to the mouse (like Pixelorama). The pixels it will paint show faintly with an outline around them; click to draw it. Brush size and mirror mode are included.\n\nRound brush outline\nWith a round brush, the outline at the mouse was a square; it now follows the exact pixels the brush paints.\n\nLinked brush size\nThe left button (brush) and right button (eraser) now change size together. Turn it on or off with the link button next to the size field in Tool options; it starts on. Ctrl+wheel, Alt+right drag and the size keys follow it too.",
     "v0_1_6": "Preview with its own view\nThe preview panel now zooms and moves apart from the main canvas. The wheel zooms at the mouse, dragging moves, and double-click fits again. Right-drag or Ctrl+drag moves the main view there. 'Own view' and 'Navigate' at the bottom switch back to the old map with the main-view box, and each picture tab keeps its own preview position. The window button on the panel header can float the preview on its own.\n\nTheme file names\nImporting a theme file that has a name also adds it to the saved themes under that name, replacing one with the same name. Exporting stores the name typed in the theme name field. Themes with dark text get light scrollbars and fields to match.",
-    "v0_1_7": ".bbp file icon and opening\nbbpaint project files (.bbp) now show the bbpaint app icon instead of a blank page, and their type reads 'bbpaint project'. Double-clicking a .bbp file starts bbpaint with that picture open. If bbpaint is already running, it opens in a new tab of that window instead of a second window. If the icon doesn't change right away, refresh or reopen Explorer."
+    "v0_1_7": ".bbp file icon and opening\nbbpaint project files (.bbp) now show the bbpaint app icon instead of a blank page, and their type reads 'bbpaint project'. Double-clicking a .bbp file starts bbpaint with that picture open. If bbpaint is already running, it opens in a new tab of that window instead of a second window. If the icon doesn't change right away, refresh or reopen Explorer.",
+    "v0_1_8": "Shortcut labels fixed\nThe shortcut beside the tool name in Tool options always showed the built-in key (brush P). It now shows the key actually set, from a Photoshop or Aseprite key set or your own.\n\nShape size and switching\nThe width and height show at the cursor while dragging a shape. Press the shape key (S) again with the shape tool in hand to go through line, rectangle, ellipse, polygon and star; the new shape's name shows briefly.\n\nSaving renames the picture\nSaving an 'Untitled' picture renames its tab and the window title after the saved file. Save as follows the new file name too.\n\nNew tutorial\nThe tutorial was rewritten for the current features: mirror, colour shading, floating paste, isometric box, preview, panel layout, theme and font and more, with shortcuts shown as you have them set. It shows once more even if you saw the old one."
   },
   "colorPicker": {
     "square": "Saturation and brightness",

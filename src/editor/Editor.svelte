@@ -67,6 +67,7 @@
   // canvas in it (layout.svelte.ts), status bar, dialogs. Shows the start home when asked or when nothing is open.
   import { onMount } from 'svelte';
   import Tour from './Tour.svelte';
+  import { TOUR_REV } from './tour';
   import { t } from '../i18n';
   import { editor as ed, syncStamps } from './state.svelte';
   import { settings } from './settings.svelte';
@@ -122,7 +123,7 @@
     // start screen, then what changed in this version (once), then the tutorial (once)
     const unseen = unseenNotes(settings.v.notesSeen);
     if (unseen.length) setTimeout(() => (ed.notesOpen = unseen), 500);
-    else if (!settings.v.tourDone) setTimeout(() => ed.startTour(), 700);
+    else if (!settings.v.tourDone || (settings.v.tourRev ?? 0) < TOUR_REV) setTimeout(() => ed.startTour(), 700);
     void refreshLists();
     (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes }; // handle for automated checks
     if (booted) return;
@@ -653,7 +654,7 @@
       const first = settings.v.notesSeen !== APP_VERSION;
       ed.notesOpen = null;
       settings.set({ notesSeen: APP_VERSION });
-      if (first && !settings.v.tourDone) setTimeout(() => ed.startTour(), 200);
+      if (first && (!settings.v.tourDone || (settings.v.tourRev ?? 0) < TOUR_REV)) setTimeout(() => ed.startTour(), 200);
     }} />
 {/if}
 
@@ -661,7 +662,7 @@
   <Tour
     onclose={() => {
       ed.tourOpen = false;
-      settings.set({ tourDone: true });
+      settings.set({ tourDone: true, tourRev: TOUR_REV });
     }} />
 {/if}
 

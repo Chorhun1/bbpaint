@@ -39,7 +39,16 @@ function toolCommands(): Command[] {
     label: `tools.${x.id}`,
     group: 'shortcuts.groupTools',
     keys: x.key ? [x.key] : [],
-    run: () => ed.setTool(x.id as ToolId, 'left')
+    run: () => {
+      // the shape key again while the shape tool is in hand: next shape (line, rect, ellipse, polygon, star)
+      if (x.id === 'shape' && ed.leftTool === 'shape') {
+        const next = SHAPES[(SHAPES.indexOf(ed.opts('left').shapeKind) + 1) % SHAPES.length];
+        ed.setOpts('left', { shapeKind: next });
+        ed.toast(`shape.key${next[0].toUpperCase()}${next.slice(1)}`);
+        return;
+      }
+      ed.setTool(x.id as ToolId, 'left');
+    }
   }));
 }
 

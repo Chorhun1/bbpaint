@@ -10,6 +10,7 @@
   import type { BrushShape } from '../../tools/painter';
   import type { SelMode } from '../../model/selection';
   import { toolIcon } from '../toolIcons';
+  import { keysOf } from '../commands';
   import { settings } from '../settings.svelte';
   import { BRUSH_PRESETS } from '../../tools/brushPresets';
   import Select from '../../ui/Select.svelte';
@@ -24,6 +25,8 @@
   const set = (p: Parameters<typeof ed.setOpts>[1]) => ed.setOpts(side, p);
   const LW = 46;
   /** The tool's usage notes, shown only as a tooltip on the header. */
+  /** The tool's shortcut as set now (a key preset or the user's own keys), not the built-in default. */
+  const toolKey = $derived(keysOf(`tool.${tool}`)[0] ?? '');
   const tip = $derived.by(() => {
     if (!def.ready) return t('tools.notReadyHint');
     if (tool === 'brush' || tool === 'eraser') return t(side === 'left' ? 'brush.hintLeft' : 'brush.hintRight');
@@ -67,7 +70,7 @@
   <span class="side">{t(side === 'left' ? 'panels.toolLeft' : 'panels.toolRight')}</span>
   <span class="ic"><Icon id={toolIcon(tool, side)} size={18} /></span>
   <b>{t(`tools.${tool}`)}</b>
-  {#if def.key}<span class="key">{side === 'right' ? t('tools.keyRight', { key: def.key }) : def.key}</span>{/if}
+  {#if toolKey && (side === 'left' || !toolKey.includes('+'))}<span class="key">{side === 'right' ? t('tools.keyRight', { key: toolKey }) : toolKey}</span>{/if}
 </div>
 
 <div class="form">

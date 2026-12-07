@@ -1122,7 +1122,9 @@
   function updateSelSize(sc: { x: number; y: number }) {
     const pv = selPreview();
     let w = 0, h = 0;
-    if (pv?.kind === 'poly') {
+    const own = session?.size?.();
+    if (own) ({ w, h } = own);
+    else if (pv?.kind === 'poly') {
       if (pv.pts.length > 1) {
         const xs = pv.pts.map((q) => q.x), ys = pv.pts.map((q) => q.y);
         w = Math.max(...xs) - Math.min(...xs) + 1;

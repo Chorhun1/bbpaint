@@ -4,7 +4,7 @@
 export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 
 /** Versions with notes, newest first. Add the new version here (and its text) with every release. */
-export const NOTE_VERSIONS = ['0.1.7', '0.1.6', '0.1.5', '0.1.4', '0.1.3', '0.1.2', '0.1.1', '0.1.0'];
+export const NOTE_VERSIONS = ['0.1.8', '0.1.7', '0.1.6', '0.1.5', '0.1.4', '0.1.3', '0.1.2', '0.1.1', '0.1.0'];
 
 export const noteKey = (v: string): string => `notes.v${v.replace(/\./g, '_')}`;
 

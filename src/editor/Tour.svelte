@@ -3,6 +3,8 @@
   // Next / back, skip this chapter, or skip everything. Arrow keys and Esc work too.
   import { t } from '../i18n';
   import { TOUR, type TourStep } from './tour';
+  import { TOOLS } from './state.svelte';
+  import { keysOf } from './commands';
 
   let { onclose }: { onclose: (finished: boolean) => void } = $props();
 
@@ -12,6 +14,8 @@
   let rect = $state<DOMRect | null>(null);
   let vw = $state(window.innerWidth), vh = $state(window.innerHeight);
   const step = $derived(flat[i]);
+  /** The text names tool keys as set now (a key preset or the user's own keys): {k_brush} and so on. */
+  const keyParams = $derived(Object.fromEntries(TOOLS.map((x) => [`k_${x.id}`, keysOf(`tool.${x.id}`)[0] ?? '-'])));
 
   function targetOf(s: TourStep): Element | null {
     if (s.menu) {
@@ -116,8 +120,8 @@
       <span class="cname">{t(`tour.ch_${step.chapter}`)}</span>
       <span class="count">{i + 1} / {total}</span>
     </div>
-    <h3>{t(`tour.steps.${step.id}.title`)}</h3>
-    <p>{t(`tour.steps.${step.id}.body`)}</p>
+    <h3>{t(`tour.steps.${step.id}.title`, keyParams)}</h3>
+    <p>{t(`tour.steps.${step.id}.body`, keyParams)}</p>
     <div class="btns">
       <button class="link" onclick={() => onclose(false)}>{t('tour.skipAll')}</button>
       <button class="link" onclick={skipChapter}>{t('tour.skipChapter')}</button>

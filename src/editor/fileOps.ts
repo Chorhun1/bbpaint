@@ -240,6 +240,9 @@ export async function save(tab: DocTab = ed.tab, as = false, quiet = false): Pro
     if (!path) return false;
     if (!SAVE_EXT.includes(ext(path))) path += '.bbp';
   }
+  // the picture takes the name of its file (tab and window title stop saying "untitled")
+  const named = stripExt(fileName(path));
+  if (named && tab.doc.name !== named) tab.doc.name = named;
   try {
     const encode = (p: string): Uint8Array => {
       if (ext(p) === 'bbp') return writeBbp(tab.doc);
