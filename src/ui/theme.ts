@@ -62,7 +62,15 @@ export const BUILTIN_THEMES: Theme[] = [
 
 export function applyTheme(theme: Theme, target: HTMLElement = document.documentElement): void {
   for (const token of COLOR_TOKENS) target.style.setProperty(cssVar(token), theme.colors[token]);
-  target.style.colorScheme = theme.id === 'light' ? 'light' : 'dark';
+  target.style.colorScheme = theme.id === 'light' || isDarkText(theme.colors.text) ? 'light' : 'dark';
+}
+
+/** Dark text means a light screen (native scrollbars and fields follow it). */
+function isDarkText(c: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(c.trim());
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 110;
 }
 
 export function findTheme(id: string | undefined): Theme {

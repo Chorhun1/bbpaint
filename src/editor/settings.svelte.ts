@@ -31,6 +31,8 @@ export type AppSettings = {
   uiFontSize: number; // px at scale 1
   /** Left and right brush sizes change together. */
   linkBrushSize: boolean;
+  /** Preview panel: its own zoom and pan ('preview'), or a map that moves the main view ('nav'). */
+  navMode: 'preview' | 'nav';
   autosaveMinutes: number; // 0 = off
   autosaveToFile: boolean; // also save projects that have a file to that file
   backupOnSave: boolean;
@@ -105,6 +107,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiFont: '',
   uiFontSize: 12.5,
   linkBrushSize: true,
+  navMode: 'preview',
   autosaveMinutes: 3,
   autosaveToFile: false,
   backupOnSave: true,

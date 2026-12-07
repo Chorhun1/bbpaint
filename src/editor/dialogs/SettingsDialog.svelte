@@ -76,7 +76,7 @@
   }
   async function exportTheme() {
     const p = await pickSavePath(t('settings.exportTheme'), 'bbpaint-theme.json', [{ name: 'JSON', extensions: ['json'] }]);
-    if (p) await writeFile(p, new TextEncoder().encode(JSON.stringify({ bbpaintTheme: 1, colors }, null, 2)));
+    if (p) await writeFile(p, new TextEncoder().encode(JSON.stringify({ bbpaintTheme: 1, ...(themeName.trim() ? { name: themeName.trim() } : {}), colors }, null, 2)));
   }
   async function importTheme() {
     const f = await pickFile(t('settings.importTheme'), [{ name: 'JSON', extensions: ['json'] }]);
@@ -88,6 +88,14 @@
       for (const k of COLOR_TOKENS) if (typeof c[k] === 'string') clean[k] = c[k];
       if (!Object.keys(clean).length) throw new Error('empty');
       set({ theme: 'custom', customColors: clean });
+      // a named theme file also goes into the saved themes (replacing one of the same name)
+      const name = typeof j.name === 'string' ? j.name.trim().slice(0, 40) : '';
+      if (name) {
+        const old = themes.find((x) => x.name === name);
+        await jsonSave('themes', { id: old?.id ?? newId('theme'), name, json: JSON.stringify(clean) });
+        await loadThemes();
+        ed.toast('settings.themeSaved', { name });
+      }
     } catch {
       ed.toast('settings.badThemeFile');
     }

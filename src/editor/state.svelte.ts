@@ -209,6 +209,8 @@ export class DocTab {
   savedId = 0;
   exportCfg: ExportCfg | null = null;
   view = { zoom: 8, panX: 0, panY: 0 };
+  /** The preview panel's own view of this picture (zoom null = fit). */
+  preview: { zoom: number | null; cx: number; cy: number } = { zoom: null, cx: 0, cy: 0 };
   lastSelection: Selection | null = null;
   recoveredFrom: string | null = null;
   constructor(public doc: Doc) {}
