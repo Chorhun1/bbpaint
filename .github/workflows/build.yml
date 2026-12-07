@@ -115,6 +115,16 @@ jobs:
           Start-Sleep 3; Shot "update-done-ko"
           Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint" | Select-Object DisplayVersion
           if (!$p.HasExited) { Stop-Process $p -Force }
+          # .bbp files: registered to bbpaint with their own document icon
+          $cls = (Get-ItemProperty "HKCU:\Software\Classes\.bbp").'(default)'
+          $ico = (Get-ItemProperty "HKCU:\Software\Classes\$cls\DefaultIcon").'(default)'
+          $cmd = (Get-ItemProperty "HKCU:\Software\Classes\$cls\shell\open\command").'(default)'
+          "bbp class: $cls / icon: $ico / open: $cmd"
+          if (!$cls -or !(Test-Path ($ico -replace '^"|"$|,\d+$', ''))) { throw ".bbp association missing" }
+          $show = Join-Path $env:TEMP "bbp-show"; New-Item -ItemType Directory $show -Force | Out-Null
+          Set-Content (Join-Path $show "sample.bbp") "x"
+          Start-Process explorer.exe $show; Start-Sleep 4; Shot "bbp-icon"
+          Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*bbp-show*" } | Stop-Process -Force -ErrorAction SilentlyContinue
           # the downloaded file as Explorer shows it (icon at small and large sizes)
           Start-Process explorer.exe (Resolve-Path out).Path; Start-Sleep 4; Shot "explorer"
 

@@ -10,7 +10,7 @@ mod sysfonts;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 /// Shared state. The connection is only touched from Rust commands (ARCHITECTURE 8).
 pub struct AppState {
@@ -354,9 +354,34 @@ fn reveal_path(path: String) -> Res<()> {
     Ok(())
 }
 
+/// The picture file the app was started with (double-clicking a .bbp), handed out once.
+struct LaunchFile(Mutex<Option<String>>);
+
+/// A file path among the command line arguments (the first one that exists), not a flag.
+fn file_arg<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
+    args.into_iter().skip(1).find(|a| !a.starts_with('-') && std::path::Path::new(a).is_file())
+}
+
+#[tauri::command]
+fn launch_file(state: State<LaunchFile>) -> Option<String> {
+    state.0.lock().ok()?.take()
+}
+
 pub fn run() {
     tauri::Builder::default()
+        // a second launch (opening another .bbp) goes to the window already open
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(path) = file_arg(argv) {
+                let _ = app.emit_to("main", "open-file", path);
+            }
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(LaunchFile(Mutex::new(file_arg(std::env::args()))))
         .setup(|app| {
             let paths = datadir::prepare(&datadir::bootstrap_file(), &datadir::default_data_dir())?;
             let conn = db::open(&paths.db)?;
@@ -381,6 +406,7 @@ pub fn run() {
             backup_before_save,
             font_list,
             screen_pixel,
+            launch_file,
             backup_list,
             palette_list,
             palette_save,

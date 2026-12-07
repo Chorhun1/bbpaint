@@ -76,7 +76,7 @@
   import { COMMANDS, comboOf, dispatchKey, setDevScreen, shortcutText } from './commands';
   import { fileName as fileNameOf } from '../lib/ipc';
   import * as files from './fileOps';
-  import { jsonDelete, jsonList, onCloseRequested, onFileDrop, type NamedJson } from '../lib/ipc';
+  import { jsonDelete, jsonList, launchFile, onCloseRequested, onFileDrop, onOpenFile, type NamedJson } from '../lib/ipc';
   import MenuBar, { type Menu, type MenuItem } from './MenuBar.svelte';
   import TabBar from './TabBar.svelte';
   import OptionsBar from './OptionsBar.svelte';
@@ -139,7 +139,11 @@
       (f) => void files.openDropped(f),
       (on) => (ui.dropHover = on)
     );
+    void onOpenFile((p) => void files.openPath(p));
     void (async () => {
+      // started by double-clicking a picture file: open that one
+      const launched = await launchFile();
+      if (launched) return void (await files.openPath(launched));
       // "last project" start screen
       if (settings.v.startScreen === 'last' && !ed.tabs.length) {
         const r = (await recentList().catch(() => []))[0];

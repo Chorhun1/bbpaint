@@ -432,3 +432,16 @@ export async function screenPixel(): Promise<[number, number, number] | null> {
   if (!isTauri()) return null;
   return invoke<[number, number, number] | null>('screen_pixel').catch(() => null);
 }
+
+/** The picture the app was started with (double-clicking a .bbp file), once; null otherwise. */
+export async function launchFile(): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke<string | null>('launch_file').catch(() => null);
+}
+
+/** Files opened while the app is already running (double-clicking another .bbp). */
+export async function onOpenFile(h: (path: string) => void): Promise<void> {
+  if (!isTauri()) return;
+  const { listen } = await import('@tauri-apps/api/event');
+  await listen<string>('open-file', (e) => h(e.payload));
+}
