@@ -29,10 +29,16 @@ pub fn load(path: &Path) -> Value {
     merged
 }
 
-/// Applies a partial update and saves the whole object.
+/// Applies a partial update and saves the whole object. Each setting in the patch replaces the
+/// saved one whole: a key map or colour set sent again must not keep entries it no longer has
+/// (going back to the default keys used to leave the old preset's keys in the file).
 pub fn update(path: &Path, patch: &Value) -> Result<Value, String> {
     let mut current = load(path);
-    merge(&mut current, patch);
+    if let (Value::Object(cur), Value::Object(p)) = (&mut current, patch) {
+        for (k, v) in p {
+            cur.insert(k.clone(), v.clone());
+        }
+    }
     let text = serde_json::to_string_pretty(&current).map_err(|e| e.to_string())?;
     write_atomic(path, text.as_bytes())?;
     Ok(current)
@@ -72,6 +78,15 @@ mod tests {
         let v = load(&p);
         assert_eq!(v["theme"], "light");
         assert_eq!(v["autosaveMinutes"], 3);
+    }
+
+    #[test]
+    fn update_replaces_whole_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("settings.json");
+        update(&p, &json!({ "shortcuts": { "tool.brush": ["B"], "tool.bucket": ["G"] } })).unwrap();
+        update(&p, &json!({ "shortcuts": {} })).unwrap();
+        assert_eq!(load(&p)["shortcuts"], json!({}));
     }
 
     #[test]
