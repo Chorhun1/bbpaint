@@ -2,26 +2,23 @@
 // The hot spot is the pixel the tool acts on: the picture itself is the cursor, as in Aseprite,
 // with nothing extra hanging beside it.
 
-type Spec = { paths: string; hot: [number, number]; fill?: string; flip?: boolean };
+// `paths`: one path's data; `art`: whole SVG markup (several shapes, transforms); `solid`: white inside
+type Spec = { paths?: string; art?: string; hot: [number, number]; solid?: boolean; flip?: boolean };
 
 const SPECS: Record<string, Spec> = {
-  // drawn from the same Tabler icons as the tool bar; the tip of each picture is the hot spot
-  pencil: { paths: 'M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4M13.5 6.5l4 4', hot: [4, 20] },
-  eraser: { paths: 'M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3M18 13.3l-6.3 -6.3', hot: [6, 18] },
+  // the same pictures as the tool bar, white inside; the tip of each picture is the hot spot
+  pencil: { paths: 'M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4M13.5 6.5l4 4', hot: [4, 20], solid: true },
+  eraser: { paths: 'M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3M18 13.3l-6.3 -6.3', hot: [6, 18], solid: true },
   // thin cross with a gap (shapes, gradient, rectangle select)
   cross: { paths: 'M12 2v7M12 15v7M2 12h7M15 12h7', hot: [12, 12] },
-  eyedropper: { paths: 'M11 7l6 6M4 16l11.7 -11.7a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4l-11.7 11.7h-4v-4', hot: [4, 20] },
-  // pours to the left: the drop on the lower left is the hot spot
-  bucket: {
-    paths:
-      'M5 16l1.465 1.638a2 2 0 1 1 -3.015 .099l1.55 -1.737M13.737 9.737c2.299 -2.3 3.23 -5.095 2.081 -6.245c-1.15 -1.15 -3.945 -.217 -6.244 2.082c-2.3 2.299 -3.231 5.095 -2.082 6.244c1.15 1.15 3.946 .218 6.245 -2.081M7.492 11.818c.362 .362 .768 .676 1.208 .934l6.895 4.047c1.078 .557 2.255 -.075 3.692 -1.512c1.437 -1.437 2.07 -2.614 1.512 -3.692c-.372 -.718 -1.72 -3.017 -4.047 -6.895a6.015 6.015 0 0 0 -.934 -1.208',
-    hot: [5, 20]
-  },
-  wand: { paths: 'M6 21l15 -15l-3 -3l-15 15l3 3M15 6l3 3M9 3a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2M19 13a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2', hot: [20, 4] },
-  lasso: {
-    paths: 'M4.028 13.252c-.657 -.972 -1.028 -2.078 -1.028 -3.252c0 -3.866 4.03 -7 9 -7s9 3.134 9 7s-4.03 7 -9 7c-1.913 0 -3.686 -.464 -5.144 -1.255M3 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 17c0 1.42 .316 2.805 1 4',
-    hot: [6, 21]
-  },
+  // pipette: the tip of the glass
+  eyedropper: { art: '<g transform="rotate(45 12 12)"><path d="M9.6 8.2v-3.7a2.4 2.4 0 0 1 4.8 0v3.7z"/><path d="M8.2 8.2h7.6v2.1h-7.6z"/><path d="M10.4 10.3v6.9l1.6 4.1l1.6 -4.1v-6.9z"/><path d="M10.4 14.6h3.2"/></g>', hot: [5, 19], solid: true },
+  // tipped bucket pouring to the left: the bottom of the drop
+  bucket: { art: '<g transform="translate(24 0) scale(-1 1)"><path d="M11 3.8l8.7 8.7l-8.7 8.7l-8.7 -8.7z"/><path d="M3.3 3.3l6.4 6.4"/><path d="M9.6 11.1a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0"/><path d="M19.7 12.5c1.4 1.6 2.3 3.2 2.3 4.6a2.15 2.15 0 0 1 -4.3 0c0 -1 .3 -1.9 .9 -2.8"/></g>', hot: [4, 19], solid: true },
+  // the spark at the wand's tip
+  wand: { art: '<path d="M3.5 19l10 -10l1.5 1.5l-10 10z"/><path d="M17.5 2.5l1 3l3 1l-3 1l-1 3l-1 -3l-3 -1l3 -1z"/>', hot: [17, 7], solid: true },
+  // rope loop with its knot: the end of the hanging rope
+  lasso: { art: '<path d="M6.2 14.4c-2 -1.1 -3.2 -2.8 -3.2 -4.7c0 -3.5 4 -6.2 9 -6.2s9 2.7 9 6.2s-4 6.2 -9 6.2c-1.2 0 -2.3 -.1 -3.3 -.4"/><path d="M5.6 15.2a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0"/><path d="M7.1 16.9c-.5 1.5 -.3 3 .7 4.6"/>', hot: [8, 21] },
   move: { paths: 'M18 9l3 3l-3 3M15 12h6M6 9l-3 3l3 3M3 12h6M9 18l3 3l3 -3M12 15v6M15 6l-3 -3l-3 3M12 3v6', hot: [12, 12] },
   rotate: { paths: 'M4.5 12a7.5 7.5 0 0 1 13-5.1M19.5 12a7.5 7.5 0 0 1-13 5.1M17.5 2.5v4.4h-4.4M6.5 21.5v-4.4h4.4', hot: [12, 12] },
   zoom: { paths: 'M10 3a7 7 0 110 14 7 7 0 010-14zM15 15l6 6', hot: [10, 10] }
@@ -45,9 +42,10 @@ export function toolCursor(kind: keyof typeof SPECS, badges: string[] = [], fall
   const s = SPECS[kind];
   const extra = badges.map((b) => BADGES[b] ?? '').join('');
   const g = s.flip ? '<g transform="translate(24 0) scale(-1 1)">' : '<g>';
+  const art = s.art ?? `<path d="${s.paths}"/>`;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">` +
-    `${g}<path d="${s.paths}" stroke="#fff" stroke-width="3.2"/><path d="${s.paths}" stroke="#111" stroke-width="1.4"/></g>` +
+    `${g}<g stroke="#fff" stroke-width="3.4">${art}</g><g stroke="#111" stroke-width="1.5"${s.solid ? ' fill="#fff"' : ''}>${art}</g></g>` +
     (extra ? `<path d="${extra}" stroke="#fff" stroke-width="3.2"/><path d="${extra}" stroke="#111" stroke-width="1.4"/>` : '') +
     `</svg>`;
   const hx = s.flip ? 24 - s.hot[0] : s.hot[0];
