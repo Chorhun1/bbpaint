@@ -34,6 +34,8 @@ const BADGES: Record<string, string> = {
   intersect: 'M15 15l7 7M22 15l-7 7'
 };
 
+import { PIXEL_CURSORS } from './pixelCursors';
+
 const cache = new Map<string, string>();
 
 /** CSS cursor value for a tool cursor; `badges` are small marks in the lower right. */
@@ -43,6 +45,19 @@ export function toolCursor(kind: keyof typeof SPECS, badges: string[] = [], fall
   if (hit) return hit;
   const s = SPECS[kind];
   const extra = badges.map((b) => BADGES[b] ?? '').join('');
+  const px = PIXEL_CURSORS[kind];
+  if (px) {
+    // pixel art at 2x; badges stay at the lower right
+    const inner = px.svg.replace(/^<svg[^>]*>|<\/svg>$/g, '');
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" shape-rendering="crispEdges">` +
+      `<g transform="scale(2)">${inner}</g>` +
+      (extra ? `<g transform="scale(1.333)" fill="none" stroke-linecap="round"><path d="${extra}" stroke="#fff" stroke-width="3.2"/><path d="${extra}" stroke="#111" stroke-width="1.4"/></g>` : '') +
+      `</svg>`;
+    const url = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${px.hot[0] * 2 + 1} ${px.hot[1] * 2 + 1}, ${fallback}`;
+    cache.set(key, url);
+    return url;
+  }
   const g = s.flip ? '<g transform="translate(24 0) scale(-1 1)">' : '<g>';
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">` +
