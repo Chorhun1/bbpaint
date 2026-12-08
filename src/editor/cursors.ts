@@ -42,14 +42,19 @@ export function toolCursor(kind: keyof typeof SPECS, badges: string[] = [], fall
   const extra = badges.map((b) => BADGES[b] ?? '').join('');
   const d = s.paths + extra;
   if (s.precise) {
-    // a crosshair marks the exact pixel; the tool's picture sits beside it, out of the way
-    const cross = 'M9 1v5M9 12v5M1 9h5M12 9h5';
+    // a crosshair marks the exact pixel; the tool's picture sits right beside it with its tip
+    // (the spot it works with) almost touching the cross, leaning away from the tip's corner
+    const C = 20, k = 0.78, gap = 3.5;
+    const cross = `M${C} ${C - 8}v5M${C} ${C + 3}v5M${C - 8} ${C}h5M${C + 3} ${C}h5`;
+    const right = s.hot[0] < 12; // tip on the picture's left: the picture goes up-right of the cross
+    const tipX = right ? C + gap : C - gap, tipY = C - gap;
+    const tx = (tipX - s.hot[0] * k).toFixed(2), ty = (tipY - s.hot[1] * k).toFixed(2);
     const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34" fill="none" stroke-linecap="round" stroke-linejoin="round">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round">` +
       `<path d="${cross}" stroke="#fff" stroke-width="3.6"/><path d="${cross}" stroke="#111" stroke-width="1.6"/>` +
-      `<rect x="7.5" y="7.5" width="3" height="3" fill="#111" stroke="#fff" stroke-width="1"/>` +
-      `<g transform="translate(15 15) scale(0.78)"><path d="${d}" stroke="#fff" stroke-width="3.6"/><path d="${d}" stroke="#111" stroke-width="1.6"/></g></svg>`;
-    const url = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") 9 9, ${fallback}`;
+      `<rect x="${C - 1.5}" y="${C - 1.5}" width="3" height="3" fill="#111" stroke="#fff" stroke-width="1"/>` +
+      `<g transform="translate(${tx} ${ty}) scale(${k})"><path d="${d}" stroke="#fff" stroke-width="3.6"/><path d="${d}" stroke="#111" stroke-width="1.6"/></g></svg>`;
+    const url = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${C} ${C}, ${fallback}`;
     cache.set(key, url);
     return url;
   }
