@@ -2,7 +2,7 @@
 // The hot spot is the pixel the tool acts on: the picture itself is the cursor, as in Aseprite,
 // with nothing extra hanging beside it.
 
-type Spec = { paths: string; hot: [number, number]; fill?: string };
+type Spec = { paths: string; hot: [number, number]; fill?: string; flip?: boolean };
 
 const SPECS: Record<string, Spec> = {
   // drawing tools: the tool's own picture, its tip on the pixel (the brush outline shows the size)
@@ -16,7 +16,8 @@ const SPECS: Record<string, Spec> = {
   },
   bucket: {
     paths: 'M4 11l7-7 8 8-7 7zM4 11h15M11 4V2M20 15c0 0 2 2.4 2 3.6a2 2 0 01-4 0c0-1.2 2-3.6 2-3.6z',
-    hot: [20, 21]
+    hot: [20, 21],
+    flip: true // mirrored: pours to the left, the drip (the hot spot) on the lower left
   },
   wand: { paths: 'M3 21L14 10M12 8l4 4M17 2v3M17 9v3M20 6h3M11 6h3M19.5 3.5l1.5-1.5M14.5 3.5L13 2', hot: [3, 21] },
   lasso: { paths: 'M5 15c-2-2-2-6 2-8.5S18 4 20 8s-2 8-8 8c-2 0-4-.4-5.2-1M7 15c-1 1.5 0 3 1.5 3.5S10 20 9 22', hot: [9, 22] },
@@ -42,12 +43,14 @@ export function toolCursor(kind: keyof typeof SPECS, badges: string[] = [], fall
   if (hit) return hit;
   const s = SPECS[kind];
   const extra = badges.map((b) => BADGES[b] ?? '').join('');
-  const d = s.paths + extra;
+  const g = s.flip ? '<g transform="translate(24 0) scale(-1 1)">' : '<g>';
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">` +
-    `<path d="${d}" stroke="#fff" stroke-width="3.2"/>` +
-    `<path d="${d}" stroke="#111" stroke-width="1.4"/></svg>`;
-  const url = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${s.hot[0]} ${s.hot[1]}, ${fallback}`;
+    `${g}<path d="${s.paths}" stroke="#fff" stroke-width="3.2"/><path d="${s.paths}" stroke="#111" stroke-width="1.4"/></g>` +
+    (extra ? `<path d="${extra}" stroke="#fff" stroke-width="3.2"/><path d="${extra}" stroke="#111" stroke-width="1.4"/>` : '') +
+    `</svg>`;
+  const hx = s.flip ? 24 - s.hot[0] : s.hot[0];
+  const url = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${hx} ${s.hot[1]}, ${fallback}`;
   cache.set(key, url);
   return url;
 }

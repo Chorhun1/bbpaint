@@ -162,6 +162,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd out && 7z a ../bbpaint-windows.zip ./*)
+          # a branch other than main is a preview: its own pre-release, the real releases stay as they are
+          if [ "$GITHUB_REF_NAME" != "main" ]; then
+            TAG="preview-${GITHUB_REF_NAME//\//-}"
+            gh release delete "$TAG" --yes --cleanup-tag || true
+            gh release create "$TAG" bbpaint-windows.zip out/* --title "bbpaint preview: $GITHUB_REF_NAME (${GITHUB_SHA::7})" \
+              --notes "미리보기 빌드입니다. 정식 버전이 아닙니다." --prerelease --target "$GITHUB_SHA"
+            exit 0
+          fi
           gh release delete latest-build --yes --cleanup-tag || true
           VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
           # this version's patch notes (Korean) as the release text
