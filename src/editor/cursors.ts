@@ -5,23 +5,24 @@
 type Spec = { paths: string; hot: [number, number]; fill?: string; flip?: boolean };
 
 const SPECS: Record<string, Spec> = {
-  // drawing tools: the tool's own picture, its tip on the pixel (the brush outline shows the size)
-  pencil: { paths: 'M15.5 4.5l4 4L8 20l-5 1 1-5zM13 7l4 4', hot: [3, 21] },
-  eraser: { paths: 'M8 20l-4.3-4.3a2 2 0 010-2.8L13 3.6a2 2 0 012.8 0l4.6 4.6a2 2 0 010 2.8L11 20zM21 20H8M6.5 10.5l7 7', hot: [4, 17] },
+  // drawn from the same Tabler icons as the tool bar; the tip of each picture is the hot spot
+  pencil: { paths: 'M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4M13.5 6.5l4 4', hot: [4, 20] },
+  eraser: { paths: 'M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3M18 13.3l-6.3 -6.3', hot: [6, 18] },
   // thin cross with a gap (shapes, gradient, rectangle select)
   cross: { paths: 'M12 2v7M12 15v7M2 12h7M15 12h7', hot: [12, 12] },
-  eyedropper: {
-    paths: 'M3 21l2-1 9.5-9.5M14.5 10.5l-1.5-1.5M5 20l-1-1 9.5-9.5 3 3L7 22zM13 9l4-4a2.1 2.1 0 013 3l-4 4',
-    hot: [3, 21]
-  },
+  eyedropper: { paths: 'M11 7l6 6M4 16l11.7 -11.7a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4l-11.7 11.7h-4v-4', hot: [4, 20] },
+  // pours to the left: the drop on the lower left is the hot spot
   bucket: {
-    paths: 'M4 11l7-7 8 8-7 7zM4 11h15M11 4V2M20 15c0 0 2 2.4 2 3.6a2 2 0 01-4 0c0-1.2 2-3.6 2-3.6z',
-    hot: [20, 21],
-    flip: true // mirrored: pours to the left, the drip (the hot spot) on the lower left
+    paths:
+      'M5 16l1.465 1.638a2 2 0 1 1 -3.015 .099l1.55 -1.737M13.737 9.737c2.299 -2.3 3.23 -5.095 2.081 -6.245c-1.15 -1.15 -3.945 -.217 -6.244 2.082c-2.3 2.299 -3.231 5.095 -2.082 6.244c1.15 1.15 3.946 .218 6.245 -2.081M7.492 11.818c.362 .362 .768 .676 1.208 .934l6.895 4.047c1.078 .557 2.255 -.075 3.692 -1.512c1.437 -1.437 2.07 -2.614 1.512 -3.692c-.372 -.718 -1.72 -3.017 -4.047 -6.895a6.015 6.015 0 0 0 -.934 -1.208',
+    hot: [5, 20]
   },
-  wand: { paths: 'M3 21L14 10M12 8l4 4M17 2v3M17 9v3M20 6h3M11 6h3M19.5 3.5l1.5-1.5M14.5 3.5L13 2', hot: [3, 21] },
-  lasso: { paths: 'M5 15c-2-2-2-6 2-8.5S18 4 20 8s-2 8-8 8c-2 0-4-.4-5.2-1M7 15c-1 1.5 0 3 1.5 3.5S10 20 9 22', hot: [9, 22] },
-  move: { paths: 'M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3', hot: [12, 12] },
+  wand: { paths: 'M6 21l15 -15l-3 -3l-15 15l3 3M15 6l3 3M9 3a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2M19 13a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2', hot: [20, 4] },
+  lasso: {
+    paths: 'M4.028 13.252c-.657 -.972 -1.028 -2.078 -1.028 -3.252c0 -3.866 4.03 -7 9 -7s9 3.134 9 7s-4.03 7 -9 7c-1.913 0 -3.686 -.464 -5.144 -1.255M3 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 17c0 1.42 .316 2.805 1 4',
+    hot: [6, 21]
+  },
+  move: { paths: 'M18 9l3 3l-3 3M15 12h6M6 9l-3 3l3 3M3 12h6M9 18l3 3l3 -3M12 15v6M15 6l-3 -3l-3 3M12 3v6', hot: [12, 12] },
   rotate: { paths: 'M4.5 12a7.5 7.5 0 0 1 13-5.1M19.5 12a7.5 7.5 0 0 1-13 5.1M17.5 2.5v4.4h-4.4M6.5 21.5v-4.4h4.4', hot: [12, 12] },
   zoom: { paths: 'M10 3a7 7 0 110 14 7 7 0 010-14zM15 15l6 6', hot: [10, 10] }
 };
