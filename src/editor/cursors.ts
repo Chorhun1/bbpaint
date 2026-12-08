@@ -11,8 +11,8 @@ const SPECS: Record<string, Spec> = {
   eraser: { paths: 'M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3M18 13.3l-6.3 -6.3', hot: [6, 18], solid: true },
   // thin cross with a gap (shapes, gradient, rectangle select)
   cross: { paths: 'M12 2v7M12 15v7M2 12h7M15 12h7', hot: [12, 12] },
-  // pipette: the tip of the glass
-  eyedropper: { art: '<g transform="rotate(45 12 12)"><path d="M9.6 8.2v-3.7a2.4 2.4 0 0 1 4.8 0v3.7z"/><path d="M8.2 8.2h7.6v2.1h-7.6z"/><path d="M10.4 10.3v6.9l1.6 4.1l1.6 -4.1v-6.9z"/><path d="M10.4 14.6h3.2"/></g>', hot: [5, 19], solid: true },
+  // eyedropper (same picture as the tool bar): the square end of the tube
+  eyedropper: { art: '<path d="M4 16l11.7 -11.7a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4l-11.7 11.7h-4v-4z"/><path d="M11.4 7.4l5.2 5.2"/>', hot: [4, 20], solid: true },
   // tipped bucket pouring to the left: the bottom of the drop
   bucket: { art: '<g transform="translate(24 0) scale(-1 1)"><path d="M11 3.8l8.7 8.7l-8.7 8.7l-8.7 -8.7z"/><path d="M3.3 3.3l6.4 6.4"/><path d="M9.6 11.1a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0"/><path d="M19.7 12.5c1.4 1.6 2.3 3.2 2.3 4.6a2.15 2.15 0 0 1 -4.3 0c0 -1 .3 -1.9 .9 -2.8"/></g>', hot: [4, 19], solid: true },
   // the spark at the wand's tip
