@@ -1282,7 +1282,11 @@
         return 'default';
       case 'text':
         return 'text';
+      case 'brush':
       case 'shading':
+        return toolCursor('pencil');
+      case 'eraser':
+        return toolCursor('eraser');
       case 'gradient':
         return toolCursor('cross');
       default:
