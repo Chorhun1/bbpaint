@@ -93,6 +93,10 @@ function findWithParent(root: LNode, id: string, parent: Split | null = null): {
     }
   return null;
 }
+/** A split holding nothing but canvas panes. */
+function canvasOnly(n: LNode): boolean {
+  return [...stacks(n)].every((st) => st.tabs.includes('canvas'));
+}
 /** Drops empty stacks, splits with one child, and splits inside a split of the same direction. */
 function tidy(n: LNode): LNode | null {
   if (n.kind === 'stack') return n.tabs.length ? n : null;
@@ -100,7 +104,8 @@ function tidy(n: LNode): LNode | null {
   for (const c of n.children) {
     const t = tidy(c);
     if (!t) continue;
-    if (t.kind === 'split' && t.dir === n.dir) {
+    // a split of canvas panes only stays its own split, so its splitters never take room from panels
+    if (t.kind === 'split' && t.dir === n.dir && !canvasOnly(t)) {
       // a row inside a row: its children join the outer row, keeping their share
       const sum = t.children.reduce((a, b) => a + b.size, 0) || 1;
       for (const g of t.children) kids.push({ ...g, size: (g.size / sum) * t.size });
@@ -147,7 +152,9 @@ class LayoutStore {
       if (raw) {
         // multi-canvas is off when the program starts: one canvas pane
         this.l = this.repair(raw);
-        this.l.root = this.oneCanvas(this.l.root);
+        const [first, ...rest] = this.canvasPanes;
+        if (first?.locked) delete first.locked;
+        for (const st of rest) this.removeCanvasPane(st.id);
         return;
       }
     } catch {
@@ -231,29 +238,51 @@ class LayoutStore {
     const fresh = stack(['canvas']);
     this.commit((l) => {
       const id = findWithParent(l.root, target.nodeId) ? target.nodeId : this.canvasIn(l).id;
-      this.insertSide(l, id, target.side, fresh, 1);
+      const f = findWithParent(l.root, id);
+      const node = f?.node;
+      if (!f || !node || node.kind !== 'stack' || !node.tabs.includes('canvas')) return this.insertSide(l, id, target.side, fresh, 1);
+      // beside a canvas pane: the canvas room is split, the panels around keep their sizes exactly
+      const dir = target.side === 'left' || target.side === 'right' ? 'row' : 'col';
+      const before = target.side === 'left' || target.side === 'top';
+      const p = f.parent;
+      if (p && p.dir === dir && canvasOnly(p)) {
+        const s = node.size;
+        node.size = fresh.size = s / 2;
+        p.children.splice(p.children.indexOf(node) + (before ? 0 : 1), 0, fresh);
+        return;
+      }
+      const wrap = split(dir, [], node.size);
+      node.size = 1;
+      fresh.size = 1;
+      wrap.children = before ? [fresh, node] : [node, fresh];
+      if (!p) l.root = split('row', [wrap]);
+      else p.children[p.children.indexOf(node)] = wrap;
     });
     return fresh.id;
   }
-  /** The tree with only its first canvas pane left. */
-  private oneCanvas(root: LNode): LNode {
-    let first = true;
-    for (const st of stacks(root))
-      if (st.tabs.includes('canvas')) {
-        if (first) {
-          first = false;
-          delete st.locked;
-        } else st.tabs = [];
-      }
-    return tidy(root) ?? root;
-  }
-
-  /** Closes a canvas pane (never the last one). */
+  /** Closes a canvas pane (never the last one). Its room goes to the canvas next to it, so the panels keep their sizes. */
   removeCanvasPane(id: string): void {
     if (this.canvasPanes.length < 2) return;
     this.commit((l) => {
-      const st = this.findStack(l, id);
-      if (st?.tabs.includes('canvas')) st.tabs = [];
+      const f = findWithParent(l.root, id);
+      const st = f?.node;
+      if (!st || st.kind !== 'stack' || !st.tabs.includes('canvas')) return;
+      // climb while the pane is the only thing in its split (that split goes away with it)
+      let node: LNode = st;
+      let parent = f.parent;
+      while (parent && parent.children.length === 1) {
+        node = parent;
+        parent = findWithParent(l.root, parent.id)?.parent ?? null;
+      }
+      if (parent) {
+        const kids = parent.children;
+        const i = kids.indexOf(node);
+        const hasCanvas = (n: LNode) => [...stacks(n)].some((x) => x.tabs.includes('canvas'));
+        const order = [...kids.slice(0, i).reverse(), ...kids.slice(i + 1)];
+        const heir = order.find((k) => hasCanvas(k));
+        if (heir) heir.size += node.size;
+      }
+      st.tabs = [];
       l.root = tidy(l.root) ?? l.root;
     });
   }

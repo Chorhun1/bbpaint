@@ -193,8 +193,7 @@ export function pressDocTab(e: PointerEvent, index: number): void {
   let chip: HTMLElement | null = null;
   let frame = 0, lastX = 0, lastY = 0;
   const move = (ev: PointerEvent) => {
-    // tabs go into canvas panes only while multi-canvas is on (View menu)
-    if (!dragging && panes.many && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) {
+    if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) {
       dragging = true;
       layout.docDrag = { name: tab.doc.name };
       chip = document.createElement('div');
@@ -213,7 +212,9 @@ export function pressDocTab(e: PointerEvent, index: number): void {
     if (!frame)
       frame = requestAnimationFrame(() => {
         frame = 0;
-        layout.hoverTarget = docTargetAt(lastX, lastY);
+        const tg = docTargetAt(lastX, lastY);
+        // multi-canvas off: only a side of the canvas takes the tab (that turns multi-canvas on)
+        layout.hoverTarget = panes.many || (tg?.kind === 'side' && layout.canvasPanes.some((s) => s.id === tg.nodeId)) ? tg : null;
       });
   };
   const up = () => {
