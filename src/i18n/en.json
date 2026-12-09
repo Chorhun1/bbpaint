@@ -1680,7 +1680,7 @@
       },
       "multiCanvas": {
         "title": "Multiple canvases",
-        "body": "Turn on View > Multiple canvases to split the canvas and show two pictures (A/B). Drag a document tab to an edge of the work area for more panes. The pane you click is active at once, and the layers and tool settings follow its picture. Lock a pane from its header to keep its picture when you switch tabs. Ctrl+` moves between panes."
+        "body": "Turn on View > Multiple canvases to split the canvas and show two pictures (A/B). While it is on, drag a document tab to an edge of the work area for more panes. The pane you click is active at once, and the layers and tool settings follow its picture. Lock a pane from its header to keep its picture when you switch tabs. Ctrl+` moves between panes."
       }
     },
     "ch_extras": "Tools menu and effects",

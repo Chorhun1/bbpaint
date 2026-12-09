@@ -145,7 +145,9 @@ class LayoutStore {
     try {
       const raw = settings.v.layout ? upgrade(JSON.parse(settings.v.layout)) : null;
       if (raw) {
+        // multi-canvas is off when the program starts: one canvas pane
         this.l = this.repair(raw);
+        this.l.root = this.oneCanvas(this.l.root);
         return;
       }
     } catch {
@@ -233,6 +235,19 @@ class LayoutStore {
     });
     return fresh.id;
   }
+  /** The tree with only its first canvas pane left. */
+  private oneCanvas(root: LNode): LNode {
+    let first = true;
+    for (const st of stacks(root))
+      if (st.tabs.includes('canvas')) {
+        if (first) {
+          first = false;
+          delete st.locked;
+        } else st.tabs = [];
+      }
+    return tidy(root) ?? root;
+  }
+
   /** Closes a canvas pane (never the last one). */
   removeCanvasPane(id: string): void {
     if (this.canvasPanes.length < 2) return;

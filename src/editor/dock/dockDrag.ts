@@ -193,7 +193,8 @@ export function pressDocTab(e: PointerEvent, index: number): void {
   let chip: HTMLElement | null = null;
   let frame = 0, lastX = 0, lastY = 0;
   const move = (ev: PointerEvent) => {
-    if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) {
+    // tabs go into canvas panes only while multi-canvas is on (View menu)
+    if (!dragging && panes.many && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) {
       dragging = true;
       layout.docDrag = { name: tab.doc.name };
       chip = document.createElement('div');
