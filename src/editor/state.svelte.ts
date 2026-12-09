@@ -48,7 +48,7 @@ import type { Image } from '../io/png';
 import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
 import { ADJUST_DEFAULTS, type AdjustParams, type AdjustType } from '../model/adjust';
-import { LIGHT_DEFAULTS, type LightParams } from '../model/light';
+import { LIGHT_DEFAULTS, copyLight, fitArea, type LightParams } from '../model/light';
 import type { Dither } from '../tools/gradient';
 import { BRUSH_PRESETS, b64ToBytes, rowsToB64 } from '../tools/brushPresets';
 import { Painter } from '../tools/painter';
@@ -1103,20 +1103,42 @@ export class Editor {
   /** New lighting layer above the active layer (at the top of an open group): it lights what is under it. */
   addLightLayer(): void {
     this.finishText();
-    const W = this.doc.width, H = this.doc.height;
     let n = 0;
     walk(this.doc.root, (c) => {
       if (c.kind === 'light') n++;
     });
-    const l = newLightLayer(t('light.layerName', { n: n + 1 }), { ...LIGHT_DEFAULTS, x: Math.round(W * 0.25), y: Math.round(H * 0.2), radius: Math.round(Math.max(W, H) * 0.75) });
+    const { parent, index } = this.insertPoint();
+    // the light's area starts around what it lights (the layers under it in its group)
+    const area = this.lightArea(parent.children.slice(0, index));
+    const lamp = { x: Math.round(area.fx - area.fr * 0.6), y: Math.round(area.fy - area.fr * 0.6), radius: Math.round(area.fr * 1.6) };
+    const l = newLightLayer(t('light.layerName', { n: n + 1 }), { ...copyLight(LIGHT_DEFAULTS), ...area, lights: [{ ...LIGHT_DEFAULTS.lights[0], ...lamp }] });
     this.structural('history.newLight', () => {
-      const { parent, index } = this.insertPoint();
-      parent.children.splice(index, 0, l);
+      const at = this.insertPoint();
+      at.parent.children.splice(at.index, 0, l);
       this.doc.activeLayerId = l.id;
     });
     this.selectedLayers = new Set([l.id]);
     this.lightCardOpen = true;
+    this.lightSel = 0;
   }
+
+  private lightArea(nodes: LayerNode[]): { fx: number; fy: number; fr: number } {
+    const W = this.doc.width, H = this.doc.height;
+    const buf = flattenNodes(this.doc, nodes.filter((c) => c.kind !== 'light'));
+    const acc = new Float32Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) acc[i * 4 + 3] = buf[i * 4 + 3];
+    return fitArea(acc, W, H);
+  }
+
+  /** Puts a lighting layer's area back around what it lights. */
+  fitLight(id: string): void {
+    const f = findNode(this.doc, id);
+    if (f?.node.kind !== 'light') return;
+    this.setLight(id, this.lightArea(f.parent.children.slice(0, f.index)));
+  }
+
+  /** Which light of the active lighting layer the card and the canvas press edit. */
+  lightSel = $state(0);
 
   /** The light settings card over the canvas (shown while a lighting layer is active). */
   lightCardOpen = $state(true);
@@ -1127,7 +1149,7 @@ export class Editor {
     const f = findNode(this.doc, id);
     if (f?.node.kind !== 'light') return;
     if (this.lightEdit && this.lightEdit.id !== id) this.flushLight();
-    if (!this.lightEdit) this.lightEdit = { id, before: { ...f.node.light }, timer: 0 };
+    if (!this.lightEdit) this.lightEdit = { id, before: copyLight(f.node.light), timer: 0 };
     f.node.light = { ...f.node.light, ...patch };
     this.invalidateHook?.();
     this.rev++;
@@ -1240,7 +1262,7 @@ export class Editor {
       return { ...n, id: newId('group'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, children: n.children.map((c) => this.cloneNode(c, false)) };
     }
     if (n.kind === 'adjust') return { ...n, id: newId('adjust'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, adjust: { ...n.adjust } };
-    if (n.kind === 'light') return { ...n, id: newId('light'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, light: { ...n.light } };
+    if (n.kind === 'light') return { ...n, id: newId('light'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, light: copyLight(n.light) };
     const cels = new Map<string, Cel>();
     for (const [frameId, cel] of n.cels) cels.set(frameId, { id: newId('cel'), grid: cel.grid.clone() });
     return { ...n, id: newId('layer'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, cels };
@@ -2388,9 +2410,9 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'addLightLayer', 'setLight', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'addLightLayer', 'setLight', 'fitLight', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
-const SYNCED = new Set(['pickerTarget', 'dialog', 'lightCardOpen', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
+const SYNCED = new Set(['pickerTarget', 'dialog', 'lightCardOpen', 'lightSel', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
 
 export type RemoteMsg = { method?: string; args?: unknown[]; key?: string; value?: unknown };
 let remoteSend: ((m: RemoteMsg) => void) | null = null;

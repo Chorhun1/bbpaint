@@ -1687,13 +1687,14 @@
       },
       "light": {
         "title": "Lighting layer",
-        "body": "The bulb button in the Layers panel (Ctrl+Shift+L) adds a lighting layer: it reads the shapes of the layers under it in the same group and adds light and shadow. Press the canvas or drag the sun handle to turn the light, and pick strength, shadow level, light colour and steps in the light card on the canvas. Pixels are not changed: hide the layer to get the original colours back."
+        "body": "The bulb button in the Layers panel (Ctrl+Shift+L) adds a lighting layer: it reads the shapes of the layers under it in the same group and adds light and shadow. In the light card, pick a setup (three-point, backlit, sunset, moonlight and more) and add or fine-tune key, fill and rim lights. Press the canvas to shine the chosen light from there; move and resize the light area with the dashed circle centre and the square handle. Shadows do not just turn black: they follow the shadow colour, saturation and temperature. Hide the layer to get the original colours back."
       }
     },
     "ch_extras": "Tools menu and effects",
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_2_0": "Light setups\nA lighting layer can hold up to four lights: key, fill and rim. Pick a three-point, backlit, sunset, moonlight or indoor lamp setup in one step, and set direction, height, strength, wrap and colour for each light.\n\nColour shading\nShadows no longer just turn black: their hue leans toward a shadow colour, with shadow depth, saturation, light colour and temperature to adjust. The card shows how the picture's most used colours change.\n\nLight area\nMove and resize the area the light reaches with the dashed circle centre and the square handle, and soften its edge. New lights are fitted to the picture, and the circle and handles follow zooming and scrolling.\n\nFixes\nWith several layers selected, every selected layer is highlighted.",
     "title": "What's new",
     "version": "Version {v}",
     "ok": "OK",
@@ -1801,21 +1802,15 @@
     "height": "Height",
     "reach": "Reach",
     "power": "Strength",
-    "shadow": "Shadow level",
     "color": "Light colour",
     "steps": "Steps",
     "smooth": "Smooth",
     "bulge": "Roundness",
-    "warmth": "Warmth",
     "keepOutline": "Keep dark outlines",
-    "more": "More settings",
-    "less": "Fewer settings",
-    "reset": "Reset to defaults",
     "on": "Turn light on",
     "off": "Turn light off (original colours)",
     "fold": "Fold",
     "unfold": "Unfold",
-    "handle": "Light handle",
     "handleTip": "Drag the sun on the canvas to turn the light. Toward the middle it shines from the front. Shift: 15° steps",
     "lampTip": "Drag the lamp on the canvas to move it; drag the dot on the ring to change its reach.",
     "reachTip": "Drag to change the lamp reach",
@@ -1826,6 +1821,57 @@
       "front": "Front",
       "back": "Backlight",
       "bottom": "Below"
-    }
+    },
+    "rig": "Setup",
+    "rigPick": "Pick a light setup",
+    "rigs": {
+      "simple": "One key light",
+      "threePoint": "Three-point (key, fill, rim)",
+      "backlit": "Backlit",
+      "sunset": "Sunset",
+      "moonlight": "Moonlight",
+      "lamp": "Indoor lamp"
+    },
+    "lights": "Lights",
+    "role": {
+      "key": "Key",
+      "fill": "Fill",
+      "rim": "Rim"
+    },
+    "roleShort": {
+      "key": "Key",
+      "fill": "Fill",
+      "rim": "Rim"
+    },
+    "roleLabel": "Role",
+    "addFill": "Add a fill light: softly lifts the shadow side",
+    "addRim": "Add a rim light: shines from behind for a bright edge on the outline",
+    "lightOn": "This light on",
+    "remove": "Remove",
+    "position": "Position",
+    "wrap": "Wrap",
+    "wrapTip": "How far the light wraps around the shape: higher means narrower shadows",
+    "rimWidth": "Edge",
+    "area": "Light area",
+    "centre": "Centre",
+    "centreTip": "Drag to move the centre of the light area",
+    "size": "Radius",
+    "sizeTip": "Drag to resize the light area",
+    "feather": "Soft edge",
+    "fit": "Fit to picture",
+    "whole": "Whole canvas",
+    "colourShading": "Colour shading",
+    "rampTip": "How the most used colours of the picture change from shadow to light",
+    "depth": "Shadow depth",
+    "shadowColor": "Shadow colour",
+    "shadowHue": "Shadow colour lean",
+    "shadowSat": "Shadow saturation",
+    "lightHue": "Light colour",
+    "lightHueTip": "How much the lit side takes the light colour",
+    "lightSat": "Lit saturation",
+    "temperature": "Temperature",
+    "temperatureTip": "+: warm light and cool shadows, -: cool light and warm shadows",
+    "shape": "Shape",
+    "cardTip": "Press the canvas to shine the chosen light from there. Move and resize the light area with the circle centre and the square handle."
   }
 }

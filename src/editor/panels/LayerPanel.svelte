@@ -447,8 +447,16 @@
   .row.labelled:hover {
     background: color-mix(in srgb, var(--lc) 32%, transparent);
   }
+  /* every selected row is marked, not only the active one */
   .row.sel {
-    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ui-accent) 55%, transparent);
+    background: color-mix(in srgb, var(--ui-accent) 18%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ui-accent) 70%, transparent);
+  }
+  .row.sel:hover {
+    background: color-mix(in srgb, var(--ui-accent) 24%, transparent);
+  }
+  .row.sel.labelled {
+    background: color-mix(in srgb, var(--lc) 24%, color-mix(in srgb, var(--ui-accent) 22%, transparent));
   }
   .row.on {
     box-shadow: inset 3px 0 0 var(--ui-accent);
@@ -457,6 +465,9 @@
   }
   .row.on:not(.labelled) {
     background: color-mix(in srgb, var(--ui-text) 9%, transparent);
+  }
+  .row.on.sel:not(.labelled) {
+    background: color-mix(in srgb, var(--ui-accent) 28%, transparent);
   }
   .row.dim .name,
   .row.dim .thumb {
