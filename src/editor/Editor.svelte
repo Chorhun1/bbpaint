@@ -122,7 +122,10 @@
 
   setDevScreen(() => onDevScreen());
 
-  onMount(() => panes.start());
+  onMount(() => {
+    panes.placeNow = placeCanvas;
+    return panes.start();
+  });
   onMount(() => {
     // start screen, then what changed in this version (once), then the tutorial (once)
     const unseen = unseenNotes(settings.v.notesSeen);
@@ -420,6 +423,8 @@
         cmd('view.flip'),
         cmd('view.maximize'),
         sep,
+        cmd('view.multiCanvas'),
+        cmd('view.nextCanvas'),
         cmd('view.splitCanvas'),
         cmd('view.splitCanvasDown'),
         cmd('view.lockCanvas'),

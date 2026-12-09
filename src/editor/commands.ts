@@ -158,6 +158,8 @@ export const COMMANDS: Command[] = [
   { id: 'view.center', label: 'menu.center', group: 'menu.view', keys: ['Shift+B'], run: () => ed.center(), enabled: hasDoc },
   { id: 'view.gray', label: 'menu.grayView', group: 'menu.view', keys: [], run: () => toggle('grayView'), checked: () => ed.grayView },
   { id: 'view.maximize', label: 'menu.maximizePanel', group: 'menu.view', keys: ['`'], run: () => layout.toggleMaximize(), checked: () => !!layout.maximized },
+  { id: 'view.multiCanvas', label: 'panes.multi', group: 'menu.view', keys: [], run: () => panes.setMulti(!panes.many), checked: () => panes.many, enabled: hasDoc },
+  { id: 'view.nextCanvas', label: 'panes.next', group: 'menu.view', keys: ['Ctrl+`'], run: () => panes.next(), enabled: () => panes.many },
   { id: 'view.splitCanvas', label: 'panes.split', group: 'menu.view', keys: [], run: () => panes.split('right'), enabled: hasDoc },
   { id: 'view.splitCanvasDown', label: 'panes.splitDown', group: 'menu.view', keys: [], run: () => panes.split('bottom'), enabled: hasDoc },
   { id: 'view.lockCanvas', label: 'panes.lock', group: 'menu.view', keys: [], run: () => layout.setPaneLocked(panes.active, !layout.isPaneLocked(panes.active)), checked: () => layout.isPaneLocked(panes.active), enabled: () => panes.many },

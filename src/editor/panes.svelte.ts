@@ -96,11 +96,37 @@ class PanesStore {
     if (wasActive) this.activate(this.recent.find((x) => layout.canvasPanes.some((s) => s.id === x)) ?? layout.canvasPanes[0].id);
   }
 
-  /** Splits the active pane: a second pane next to it with the same picture. */
+  /** Splits the active pane; the new pane shows a picture no pane shows yet (A/B), else the same one. */
   split(side: 'right' | 'bottom' = 'right'): void {
     if (!ed.tabs.length) return;
-    this.open(ed.tab, { nodeId: this.active, side });
+    const shown = new Set(Object.values(this.info).map((p) => p.tab));
+    const other = [...ed.tabs].reverse().find((t) => !shown.has(t));
+    this.open(other ?? ed.tab, { nodeId: this.active, side });
   }
+
+  /** View menu toggle: two panes (A/B), or back to one. */
+  setMulti(on: boolean): void {
+    if (on) {
+      if (!this.many) this.split('right');
+      return;
+    }
+    const keep = this.active;
+    for (const s of layout.canvasPanes) if (s.id !== keep) {
+      layout.removeCanvasPane(s.id);
+      delete this.info[s.id];
+    }
+    this.recent = [keep];
+  }
+
+  /** Moves to the next canvas pane (A, B, ...). */
+  next(): void {
+    const ids = layout.canvasPanes.map((s) => s.id);
+    if (ids.length < 2) return;
+    this.activate(ids[(ids.indexOf(this.active) + 1) % ids.length]);
+  }
+
+  /** Set by the editor: puts the live canvas over the active pane right away. */
+  placeNow: (() => void) | null = null;
 
   private fitSoon() {
     // once the live canvas has moved to its new place and knows its size
@@ -114,17 +140,18 @@ class PanesStore {
     const act = this.active;
     const cur = (this.info[act] ??= { tab: null, view: null });
     if (cur.tab === tab) return;
+    const panes = layout.canvasPanes.map((s) => s.id);
+    const order = [...this.recent.filter((x) => panes.includes(x)), ...panes.filter((x) => !this.recent.includes(x))];
+    // already shown in another pane: go there rather than show it twice (A/B stays A/B)
+    const showing = order.find((x) => x !== act && this.of(x).tab === tab);
+    if (showing) return void this.activateKeepingTab(showing, tab);
     if (!layout.isPaneLocked(act) || this.indexOf(cur.tab) < 0) {
       cur.tab = tab;
       cur.view = null;
       return;
     }
-    // the active pane is locked: a pane already showing it, else the last unlocked one, else a new one
-    const panes = layout.canvasPanes.map((s) => s.id);
-    const order = [...this.recent.filter((x) => panes.includes(x)), ...panes.filter((x) => !this.recent.includes(x))];
-    const showing = order.find((x) => this.of(x).tab === tab);
+    // the active pane is locked: the last unlocked pane, else a new one
     const free = order.find((x) => !layout.isPaneLocked(x));
-    if (showing) return void this.activateKeepingTab(showing, tab);
     if (free) {
       this.info[free] = { tab, view: null };
       return void this.activateKeepingTab(free, tab);

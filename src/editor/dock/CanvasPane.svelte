@@ -3,7 +3,7 @@
   // live canvas over; the others draw their picture themselves (with their own zoom and position)
   // and become the active pane when clicked. With more than one pane each has a small header:
   // the picture's name, a lock that keeps the pane on its picture, and a close button.
-  import { onMount } from 'svelte';
+  import { flushSync, onMount } from 'svelte';
   import { t } from '../../i18n';
   import { flatten } from '../../model/blend';
   import { layout, type Stack } from '../layout.svelte';
@@ -112,9 +112,29 @@
     schedule();
   });
 
+  /** Makes this pane active and puts the live canvas here at once. */
+  function take() {
+    panes.activate(stack.id);
+    flushSync();
+    panes.placeNow?.();
+    flushSync();
+  }
   function pick(e: PointerEvent) {
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
-    panes.activate(stack.id);
+    take();
+  }
+  /** A press on a pane that is not active: it becomes active and the same press draws, moves or pans. */
+  function pressBody(e: PointerEvent) {
+    if (!info.tab) return void take();
+    e.preventDefault();
+    e.stopPropagation();
+    take();
+    document.elementFromPoint(e.clientX, e.clientY)?.dispatchEvent(new PointerEvent('pointerdown', e));
+  }
+  function wheelBody(e: WheelEvent) {
+    e.preventDefault();
+    take();
+    document.elementFromPoint(e.clientX, e.clientY)?.dispatchEvent(new WheelEvent('wheel', e));
   }
 </script>
 
@@ -135,7 +155,7 @@
   {/if}
   <div class="slot" data-canvas-slot={stack.id} data-drop-stack={stack.id} data-canvas="1" bind:clientWidth={w} bind:clientHeight={h}>
     {#if !isActive}
-      <canvas bind:this={cv} style:width="{w}px" style:height="{h}px" onpointerdown={pick} oncontextmenu={(e) => e.preventDefault()}></canvas>
+      <canvas bind:this={cv} style:width="{w}px" style:height="{h}px" onpointerdown={pressBody} onwheel={wheelBody} oncontextmenu={(e) => e.preventDefault()}></canvas>
       {#if !info.tab}
         <div class="hint">{t('panes.emptyHint')}</div>
       {/if}
@@ -205,7 +225,6 @@
   canvas {
     position: absolute;
     inset: 0;
-    cursor: pointer;
   }
   .hint {
     position: absolute;
