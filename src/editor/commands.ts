@@ -105,6 +105,7 @@ export const COMMANDS: Command[] = [
   // layer
   { id: 'layer.new', label: 'menu.newLayer', group: 'menu.layer', keys: ['Ctrl+Shift+N'], run: () => ed.addLayer(), enabled: hasDoc },
   { id: 'layer.newGroup', label: 'menu.newGroup', group: 'menu.layer', keys: [], run: () => ed.addGroup(), enabled: hasDoc },
+  { id: 'layer.newLight', label: 'menu.newLight', group: 'menu.layer', keys: ['Ctrl+Shift+L'], run: () => ed.addLightLayer(), enabled: hasDoc },
   { id: 'layer.group', label: 'menu.group', group: 'menu.layer', keys: ['Ctrl+G'], run: () => ed.groupSelected(), enabled: hasDoc },
   { id: 'layer.ungroup', label: 'menu.ungroup', group: 'menu.layer', keys: ['Ctrl+Shift+G'], run: () => ed.ungroup(), enabled: hasDoc },
   { id: 'layer.duplicate', label: 'menu.duplicateLayer', group: 'menu.layer', keys: ['Ctrl+J'], run: () => ed.duplicateLayer(), enabled: hasDoc },

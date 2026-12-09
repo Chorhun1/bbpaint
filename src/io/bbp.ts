@@ -3,8 +3,9 @@
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { decodePng, encodePng, type Image } from './png';
 import { BLEND_MODES, flatten, type Blend } from '../model/blend';
-import { newId, type AdjustLayer, type LayerMask, type Cel, type Doc, type Frame, type GroupNode, type LayerNode, type PixelLayer } from '../model/doc';
+import { newId, type AdjustLayer, type LightLayer, type LayerMask, type Cel, type Doc, type Frame, type GroupNode, type LayerNode, type PixelLayer } from '../model/doc';
 import { ADJUST_DEFAULTS, ADJUST_TYPES, type AdjustParams } from '../model/adjust';
+import { cleanLight, type LightParams } from '../model/light';
 import { gridToImage, imageToGrid } from '../model/pixels';
 import { nearest } from '../model/resample';
 import { TileGrid } from '../model/tiles';
@@ -15,7 +16,7 @@ export const MAX_SIDE = 8192;
 
 type NodeJson = {
   id: string;
-  kind: 'pixel' | 'group' | 'adjust';
+  kind: 'pixel' | 'group' | 'adjust' | 'light';
   name: string;
   visible: boolean;
   locked: boolean;
@@ -27,6 +28,7 @@ type NodeJson = {
   cels?: Record<string, string | null>; // frame id -> file name (null = empty)
   clip?: boolean;
   adjust?: AdjustParams;
+  light?: LightParams;
   mask?: { file: string; enabled: boolean };
 };
 
@@ -87,6 +89,7 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
     };
     if (n.kind === 'group') return { ...base, collapsed: n.collapsed, children: n.children.map(nodeJson) };
     if (n.kind === 'adjust') return { ...base, adjust: { ...n.adjust } };
+    if (n.kind === 'light') return { ...base, light: { ...n.light } };
     const cels: Record<string, string | null> = {};
     for (const f of doc.frames) {
       const cel = n.cels.get(f.id);
@@ -180,6 +183,7 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
       const def = ADJUST_DEFAULTS[type];
       return { ...base, kind: 'adjust', adjust: { type, a: num(a?.a, def.a), b: num(a?.b, def.b), c: num(a?.c, def.c) } } as AdjustLayer;
     }
+    if (j.kind === 'light') return { ...base, kind: 'light', light: cleanLight(j.light) } as LightLayer;
     if (j.kind === 'group') return { ...base, kind: 'group', collapsed: !!j.collapsed, children: (j.children ?? []).map(node) };
     const cels = new Map<string, Cel>();
     for (const f of frames) {

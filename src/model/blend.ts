@@ -3,6 +3,7 @@
 import { TileGrid, TILE } from './tiles';
 import { celOf, maskHideAt, type Doc, type GroupNode, type LayerNode } from './doc';
 import { adjustColor, type AdjustParams } from './adjust';
+import { applyLight } from './light';
 
 export const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'add', 'subtract', 'lighten', 'darken'] as const;
 export type Blend = (typeof BLEND_MODES)[number];
@@ -85,20 +86,21 @@ function renderGroup(doc: Doc, g: GroupNode, W: number, H: number): Float32Array
   let baseShown = true;
   for (let ci = 0; ci < g.children.length; ci++) {
     const child = g.children[ci];
-    const clipping = !!child.clip && ci > 0;
+    const clipping = !!child.clip && ci > 0 && child.kind !== 'light';
     const nextClips = !!g.children[ci + 1]?.clip;
     if (!clipping) {
       base = null;
       baseShown = child.visible;
     }
     if (!child.visible || (clipping && !baseShown)) continue;
-    if (child.kind === 'adjust') {
+    if (child.kind === 'adjust' || child.kind === 'light') {
       const masked = !!child.mask?.enabled;
-      if (!clipping && !masked) adjustBuffer(acc, child.adjust, child.opacity);
+      const run = () => (child.kind === 'adjust' ? adjustBuffer(acc, child.adjust, child.opacity) : applyLight(acc, W, H, child.light, child.opacity));
+      if (!clipping && !masked) run();
       else if (!clipping || base) {
         // adjust only where the base has pixels and the mask shows it
         const before = acc.slice();
-        adjustBuffer(acc, child.adjust, child.opacity);
+        run();
         for (let i = 0; i < W * H; i++) {
           const k = (clipping && base ? base[i] : 1) * (1 - maskHideAt(child, i % W, (i / W) | 0));
           for (let c = 0; c < 3; c++) acc[i * 4 + c] = before[i * 4 + c] + (acc[i * 4 + c] - before[i * 4 + c]) * k;
@@ -176,6 +178,12 @@ export function bufferToGrid(buf: Uint8ClampedArray, W: number, H: number): Tile
 /** The composite colour of one pixel, same rules as flatten() (eyedropper). */
 export function compositeAt(doc: Doc, x: number, y: number): [number, number, number, number] {
   if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return [0, 0, 0, 0];
+  // a light looks at the pixels around each pixel: take it from the whole picture
+  if (hasLight(doc.root)) {
+    const img = flatten(doc);
+    const i = (y * doc.width + x) * 4;
+    return [img[i], img[i + 1], img[i + 2], img[i + 3]];
+  }
   const px = [0, 0, 0, 0];
   const ownAlpha = (n: LayerNode, inner: Float32Array | null): number => {
     if (inner) return inner[3];
@@ -193,6 +201,7 @@ export function compositeAt(doc: Doc, x: number, y: number): [number, number, nu
         baseShown = child.visible;
       }
       if (!child.visible || (clipping && !baseShown)) return;
+      if (child.kind === 'light') return;
       const k = (clipping && base >= 0 ? base : 1) * (1 - maskHideAt(child, x, y));
       if (child.kind === 'adjust') {
         const a = acc[3];
@@ -222,4 +231,9 @@ export function compositeAt(doc: Doc, x: number, y: number): [number, number, nu
   const a = acc[3];
   if (a <= 0) return [0, 0, 0, 0];
   return [Math.round((acc[0] / a) * 255), Math.round((acc[1] / a) * 255), Math.round((acc[2] / a) * 255), Math.round(a * 255)];
+}
+
+/** Whether a shown light layer is anywhere in the group. */
+export function hasLight(g: GroupNode): boolean {
+  return g.children.some((c) => c.visible && (c.kind === 'light' || (c.kind === 'group' && hasLight(c))));
 }

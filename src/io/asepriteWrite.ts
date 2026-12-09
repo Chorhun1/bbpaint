@@ -96,7 +96,7 @@ export function writeAseprite(doc: Doc, palette: number[][] = []): { bytes: Uint
   const layers: { node: LayerNode; level: number }[] = [];
   const walk = (nodes: LayerNode[], level: number) => {
     for (const n of nodes) {
-      if (n.kind === 'adjust') {
+      if (n.kind === 'adjust' || n.kind === 'light') {
         lost.adjust++;
         continue;
       }

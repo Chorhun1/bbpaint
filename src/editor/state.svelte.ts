@@ -13,6 +13,7 @@ import {
   isEffectivelyLocked,
   isEffectivelyVisible,
   newAdjustLayer,
+  newLightLayer,
   newGroup,
   newId,
   newPixelLayer,
@@ -47,6 +48,7 @@ import type { Image } from '../io/png';
 import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
 import { ADJUST_DEFAULTS, type AdjustParams, type AdjustType } from '../model/adjust';
+import { LIGHT_DEFAULTS, type LightParams } from '../model/light';
 import type { Dither } from '../tools/gradient';
 import { BRUSH_PRESETS, b64ToBytes, rowsToB64 } from '../tools/brushPresets';
 import { Painter } from '../tools/painter';
@@ -740,7 +742,7 @@ export class Editor {
       return null;
     }
     if (!n || n.kind !== 'pixel') {
-      this.toast(n?.kind === 'adjust' ? 'layers.adjustCannotDraw' : 'layers.noPixelLayer');
+      this.toast(n?.kind === 'adjust' || n?.kind === 'light' ? 'layers.adjustCannotDraw' : 'layers.noPixelLayer');
       return null;
     }
     if (!isEffectivelyVisible(this.doc, n)) {
@@ -973,6 +975,7 @@ export class Editor {
   }
 
   undo(): void {
+    this.flushLight();
     this.settleFloating();
     const label = this.history.undo(this.doc, this.markDirty);
     if (!label) return;
@@ -981,6 +984,7 @@ export class Editor {
   }
 
   redo(): void {
+    this.flushLight();
     this.settleFloating();
     const label = this.history.redo(this.doc, this.markDirty);
     if (!label) return;
@@ -1003,6 +1007,7 @@ export class Editor {
   }
 
   structural(label: string, change: () => void, extraBytes = 0) {
+    if (this.lightEdit && label !== 'history.light') this.flushLight();
     this.settleFloating();
     this.history.structural(this.doc, label, change, extraBytes);
     this.bump();
@@ -1095,9 +1100,61 @@ export class Editor {
     });
   }
 
+  /** New lighting layer above the active layer (at the top of an open group): it lights what is under it. */
+  addLightLayer(): void {
+    this.finishText();
+    const W = this.doc.width, H = this.doc.height;
+    let n = 0;
+    walk(this.doc.root, (c) => {
+      if (c.kind === 'light') n++;
+    });
+    const l = newLightLayer(t('light.layerName', { n: n + 1 }), { ...LIGHT_DEFAULTS, x: Math.round(W * 0.25), y: Math.round(H * 0.2), radius: Math.round(Math.max(W, H) * 0.75) });
+    this.structural('history.newLight', () => {
+      const { parent, index } = this.insertPoint();
+      parent.children.splice(index, 0, l);
+      this.doc.activeLayerId = l.id;
+    });
+    this.selectedLayers = new Set([l.id]);
+    this.lightCardOpen = true;
+  }
+
+  /** The light settings card over the canvas (shown while a lighting layer is active). */
+  lightCardOpen = $state(true);
+  private lightEdit: { id: string; before: LightParams; timer: number } | null = null;
+
+  /** Live change of a lighting layer; a pause (or any other edit) records it as one undo step. */
+  setLight(id: string, patch: Partial<LightParams>): void {
+    const f = findNode(this.doc, id);
+    if (f?.node.kind !== 'light') return;
+    if (this.lightEdit && this.lightEdit.id !== id) this.flushLight();
+    if (!this.lightEdit) this.lightEdit = { id, before: { ...f.node.light }, timer: 0 };
+    f.node.light = { ...f.node.light, ...patch };
+    this.invalidateHook?.();
+    this.rev++;
+    this.requestRender();
+    clearTimeout(this.lightEdit.timer);
+    this.lightEdit.timer = window.setTimeout(() => this.flushLight(), 600);
+  }
+
+  flushLight(): void {
+    const e = this.lightEdit;
+    if (!e) return;
+    this.lightEdit = null;
+    clearTimeout(e.timer);
+    const f = findNode(this.doc, e.id);
+    if (f?.node.kind !== 'light') return;
+    const after = { ...f.node.light };
+    f.node.light = { ...e.before };
+    if (JSON.stringify(after) === JSON.stringify(e.before)) return;
+    this.structural('history.light', () => {
+      const g = findNode(this.doc, e.id);
+      if (g?.node.kind === 'light') g.node.light = after;
+    });
+  }
+
   /** Ctrl+Alt+G: the selected layers clip to the layer under them (or stop clipping). */
   toggleClip(): void {
-    const nodes = this.selectionRoots();
+    const nodes = this.selectionRoots().filter((n) => n.kind !== 'light');
     if (!nodes.length) return;
     const on = !nodes.every((n) => n.clip);
     // a clipping layer needs a layer under it in the same group to clip to
@@ -1183,6 +1240,7 @@ export class Editor {
       return { ...n, id: newId('group'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, children: n.children.map((c) => this.cloneNode(c, false)) };
     }
     if (n.kind === 'adjust') return { ...n, id: newId('adjust'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, adjust: { ...n.adjust } };
+    if (n.kind === 'light') return { ...n, id: newId('light'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, light: { ...n.light } };
     const cels = new Map<string, Cel>();
     for (const [frameId, cel] of n.cels) cels.set(frameId, { id: newId('cel'), grid: cel.grid.clone() });
     return { ...n, id: newId('layer'), name: rename ? t('layers.copyName', { name: n.name }) : n.name, cels };
@@ -2330,9 +2388,9 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'addLightLayer', 'setLight', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
-const SYNCED = new Set(['pickerTarget', 'dialog', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
+const SYNCED = new Set(['pickerTarget', 'dialog', 'lightCardOpen', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
 
 export type RemoteMsg = { method?: string; args?: unknown[]; key?: string; value?: unknown };
 let remoteSend: ((m: RemoteMsg) => void) | null = null;

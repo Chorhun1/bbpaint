@@ -312,6 +312,7 @@
           disabled: !ed.tabs.length,
           items: () => ADJUST_TYPES.map((type) => ({ kind: 'item', label: t(`adjust.${type}`), action: () => ed.addAdjustLayer(type) }))
         },
+        cmd('layer.newLight'),
         cmd('layer.clip'),
         cmd('layer.group'),
         cmd('layer.ungroup'),

@@ -47,6 +47,7 @@ export const TOUR: TourChapter[] = [
     steps: [
       { id: 'layerPanel', sel: 'section.stack[data-panels~="layers"]', panel: 'layers' },
       { id: 'mask', sel: 'section.stack[data-panels~="layers"] .bar', panel: 'layers' },
+      { id: 'light', sel: 'section.stack[data-panels~="layers"] .bar', panel: 'layers' },
       { id: 'animation', menu: 'menu.frame' }
     ]
   },

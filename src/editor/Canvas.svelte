@@ -41,6 +41,8 @@
   import { celOf } from '../model/doc';
   import { stamp } from '../model/pixels';
   import { t } from '../i18n';
+  import LightHandle from './LightHandle.svelte';
+  import LightCard from './LightCard.svelte';
 
   let { spaceDown = false, altDown = false, shiftDown = false, ctrlDown = false }: { spaceDown?: boolean; altDown?: boolean; shiftDown?: boolean; ctrlDown?: boolean } = $props();
 
@@ -48,6 +50,8 @@
   let host: HTMLDivElement;
   let glCanvas: HTMLCanvasElement;
   let overlay: HTMLCanvasElement;
+  let stageW = $state(0), stageH = $state(0);
+  let lightHandle = $state<{ aim: (e: PointerEvent) => boolean }>();
   let cursorCv: HTMLCanvasElement; // brush outline and size circle (can invert what is behind)
   let rulerX: HTMLCanvasElement | undefined = $state();
   let rulerY: HTMLCanvasElement | undefined = $state();
@@ -442,7 +446,7 @@
     // brush preview at the cursor (and its mirror images)
     const hv = ed.hover;
     const tool = effectiveTool('left');
-    if (hv && !sessionKind?.match(/pan|axis|guide/) && !spaceDown && (tool === 'brush' || tool === 'eraser' || tool === 'shape')) {
+    if (hv && !sessionKind?.match(/pan|axis|guide/) && !spaceDown && ed.activeNode?.kind !== 'light' && (tool === 'brush' || tool === 'eraser' || tool === 'shape')) {
       const brush = tool === 'shape' ? { ...ed.leftBrush, hardness: 1 } : ed.leftBrush;
       const fp = footprint(brush);
       const centres = anyMirror(m) ? mirrorPixels(m, hv.x, hv.y) : [[hv.x, hv.y] as [number, number]];
@@ -854,6 +858,8 @@
       sessionKind = 'adjust';
       return;
     }
+    // a lighting layer can't be drawn on: a press aims its light instead
+    if (e.button === 0 && ed.activeNode?.kind === 'light' && lightHandle?.aim(e)) return;
     if (e.button === 0 && nearAxisHandle(s)) {
       host.setPointerCapture(e.pointerId);
       const start = { ...ed.mirror };
@@ -1258,6 +1264,7 @@
     if (sessionKind === 'scaleY' || (!session && (nearZone === 'n' || nearZone === 's'))) return 'ns-resize';
     if (sessionKind === 'scaleX' || (!session && (nearZone === 'e' || nearZone === 'w'))) return 'ew-resize';
     if (sessionKind === 'textmove' || (nearText && !session && ed.textEdit)) return 'move';
+    if (ed.activeNode?.kind === 'light' && ed.activeNode.visible) return 'crosshair';
     const tool = effectiveTool('left');
     const o = ed.opts('left');
     if (sessionKind === 'grab' || (!session && overSel && grabsSelection(tool, 'left', ed.hover ?? { x: -1, y: -1 }, { shift: shiftDown, ctrl: ctrlDown, alt: altDown })))
@@ -1306,6 +1313,8 @@
   <div
     class="stage"
     bind:this={host}
+    bind:clientWidth={stageW}
+    bind:clientHeight={stageH}
     tabindex="-1"
     role="application"
     aria-label={t('canvas.label')}
@@ -1324,6 +1333,8 @@
     <canvas bind:this={glCanvas}></canvas>
     <canvas bind:this={overlay} class="overlay"></canvas>
     <canvas bind:this={cursorCv} class="overlay" class:invert={settings.v.brushCursorInvert}></canvas>
+    <LightHandle bind:this={lightHandle} w={stageW} h={stageH} />
+    <LightCard />
     {#if rotAngle}
       <div class="rotlabel" style:left="{rotAngle.x + 18}px" style:top="{rotAngle.y + 18}px">{rotAngle.deg}°</div>
     {/if}

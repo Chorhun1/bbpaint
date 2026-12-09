@@ -1,7 +1,8 @@
 // WebGL2 canvas (ARCHITECTURE 4): one texture per cel, only changed rectangles are uploaded,
 // layers are blended into offscreen textures (groups isolated, blend modes like model/blend.ts),
 // then drawn on screen with nearest sampling.
-import { celOf, type Doc, type GroupNode } from '../model/doc';
+import { celOf, maskHideAt, type Doc, type GroupNode, type LightLayer } from '../model/doc';
+import { applyLight } from '../model/light';
 import { blendIndex, type Blend } from '../model/blend';
 import { ADJUST_GLSL, adjustIndex, type AdjustParams } from '../model/adjust';
 import { clipRect, unionRect, type Rect, type TileGrid } from '../model/tiles';
@@ -349,6 +350,32 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0);
   }
 
+  /**
+   * write = the light shone on read. The light needs the pixels around each pixel (the shape),
+   * so this one is worked out on the CPU from the group so far, then sent back.
+   */
+  private lightInto(read: Target, write: Target, n: LightLayer): void {
+    const gl = this.gl;
+    const W = read.w, H = read.h;
+    const bytes = new Uint8Array(W * H * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, read.fbo);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    const acc = new Float32Array(W * H * 4);
+    for (let i = 0; i < acc.length; i++) acc[i] = bytes[i] / 255;
+    applyLight(acc, W, H, n.light, n.opacity);
+    const masked = !!n.mask?.enabled;
+    for (let i = 0; i < W * H; i++) {
+      const k = masked ? 1 - maskHideAt(n, i % W, (i / W) | 0) : 1;
+      for (let c = 0; c < 3; c++) {
+        const o = i * 4 + c;
+        bytes[o] = Math.max(0, Math.min(255, Math.round((bytes[o] / 255 + (acc[o] - bytes[o] / 255) * k) * 255)));
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, write.tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
   /** Keeps a copy of a group result so a clipping layer above can use its alpha. */
   private baseCopy(depth: number, src: Target): WebGLTexture {
     const gl = this.gl;
@@ -374,13 +401,18 @@ export class Renderer {
     let baseShown = true;
     for (let ci = 0; ci < g.children.length; ci++) {
       const child = g.children[ci];
-      const clipping = !!child.clip && ci > 0;
+      const clipping = !!child.clip && ci > 0 && child.kind !== 'light';
       const nextClips = !!g.children[ci + 1]?.clip;
       if (!clipping) {
         base = null;
         baseShown = child.visible;
       }
       if (!child.visible || (clipping && !baseShown)) continue;
+      if (child.kind === 'light') {
+        this.lightInto(read, write, child);
+        [read, write] = [write, read];
+        continue;
+      }
       const clipTex = clipping ? base : null;
       const maskTex = child.mask?.enabled ? this.textureFor(child.mask.grid) : null;
       if (child.kind === 'adjust') {

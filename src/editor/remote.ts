@@ -9,6 +9,7 @@ import { createDoc, newId, type Frame, type GroupNode, type LayerNode, type Tag 
 import { t } from '../i18n';
 import { TileGrid } from '../model/tiles';
 import type { AdjustParams } from '../model/adjust';
+import { cleanLight, type LightParams } from '../model/light';
 
 type Handler = (payload: unknown) => void;
 
@@ -35,7 +36,7 @@ async function on(name: string, h: Handler): Promise<void> {
 }
 
 // ---------- what the main window sends ----------
-type LiteNode = { id: string; kind: 'pixel' | 'group' | 'adjust'; clip?: boolean; mask?: boolean; maskOn?: boolean; adjust?: AdjustParams; name: string; visible: boolean; locked: boolean; colorLabel: number; opacity: number; blendMode: string; collapsed?: boolean; children?: LiteNode[] };
+type LiteNode = { id: string; kind: 'pixel' | 'group' | 'adjust' | 'light'; clip?: boolean; mask?: boolean; maskOn?: boolean; adjust?: AdjustParams; light?: LightParams; name: string; visible: boolean; locked: boolean; colorLabel: number; opacity: number; blendMode: string; collapsed?: boolean; children?: LiteNode[] };
 type Snapshot = {
   tools: Record<string, unknown>;
   view: { zoom: number; panX: number; panY: number };
@@ -78,6 +79,7 @@ const unb64 = (s: string): Uint8ClampedArray => Uint8ClampedArray.from(atob(s), 
 function lite(n: LayerNode): LiteNode {
   const base: LiteNode = { id: n.id, kind: n.kind, name: n.name, visible: n.visible, locked: n.locked, colorLabel: n.colorLabel, opacity: n.opacity, blendMode: n.blendMode, clip: !!n.clip, ...(n.mask ? { mask: true, maskOn: n.mask.enabled } : {}) };
   if (n.kind === 'adjust') return { ...base, adjust: { ...n.adjust } };
+  if (n.kind === 'light') return { ...base, light: { ...n.light } };
   return n.kind === 'group' ? { ...base, collapsed: n.collapsed, children: n.children.map(lite) } : base;
 }
 
@@ -274,6 +276,7 @@ let navImage: { data: Uint8ClampedArray; w: number; h: number } | null = null;
 function toNode(n: LiteNode): LayerNode {
   const base = { id: n.id, name: n.name, visible: n.visible, locked: n.locked, colorLabel: n.colorLabel, opacity: n.opacity, blendMode: n.blendMode as LayerNode['blendMode'], clip: !!n.clip, ...(n.mask ? { mask: { grid: new TileGrid(1, 1), enabled: !!n.maskOn } } : {}) };
   if (n.kind === 'adjust') return { ...base, kind: 'adjust', adjust: n.adjust ?? { type: 'hsv', a: 0, b: 0, c: 0 } };
+  if (n.kind === 'light') return { ...base, kind: 'light', light: cleanLight(n.light) };
   return n.kind === 'group' ? { ...base, kind: 'group', collapsed: !!n.collapsed, children: (n.children ?? []).map(toNode) } : { ...base, kind: 'pixel', cels: new Map() };
 }
 

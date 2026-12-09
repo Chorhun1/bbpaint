@@ -147,6 +147,7 @@
   <div class="bar">
     <button class="ib" title={t('layers.new')} aria-label={t('layers.new')} onclick={() => ed.addLayer()}><Icon id="layer-new" size={18} /></button>
     <button class="ib" title={t('layers.newGroup')} aria-label={t('layers.newGroup')} onclick={() => ed.addGroup()}><Icon id="layer-new-group" size={18} /></button>
+    <button class="ib" title={t('light.newTip')} aria-label={t('light.new')} onclick={() => ed.addLightLayer()}><Icon id="layer-light" size={18} /></button>
     <button class="ib" title={t('layers.duplicate')} aria-label={t('layers.duplicate')} onclick={() => ed.duplicateLayer()}><Icon id="layer-duplicate" size={18} /></button>
     <button class="ib" title={t('layers.mergeDown')} aria-label={t('layers.mergeDown')} onclick={() => ed.mergeDown()}><Icon id="layer-merge" size={18} /></button>
     <button class="ib" title={t('mask.addTip')} aria-label={t('mask.add')} onclick={() => (active?.mask ? (ed.maskEdit = !ed.maskEdit) : ed.addMask())}><Icon id="layer-mask" size={18} /></button>
@@ -196,6 +197,7 @@
         onpointerdown={(e) => rowDown(e, node)}
         ondblclick={() => {
           if (node.kind === 'adjust') ed.dialog = 'adjust';
+          else if (node.kind === 'light') ed.lightCardOpen = true;
           else renaming = node.id;
         }}
         oncontextmenu={(e) => {
@@ -228,6 +230,10 @@
         {#if node.kind === 'adjust'}
           <button class="ib adj" title={t('adjust.edit')} aria-label={t('adjust.edit')} onpointerdown={(e) => e.stopPropagation()} onclick={() => { ed.setActiveLayer(node.id); ed.dialog = 'adjust'; }}>
             <Icon id="layer-adjust" size={18} />
+          </button>
+        {:else if node.kind === 'light'}
+          <button class="ib adj" title={t('light.edit')} aria-label={t('light.edit')} onpointerdown={(e) => e.stopPropagation()} onclick={() => { ed.setActiveLayer(node.id); ed.lightCardOpen = true; }}>
+            <Icon id="layer-light" size={18} />
           </button>
         {:else if node.kind === 'group'}
           <button class="ib" title={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} aria-label={t(node.collapsed ? 'layers.expand' : 'layers.collapse')} onpointerdown={(e) => e.stopPropagation()} onclick={() => ed.toggleCollapsed(node.id)}>
@@ -307,7 +313,8 @@
     <button role="menuitem" onclick={() => menuAction(() => ed.groupSelected())}>{t('layers.groupSelected')}</button>
     {#if n?.kind === 'group'}<button role="menuitem" onclick={() => menuAction(() => ed.ungroup())}>{t('layers.ungroup')}</button>{/if}
     {#if n?.kind === 'adjust'}<button role="menuitem" onclick={() => menuAction(() => (ed.dialog = 'adjust'))}>{t('adjust.edit')}</button>{/if}
-    <button role="menuitem" onclick={() => menuAction(() => ed.toggleClip())}>{t(n?.clip ? 'layers.unclip' : 'layers.clip')}</button>
+    {#if n?.kind === 'light'}<button role="menuitem" onclick={() => menuAction(() => (ed.lightCardOpen = true))}>{t('light.edit')}</button>{/if}
+    {#if n?.kind !== 'light'}<button role="menuitem" onclick={() => menuAction(() => ed.toggleClip())}>{t(n?.clip ? 'layers.unclip' : 'layers.clip')}</button>{/if}
     <hr />
     {#if n?.mask}
       <button role="menuitem" onclick={() => menuAction(() => (ed.maskEdit = !ed.maskEdit))}>{t(ed.maskEdit ? 'mask.editPixels' : 'mask.edit')}</button>

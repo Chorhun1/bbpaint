@@ -3,6 +3,7 @@ import { TILE, TileGrid } from './tiles';
 import type { Blend } from './blend';
 import type { Selection } from './selection';
 import type { AdjustParams } from './adjust';
+import type { LightParams } from './light';
 
 let seq = 0;
 export const newId = (prefix: string): string =>
@@ -40,7 +41,8 @@ export type PixelLayer = NodeBase & { kind: 'pixel'; cels: Map<string, Cel> };
 export type GroupNode = NodeBase & { kind: 'group'; children: LayerNode[]; collapsed: boolean };
 /** Changes the colours of everything below it in its group; holds no pixels. */
 export type AdjustLayer = NodeBase & { kind: 'adjust'; adjust: AdjustParams };
-export type LayerNode = PixelLayer | GroupNode | AdjustLayer;
+export type LightLayer = NodeBase & { kind: 'light'; light: LightParams };
+export type LayerNode = PixelLayer | GroupNode | AdjustLayer | LightLayer;
 
 export type DocMode = 'image' | 'animation';
 
@@ -76,6 +78,10 @@ export function newPixelLayer(name: string, frames: Frame[], width: number, heig
 
 export function newAdjustLayer(name: string, adjust: AdjustParams): AdjustLayer {
   return { kind: 'adjust', id: newId('adjust'), name, visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', adjust: { ...adjust } };
+}
+
+export function newLightLayer(name: string, light: LightParams): LightLayer {
+  return { kind: 'light', id: newId('light'), name, visible: true, locked: false, colorLabel: 0, opacity: 1, blendMode: 'normal', light: { ...light } };
 }
 
 export function newGroup(name: string, children: LayerNode[] = []): GroupNode {
@@ -171,7 +177,7 @@ export function allPixelLayers(doc: Doc): PixelLayer[] {
 export function cloneStructure(g: GroupNode): GroupNode {
   return {
     ...g,
-    children: g.children.map((c) => (c.kind === 'group' ? cloneStructure(c) : c.kind === 'adjust' ? { ...c, adjust: { ...c.adjust } } : { ...c, cels: new Map(c.cels) }))
+    children: g.children.map((c) => (c.kind === 'group' ? cloneStructure(c) : c.kind === 'adjust' ? { ...c, adjust: { ...c.adjust } } : c.kind === 'light' ? { ...c, light: { ...c.light } } : { ...c, cels: new Map(c.cels) }))
   };
 }
 
