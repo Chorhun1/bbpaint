@@ -67,6 +67,7 @@ export const TOUR: TourChapter[] = [
     id: 'view',
     steps: [
       { id: 'preview', sel: 'section.stack[data-panels~="navigator"]', panel: 'navigator' },
+      { id: 'multiCanvas', menu: 'menu.view' },
       { id: 'workspace', menu: 'menu.workspace' },
       { id: 'theme' }
     ]
