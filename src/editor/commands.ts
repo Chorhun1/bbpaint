@@ -5,6 +5,7 @@ import { APP_VERSION, NOTE_VERSIONS, newer } from './patchNotes';
 import { editor as ed, TOOLS, type ShapeKind, type ToolId } from './state.svelte';
 import { settings } from './settings.svelte';
 import { layout, PANEL_IDS, type PanelId } from './layout.svelte';
+import { panes } from './panes.svelte';
 import * as files from './fileOps';
 
 export type Command = {
@@ -157,6 +158,10 @@ export const COMMANDS: Command[] = [
   { id: 'view.center', label: 'menu.center', group: 'menu.view', keys: ['Shift+B'], run: () => ed.center(), enabled: hasDoc },
   { id: 'view.gray', label: 'menu.grayView', group: 'menu.view', keys: [], run: () => toggle('grayView'), checked: () => ed.grayView },
   { id: 'view.maximize', label: 'menu.maximizePanel', group: 'menu.view', keys: ['`'], run: () => layout.toggleMaximize(), checked: () => !!layout.maximized },
+  { id: 'view.splitCanvas', label: 'panes.split', group: 'menu.view', keys: [], run: () => panes.split('right'), enabled: hasDoc },
+  { id: 'view.splitCanvasDown', label: 'panes.splitDown', group: 'menu.view', keys: [], run: () => panes.split('bottom'), enabled: hasDoc },
+  { id: 'view.lockCanvas', label: 'panes.lock', group: 'menu.view', keys: [], run: () => layout.setPaneLocked(panes.active, !layout.isPaneLocked(panes.active)), checked: () => layout.isPaneLocked(panes.active), enabled: () => panes.many },
+  { id: 'view.closeCanvas', label: 'panes.close', group: 'menu.view', keys: [], run: () => panes.close(panes.active), enabled: () => panes.many },
   { id: 'view.flip', label: 'menu.flipView', group: 'menu.view', keys: ['Shift+M'], run: () => toggle('flipView'), checked: () => ed.flipView },
   { id: 'view.grid', label: 'menu.grid', group: 'menu.view', keys: ["Ctrl+'"], run: () => toggle('showGrid'), checked: () => ed.showGrid },
   { id: 'view.pixelGrid', label: 'menu.pixelGrid', group: 'menu.view', keys: ['Ctrl+H'], run: () => toggle('showPixelGrid'), checked: () => ed.showPixelGrid },

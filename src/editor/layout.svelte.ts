@@ -13,8 +13,11 @@ export type SlotId = PanelId | 'canvas';
 export type ToolbarPos = 'left' | 'right' | 'top' | 'bottom';
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 
-/** `sized`: the user gave it a height, so tool options no longer just fit their content. */
-export type Stack = { kind: 'stack'; id: string; tabs: SlotId[]; active: number; collapsed: boolean; size: number; sized?: boolean };
+/**
+ * `sized`: the user gave it a height, so tool options no longer just fit their content.
+ * `locked`: a canvas pane that keeps showing its picture when another tab is chosen (After Effects).
+ */
+export type Stack = { kind: 'stack'; id: string; tabs: SlotId[]; active: number; collapsed: boolean; size: number; sized?: boolean; locked?: boolean };
 export type Split = { kind: 'split'; id: string; dir: 'row' | 'col'; children: LNode[]; size: number };
 export type LNode = Stack | Split;
 /** A panel moved out into its own window (can sit on another monitor). Logical pixels. */
@@ -117,6 +120,10 @@ class LayoutStore {
   hoverTarget = $state<DropTarget | null>(null);
   /** ` key (like After Effects): a panel stack (its id) or the canvas fills the work area. */
   maximized = $state<string | null>(null);
+  /** Set by the panes store: makes a canvas pane the active one. */
+  onPanePicked: ((id: string) => void) | null = null;
+  /** A document tab being dragged to a canvas pane or a new one. */
+  docDrag = $state<{ name: string } | null>(null);
   private pointer = { x: -1, y: -1 };
   trackPointer(x: number, y: number): void {
     this.pointer = { x, y };
@@ -131,6 +138,7 @@ class LayoutStore {
     const id = el?.closest<HTMLElement>('[data-drop-stack]')?.dataset.dropStack;
     const st = id ? [...stacks(this.l.root)].find((s) => s.id === id) : null;
     this.maximized = st && !st.tabs.includes('canvas') ? st.id : 'canvas';
+    if (st?.tabs.includes('canvas') && st.id !== this.activePane) this.onPanePicked?.(st.id);
   }
 
   load(): void {
@@ -156,15 +164,13 @@ class LayoutStore {
     for (const st of stacks(l.root)) {
       st.tabs = st.tabs.map((p) => ((p as string) === 'toolLeft' || (p as string) === 'toolRight' ? 'tools' : p));
       st.tabs = st.tabs.filter((p) => {
-        if (p === 'canvas') {
-          if (canvas) return false;
-          canvas = true;
-          return true;
-        }
+        // any number of canvas panes, each a stack of its own
+        if (p === 'canvas') return (canvas = true);
         return (PANEL_IDS as readonly string[]).includes(p) && !seen.has(p) && (seen.add(p), true);
       });
       // the canvas is never a tab among panels
       if (st.tabs.includes('canvas') && st.tabs.length > 1) st.tabs = ['canvas'];
+      if (!st.tabs.includes('canvas')) delete st.locked;
       st.active = Math.min(st.active, Math.max(0, st.tabs.length - 1));
       st.size = st.size > 0 ? st.size : 1;
     }
@@ -207,9 +213,43 @@ class LayoutStore {
     this.save();
   }
 
-  /** The canvas stack (there is always one). */
+  /** The canvas pane that is being drawn in (there is always at least one canvas pane). */
+  activePane = $state('');
   get canvasStack(): Stack {
-    return [...stacks(this.l.root)].find((s) => s.tabs.includes('canvas'))!;
+    const all = this.canvasPanes;
+    return all.find((s) => s.id === this.activePane) ?? all[0];
+  }
+  /** Every canvas pane, in tree order. */
+  get canvasPanes(): Stack[] {
+    return [...stacks(this.l.root)].filter((s) => s.tabs.includes('canvas'));
+  }
+
+  /** A new canvas pane on one side of a node (another pane, a panel or the whole area); its id. */
+  addCanvasPane(target: { nodeId: string; side: Side }): string {
+    const fresh = stack(['canvas']);
+    this.commit((l) => {
+      const id = findWithParent(l.root, target.nodeId) ? target.nodeId : this.canvasIn(l).id;
+      this.insertSide(l, id, target.side, fresh, 1);
+    });
+    return fresh.id;
+  }
+  /** Closes a canvas pane (never the last one). */
+  removeCanvasPane(id: string): void {
+    if (this.canvasPanes.length < 2) return;
+    this.commit((l) => {
+      const st = this.findStack(l, id);
+      if (st?.tabs.includes('canvas')) st.tabs = [];
+      l.root = tidy(l.root) ?? l.root;
+    });
+  }
+  isPaneLocked(id: string): boolean {
+    return !!this.canvasPanes.find((s) => s.id === id)?.locked;
+  }
+  setPaneLocked(id: string, on: boolean): void {
+    this.commit((l) => {
+      const st = this.findStack(l, id);
+      if (st?.tabs.includes('canvas')) st.locked = on || undefined;
+    });
   }
 
   isShown(p: PanelId): boolean {
@@ -359,7 +399,7 @@ class LayoutStore {
   }
 
   /** Puts `fresh` on one side of node `id`: into its row/column, or a new one around it. */
-  private insertSide(l: Layout, id: string, side: Side, fresh: Stack): void {
+  private insertSide(l: Layout, id: string, side: Side, fresh: Stack, even = 0): void {
     const f = findWithParent(l.root, id);
     if (!f) {
       (l.root as Split).children.push(fresh);
@@ -369,7 +409,7 @@ class LayoutStore {
     const before = side === 'left' || side === 'top';
     const node = f.node;
     // next to the canvas a panel starts narrow; next to another panel it shares the room evenly
-    const share = node.kind === 'stack' && node.tabs.includes('canvas') ? 0.3 : 1;
+    const share = even || (node.kind === 'stack' && node.tabs.includes('canvas') ? 0.3 : 1);
     if (!f.parent && node.kind === 'split' && node.dir === dir) {
       // an edge of the whole work area: a new row or column along that edge
       const sum = node.children.reduce((x, c) => x + c.size, 0) || 1;

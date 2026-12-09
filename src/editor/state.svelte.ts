@@ -485,7 +485,10 @@ export class Editor {
 
   private saveView() {
     if (this.tabs[this.active]) this.tabs[this.active].view = { ...this.view };
+    this.onViewLeave?.({ ...this.view });
   }
+  /** Told the view of the picture being left (the canvas panes keep one view each). */
+  onViewLeave: ((v: { zoom: number; panX: number; panY: number }) => void) | null = null;
 
   private afterTabChange(fresh: boolean) {
     this.resetHook?.();

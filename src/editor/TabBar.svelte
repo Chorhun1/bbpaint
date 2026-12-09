@@ -3,6 +3,7 @@
   import { t } from '../i18n';
   import { editor as ed } from './state.svelte';
   import { closeTab } from './fileOps';
+  import { pressDocTab } from './dock/dockDrag';
 
   const tabs = $derived.by(() => {
     void ed.histRev;
@@ -16,7 +17,7 @@
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 7.5L8 2.5l6 5M4 6.5V13.5h8V6.5" /></svg>
   </button>
   {#each tabs as tab, i (i)}
-    <div class="tab" class:on={i === ed.active} role="tab" tabindex="-1" aria-selected={i === ed.active} title={tab.path ?? tab.name} onpointerdown={(e) => e.button === 0 && ed.switchTab(i)} onauxclick={(e) => e.button === 1 && void closeTab(i)}>
+    <div class="tab" class:on={i === ed.active} role="tab" tabindex="-1" aria-selected={i === ed.active} title={tab.path ?? tab.name} onpointerdown={(e) => pressDocTab(e, i)} onauxclick={(e) => e.button === 1 && void closeTab(i)}>
       {#if tab.dirty}<span class="dot" title={t('tabs.unsaved')}></span>{/if}
       <span class="name">{tab.name}</span>
       <button class="x" title={t('menu.close')} aria-label={t('menu.close')} onpointerdown={(e) => e.stopPropagation()} onclick={() => void closeTab(i)}>×</button>

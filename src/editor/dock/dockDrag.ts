@@ -2,6 +2,8 @@
 // the pointer: panel stacks and the canvas carry data-drop-stack, the work area .dockroot.
 import { layout, type DropTarget, type PanelId, type Side } from '../layout.svelte';
 import { settings } from '../settings.svelte';
+import { panes } from '../panes.svelte';
+import { editor as ed } from '../state.svelte';
 
 /**
  * Where a dragged panel would go (After Effects style): near an edge of the whole work area, a new
@@ -152,4 +154,94 @@ export function splitterDrag(e: PointerEvent, axis: 'x' | 'y', onDelta: (d: numb
   document.body.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize';
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+}
+
+/**
+ * A document tab dragged into the work area (After Effects): the middle of a canvas pane shows the
+ * picture there; an edge of a pane, of a panel or of the whole area opens a new canvas pane there.
+ */
+function docTargetAt(x: number, y: number): DropTarget | null {
+  const t = targetAt(x, y);
+  if (!t || t.kind === 'side') {
+    if (t?.kind === 'side') {
+      const el = document.querySelector<HTMLElement>(`[data-drop-stack="${t.nodeId}"]`);
+      // the middle part of a canvas pane: show it there
+      if (el?.dataset.canvas === '1') {
+        const r = el.getBoundingClientRect();
+        const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+        if (Math.min(fx, 1 - fx, fy, 1 - fy) > 0.22) return { kind: 'tab', stackId: t.nodeId };
+      }
+    }
+    return t;
+  }
+  // a panel's middle: beside it, on the nearest side
+  const el = document.querySelector<HTMLElement>(`[data-drop-stack="${t.stackId}"]`);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+  const near = ([['left', fx], ['right', 1 - fx], ['top', fy], ['bottom', 1 - fy]] as [Side, number][]).sort((a, b) => a[1] - b[1])[0];
+  return { kind: 'side', nodeId: t.stackId, side: near[0] };
+}
+
+/** A press on a document tab: a click picks the tab, a drag puts it in a canvas pane. */
+export function pressDocTab(e: PointerEvent, index: number): void {
+  if (e.button !== 0) return;
+  const tab = ed.tabs[index];
+  if (!tab) return;
+  const sx = e.clientX, sy = e.clientY;
+  let dragging = false;
+  let chip: HTMLElement | null = null;
+  let frame = 0, lastX = 0, lastY = 0;
+  const move = (ev: PointerEvent) => {
+    if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) {
+      dragging = true;
+      layout.docDrag = { name: tab.doc.name };
+      chip = document.createElement('div');
+      chip.textContent = tab.doc.name;
+      Object.assign(chip.style, {
+        position: 'fixed', left: '0', top: '0', zIndex: '5000', pointerEvents: 'none', padding: '4px 10px',
+        border: '1px solid var(--ui-accent)', borderRadius: '4px', background: 'var(--ui-panel-head)', color: 'var(--ui-text)',
+        font: 'var(--ui-font-size) var(--ui-font, sans-serif)', boxShadow: '0 6px 18px rgba(0,0,0,0.35)', whiteSpace: 'nowrap'
+      });
+      document.body.append(chip);
+    }
+    if (!dragging) return;
+    if (chip) chip.style.transform = `translate3d(${ev.clientX + 14}px, ${ev.clientY + 12}px, 0)`;
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        layout.hoverTarget = docTargetAt(lastX, lastY);
+      });
+  };
+  const up = () => {
+    chip?.remove();
+    if (frame) cancelAnimationFrame(frame);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('keydown', key);
+    const target = layout.hoverTarget;
+    layout.docDrag = null;
+    layout.hoverTarget = null;
+    if (!dragging) {
+      const i = ed.tabs.indexOf(tab);
+      if (i >= 0) ed.switchTab(i);
+      return;
+    }
+    if (!target) return;
+    if (target.kind === 'tab') {
+      if (!panes.show(target.stackId, tab)) ed.toast('panes.lockedToast');
+    } else panes.open(tab, target);
+  };
+  const key = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      layout.hoverTarget = null;
+      dragging = true;
+      up();
+    }
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('keydown', key);
 }

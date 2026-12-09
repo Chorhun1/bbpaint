@@ -22,7 +22,7 @@
       canvasBox = { x: 0, y: 0, w: rr.width, h: rr.height };
       return;
     }
-    const slot = root.querySelector<HTMLElement>('[data-canvas-slot]');
+    const slot = root.querySelector<HTMLElement>(`[data-canvas-slot="${layout.canvasStack?.id}"]`);
     if (!slot) return;
     const r = slot.getBoundingClientRect();
     const next = { x: r.left - rr.left, y: r.top - rr.top, w: r.width, h: r.height };
@@ -32,13 +32,15 @@
     // again whenever the tree, its sizes or the maximized panel change
     void JSON.stringify(layout.l.root);
     void layout.maximized;
+    void layout.canvasStack?.id;
+    void panes.many;
     const root = rootEl;
     if (!root) return;
     // at once (not a frame later), so the canvas never lags behind its slot while a splitter moves
     placeCanvas();
     const ro = new ResizeObserver(() => placeCanvas());
     ro.observe(root);
-    const slot = root.querySelector('[data-canvas-slot]');
+    const slot = root.querySelector(`[data-canvas-slot="${layout.canvasStack?.id}"]`);
     if (slot) ro.observe(slot);
     return () => ro.disconnect();
   });
@@ -72,6 +74,7 @@
   import { editor as ed, syncStamps } from './state.svelte';
   import { settings } from './settings.svelte';
   import { layout, PANEL_IDS, stacks } from './layout.svelte';
+  import { panes } from './panes.svelte';
   import { palettes } from './palette.svelte';
   import { ui } from './ui.svelte';
   import { COMMANDS, comboOf, dispatchKey, setDevScreen, shortcutText } from './commands';
@@ -119,13 +122,14 @@
 
   setDevScreen(() => onDevScreen());
 
+  onMount(() => panes.start());
   onMount(() => {
     // start screen, then what changed in this version (once), then the tutorial (once)
     const unseen = unseenNotes(settings.v.notesSeen);
     if (unseen.length) setTimeout(() => (ed.notesOpen = unseen), 500);
     else if (!settings.v.tourDone || (settings.v.tourRev ?? 0) < TOUR_REV) setTimeout(() => ed.startTour(), 700);
     void refreshLists();
-    (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes }; // handle for automated checks
+    (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes, panes }; // handle for automated checks
     if (booted) return;
     booted = true;
     layout.load();
@@ -416,6 +420,11 @@
         cmd('view.flip'),
         cmd('view.maximize'),
         sep,
+        cmd('view.splitCanvas'),
+        cmd('view.splitCanvasDown'),
+        cmd('view.lockCanvas'),
+        cmd('view.closeCanvas'),
+        sep,
         cmd('view.grid'),
         cmd('view.pixelGrid'),
         cmd('view.rulers'),
@@ -617,7 +626,7 @@
         <div class="tree"><DockNode node={layout.l.root} /></div>
         <div
           class="canvashost"
-          data-drop-stack={layout.canvasStack.id}
+          data-drop-stack={layout.canvasStack?.id}
           data-canvas="1"
           style:left="{canvasBox.x}px"
           style:top="{canvasBox.y}px"
@@ -625,7 +634,7 @@
           style:height="{canvasBox.h}px">
           <Canvas {spaceDown} {altDown} {shiftDown} {ctrlDown} />
         </div>
-        {#if layout.drag && dropBox}
+        {#if (layout.drag || layout.docDrag) && dropBox}
           <div class="dropbox" style:left="{dropBox.x}px" style:top="{dropBox.y}px" style:width="{dropBox.w}px" style:height="{dropBox.h}px"></div>
         {/if}
       </div>

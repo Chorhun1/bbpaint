@@ -1,0 +1,220 @@
+<script lang="ts">
+  // One canvas pane in the panel tree. The active pane is an empty slot that the editor lays the one
+  // live canvas over; the others draw their picture themselves (with their own zoom and position)
+  // and become the active pane when clicked. With more than one pane each has a small header:
+  // the picture's name, a lock that keeps the pane on its picture, and a close button.
+  import { onMount } from 'svelte';
+  import { t } from '../../i18n';
+  import { flatten } from '../../model/blend';
+  import { layout, type Stack } from '../layout.svelte';
+  import { panes } from '../panes.svelte';
+  import { editor as ed } from '../state.svelte';
+  import Icon from '../../ui/Icon.svelte';
+
+  let { stack }: { stack: Stack } = $props();
+
+  const isActive = $derived(layout.canvasStack?.id === stack.id);
+  const info = $derived(panes.of(stack.id));
+  const locked = $derived(!!stack.locked);
+  const name = $derived(info.tab ? info.tab.doc.name : t('panes.empty'));
+
+  let cv: HTMLCanvasElement | undefined = $state();
+  let w = $state(0), h = $state(0);
+  let raf = 0;
+  /** Flattened pictures of tabs not being drawn in (they do not change meanwhile). */
+  let cache: { doc: unknown; rev: number; img: ImageBitmap | HTMLCanvasElement } | null = null;
+
+  function stageRgb(): string {
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--ui-bg').trim();
+    const m = /^#?([0-9a-f]{6})$/i.exec(v);
+    if (!m) return 'rgb(18,17,21)';
+    const n = parseInt(m[1], 16);
+    return `rgb(${Math.round(((n >> 16) & 255) * 0.8)},${Math.round(((n >> 8) & 255) * 0.8)},${Math.round((n & 255) * 0.8)})`;
+  }
+
+  function picture(): HTMLCanvasElement | null {
+    const tab = info.tab;
+    if (!tab) return null;
+    const d = tab.doc;
+    let data: Uint8ClampedArray | null = null;
+    // the picture being drawn in elsewhere: the live copy; another picture: flattened once
+    if (tab === ed.tab) data = ed.compositeImage()?.data ?? null;
+    else if (cache && cache.doc === d && cache.rev === tab.history.topId) return cache.img as HTMLCanvasElement;
+    if (!data) data = flatten(d);
+    const c = document.createElement('canvas');
+    c.width = d.width;
+    c.height = d.height;
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), d.width, d.height), 0, 0);
+    if (tab !== ed.tab) cache = { doc: d, rev: tab.history.topId, img: c };
+    return c;
+  }
+
+  function draw() {
+    raf = 0;
+    if (isActive || !cv) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.max(1, Math.round(w * dpr));
+    cv.height = Math.max(1, Math.round(h * dpr));
+    const g = cv.getContext('2d')!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = stageRgb();
+    g.fillRect(0, 0, w, h);
+    const tab = info.tab;
+    if (!tab) return;
+    const v = info.view ?? tab.view;
+    const d = tab.doc;
+    const x = v.panX, y = v.panY, dw = d.width * v.zoom, dh = d.height * v.zoom;
+    // background under the picture: the canvas colour, or a checkerboard
+    const bg = ed.background;
+    if (bg.mode === 'solid') {
+      g.fillStyle = `rgb(${bg.color.join(',')})`;
+      g.fillRect(x, y, dw, dh);
+    } else {
+      const s = Math.max(4, bg.checkerSize * v.zoom);
+      g.save();
+      g.beginPath();
+      g.rect(x, y, dw, dh);
+      g.clip();
+      g.fillStyle = `rgb(${bg.checkerA.join(',')})`;
+      g.fillRect(x, y, dw, dh);
+      g.fillStyle = `rgb(${bg.checkerB.join(',')})`;
+      for (let yy = 0; yy * s < dh; yy++) for (let xx = (yy & 1) ? 0 : 1; xx * s < dw; xx += 2) g.fillRect(x + xx * s, y + yy * s, s, s);
+      g.restore();
+    }
+    const pic = picture();
+    if (pic) {
+      g.imageSmoothingEnabled = v.zoom < 1;
+      g.drawImage(pic, x, y, dw, dh);
+    }
+  }
+  function schedule() {
+    if (!raf) raf = requestAnimationFrame(draw);
+  }
+
+  onMount(() => {
+    // the same picture drawn in another pane: follow it as it changes
+    const off = ed.onFrame(() => {
+      if (!isActive && info.tab === ed.tab) schedule();
+    });
+    return () => {
+      off();
+      if (raf) cancelAnimationFrame(raf);
+    };
+  });
+  $effect(() => {
+    void w;
+    void h;
+    void isActive;
+    void info.tab;
+    void info.view;
+    void ed.rev;
+    void ed.background;
+    schedule();
+  });
+
+  function pick(e: PointerEvent) {
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    panes.activate(stack.id);
+  }
+</script>
+
+<div class="pane" class:on={isActive && panes.many} class:many={panes.many}>
+  {#if panes.many}
+    <div class="head" role="presentation" onpointerdown={pick}>
+      <span class="name" title={info.tab?.path ?? name}>{name}</span>
+      <button
+        class="ib"
+        class:lit={locked}
+        aria-pressed={locked}
+        title={t(locked ? 'panes.unlock' : 'panes.lock')}
+        aria-label={t(locked ? 'panes.unlock' : 'panes.lock')}
+        onpointerdown={(e) => e.stopPropagation()}
+        onclick={() => layout.setPaneLocked(stack.id, !locked)}><Icon id={locked ? 'layer-lock' : 'layer-unlock'} size={14} /></button>
+      <button class="ib" title={t('panes.close')} aria-label={t('panes.close')} onpointerdown={(e) => e.stopPropagation()} onclick={() => panes.close(stack.id)}><Icon id="panel-close" size={13} /></button>
+    </div>
+  {/if}
+  <div class="slot" data-canvas-slot={stack.id} data-drop-stack={stack.id} data-canvas="1" bind:clientWidth={w} bind:clientHeight={h}>
+    {#if !isActive}
+      <canvas bind:this={cv} style:width="{w}px" style:height="{h}px" onpointerdown={pick} oncontextmenu={(e) => e.preventDefault()}></canvas>
+      {#if !info.tab}
+        <div class="hint">{t('panes.emptyHint')}</div>
+      {/if}
+    {/if}
+  </div>
+</div>
+
+<style>
+  .pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .pane.many {
+    box-shadow: inset 0 0 0 1px var(--ui-border);
+  }
+  .head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 4px 0 8px;
+    background: var(--ui-panel-head);
+    border-bottom: 1px solid var(--ui-border);
+    color: var(--ui-text-dim);
+    cursor: default;
+  }
+  .pane.on .head {
+    color: var(--ui-text);
+    box-shadow: inset 0 2px 0 var(--ui-accent);
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ib {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .ib:hover {
+    background: var(--ui-input-bg);
+  }
+  .ib.lit {
+    color: var(--ui-accent);
+  }
+  .slot {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+  }
+  .hint {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 12px;
+    color: var(--ui-text-dim);
+    text-align: center;
+    pointer-events: none;
+  }
+</style>

@@ -5,6 +5,7 @@
   import { t } from '../../i18n';
   import { layout, type LNode } from '../layout.svelte';
   import PanelStack from './PanelStack.svelte';
+  import CanvasPane from './CanvasPane.svelte';
   import DockNode from './DockNode.svelte';
   import { splitterDrag } from './dockDrag';
 
@@ -62,7 +63,7 @@
     {/each}
   </div>
 {:else if node.tabs.includes('canvas')}
-  <div class="canvasslot" data-canvas-slot={node.id}></div>
+  <CanvasPane stack={node} />
 {:else}
   <PanelStack stack={node} vertical={parentDir !== 'row'} />
 {/if}
@@ -100,11 +101,6 @@
     z-index: 60;
     background: var(--ui-bg);
     box-shadow: 0 0 0 1px var(--ui-accent);
-  }
-  .canvasslot {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
   }
   .sp {
     flex: none;
