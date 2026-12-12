@@ -751,11 +751,12 @@ export function rotateSession(ed: Editor, screen: { x: number; y: number }, onAn
   };
 }
 
-export type Edge = 'n' | 's' | 'e' | 'w';
+export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 /**
- * Stretches the selected pixels (and the selection) by dragging one side of the selection box;
- * the opposite side stays put. Plain pixel copying keeps pixel art crisp. The pixels float until placed.
+ * Stretches the selected pixels (and the selection) by dragging a side of the selection box (one
+ * direction) or a corner (both at once; Shift keeps the shape); the opposite side or corner stays
+ * put. Plain pixel copying keeps pixel art crisp. The pixels float until placed.
  */
 export function scaleSession(ed: Editor, edge: Edge, onSize?: (s: { w: number; h: number } | null) => void): Session | null {
   if (!ed.doc.selection?.bounds) return null;
@@ -767,21 +768,23 @@ export function scaleSession(ed: Editor, edge: Edge, onSize?: (s: { w: number; h
     ed.updateFloating();
   }
   const b = { ...fl.box };
+  const E = edge.includes('e'), W = edge.includes('w'), S = edge.includes('s'), N = edge.includes('n');
+  const corner = (E || W) && (S || N);
   return {
-    move(q) {
+    move(q, m) {
       const next = { ...b };
-      if (edge === 'e') next.w = Math.max(1, q.x + 1 - b.x);
-      if (edge === 'w') {
-        const x = Math.min(q.x, b.x + b.w - 1);
-        next.x = x;
-        next.w = b.x + b.w - x;
+      if (E) next.w = Math.max(1, q.x + 1 - b.x);
+      if (W) next.w = Math.max(1, b.x + b.w - q.x);
+      if (S) next.h = Math.max(1, q.y + 1 - b.y);
+      if (N) next.h = Math.max(1, b.y + b.h - q.y);
+      if (corner && m.shift) {
+        // keep the shape: follow the side that moved further
+        const k = Math.max(next.w / b.w, next.h / b.h);
+        next.w = Math.max(1, Math.round(b.w * k));
+        next.h = Math.max(1, Math.round(b.h * k));
       }
-      if (edge === 's') next.h = Math.max(1, q.y + 1 - b.y);
-      if (edge === 'n') {
-        const y = Math.min(q.y, b.y + b.h - 1);
-        next.y = y;
-        next.h = b.y + b.h - y;
-      }
+      if (W) next.x = b.x + b.w - next.w;
+      if (N) next.y = b.y + b.h - next.h;
       const cur = fl.box;
       if (next.x === cur.x && next.y === cur.y && next.w === cur.w && next.h === cur.h) return;
       fl.box = next;

@@ -60,7 +60,7 @@
   let dpr = 1;
   let raf = 0;
   let session: Session | null = null;
-  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | 'grab' | 'textmove' | 'scaleX' | 'scaleY' | 'move' | null>(null);
+  let sessionKind = $state<'draw' | 'pan' | 'axis' | 'adjust' | 'guide' | 'rotate' | 'grab' | 'textmove' | 'scaleX' | 'scaleY' | 'scaleNWSE' | 'scaleNESW' | 'move' | null>(null);
   let antsPhase = 0;
   const poly = new PolygonLasso(ed);
   let nearGuide = $state<string | null>(null);
@@ -783,11 +783,11 @@
     return tool;
   }
 
-  /** Just outside a corner of the selection (move tools): dragging there rotates, like Photoshop. */
   /**
-   * Handles of the selection box (like Photoshop): near a corner turns it, on a side stretches that
-   * side. Works with the move tools and the selection tools (selection tools without Shift / Ctrl /
-   * Alt, which add to or take from the selection). The move tools also turn from a bit further out.
+   * Handles of the selection box (like Photoshop): a corner handle resizes both ways at once (Shift
+   * keeps the shape), a side handle stretches that side, and just outside a corner turns it. Works
+   * with the move tools and the selection tools (selection tools without Shift / Ctrl / Alt, which
+   * add to or take from the selection).
    */
   function boxZone(s: { x: number; y: number }, mod = false): 'rotate' | Edge | null {
     const b = ed.doc.selection?.bounds;
@@ -797,11 +797,10 @@
     if (!b || spaceDown || poly.active || ed.textEdit || (!mover && !(selector && !mod))) return null;
     const x0 = ed.docX(b.x), y0 = ed.docY(b.y), x1 = ed.docX(b.x + b.w), y1 = ed.docY(b.y + b.h);
     const inside = s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1;
-    const C = 14; // corner handle reach
-    for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
-      const d = Math.hypot(s.x - cx, s.y - cy);
-      if (d <= C || (mover && !inside && d <= 30)) return 'rotate';
-    }
+    const C = 9; // corner handle reach
+    const corners: [number, number, Edge][] = [[x0, y0, 'nw'], [x1, y0, 'ne'], [x0, y1, 'sw'], [x1, y1, 'se']];
+    for (const [cx, cy, c] of corners) if (Math.hypot(s.x - cx, s.y - cy) <= C) return c;
+    for (const [cx, cy] of corners) if (!inside && Math.hypot(s.x - cx, s.y - cy) <= 32) return 'rotate';
     const E = 6; // side handle reach
     const alongX = s.x > x0 + C && s.x < x1 - C, alongY = s.y > y0 + C && s.y < y1 - C;
     if (alongX && Math.abs(s.y - y0) <= E) return 'n';
@@ -907,7 +906,7 @@
       if (ss) {
         host.setPointerCapture(e.pointerId);
         session = ss;
-        sessionKind = zone === 'n' || zone === 's' ? 'scaleY' : 'scaleX';
+        sessionKind = zone === 'n' || zone === 's' ? 'scaleY' : zone === 'e' || zone === 'w' ? 'scaleX' : zone === 'nw' || zone === 'se' ? 'scaleNWSE' : 'scaleNESW';
         return;
       }
     }
@@ -1263,6 +1262,8 @@
     if (sessionKind === 'rotate' || (nearZone === 'rotate' && !session)) return toolCursor('rotate', [], 'alias');
     if (sessionKind === 'scaleY' || (!session && (nearZone === 'n' || nearZone === 's'))) return 'ns-resize';
     if (sessionKind === 'scaleX' || (!session && (nearZone === 'e' || nearZone === 'w'))) return 'ew-resize';
+    if (sessionKind === 'scaleNWSE' || (!session && (nearZone === 'nw' || nearZone === 'se'))) return 'nwse-resize';
+    if (sessionKind === 'scaleNESW' || (!session && (nearZone === 'ne' || nearZone === 'sw'))) return 'nesw-resize';
     if (sessionKind === 'textmove' || (nearText && !session && ed.textEdit)) return 'move';
     if (ed.activeNode?.kind === 'light' && ed.activeNode.visible) return 'crosshair';
     const tool = effectiveTool('left');

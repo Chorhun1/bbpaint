@@ -136,7 +136,7 @@
     "webglError": "Could not turn on graphics acceleration: {message}",
     "rulerTip": "Drag from a ruler onto the canvas to make a guide. Drag guides to move them; drag off the picture or right-click to remove",
     "guideRemoved": "Guide removed",
-    "rotateTip": "Drag just outside a corner of the selection to rotate (Shift: 15° steps)"
+    "rotateTip": "Drag just outside a corner of the selection to rotate (Shift: 15° steps). Corner handles resize both ways at once (Shift: keep the shape)"
   },
   "color": {
     "title": "Colour",
@@ -1639,7 +1639,7 @@
       },
       "transform": {
         "title": "Rotate and resize",
-        "body": "A selection gets handles around it. Drag a corner to rotate, an edge to resize that side, the inside to move. The distance and angle show at the cursor."
+        "body": "A selection gets handles around it. Drag a corner handle to resize both ways at once (Shift keeps the shape), an edge handle to resize that side, just outside a corner to rotate, the inside to move. The size, distance and angle show at the cursor."
       },
       "move": {
         "title": "Move ({k_move})",
@@ -1694,6 +1694,7 @@
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_2_1": "Selection handles\nDrag a corner handle to resize both ways at once (Shift keeps the shape), and just outside a corner to rotate. Works the same with the selection tools.",
     "v1_2_0": "Light setups\nA lighting layer can hold up to four lights: key, fill and rim. Pick a three-point, backlit, sunset, moonlight or indoor lamp setup in one step, and set direction, height, strength, wrap and colour for each light.\n\nColour shading\nShadows no longer just turn black: their hue leans toward a shadow colour, with shadow depth, saturation, light colour and temperature to adjust. The card shows how the picture's most used colours change.\n\nLight area\nMove and resize the area the light reaches with the dashed circle centre and the square handle, and soften its edge. New lights are fitted to the picture, and the circle and handles follow zooming and scrolling.\n\nFixes\nWith several layers selected, every selected layer is highlighted.",
     "title": "What's new",
     "version": "Version {v}",
