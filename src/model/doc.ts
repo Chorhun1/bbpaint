@@ -26,6 +26,8 @@ type NodeBase = {
   clip?: boolean;
   /** Layer mask (like Photoshop): the mask picture's alpha is how much to hide (0 = visible). */
   mask?: LayerMask;
+  /** Marked to stay listed when the layer panel shows only marked layers (After Effects "shy", inverted). */
+  pinned?: boolean;
 };
 
 export type LayerMask = { grid: TileGrid; enabled: boolean };

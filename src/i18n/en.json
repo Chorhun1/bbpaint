@@ -248,7 +248,13 @@
     "clipToggle": "Clipping mask",
     "clipNeedsBase": "The bottom layer has nothing below it, so clipping shows nothing. Use it on a layer above the one that gives the shape",
     "picked": "Layer '{name}' picked",
-    "pickNone": "No layer has a pixel here"
+    "pickNone": "No layer has a pixel here",
+    "pin": "Mark: keep this layer listed when showing marked layers only",
+    "unpin": "Unmark",
+    "pinFilter": "Show marked layers only",
+    "pinFilterShort": "Marked {n}",
+    "pinFilterTip": "Lists only marked layers (the picture does not change). Mark layers with the pin between the eye and the lock.",
+    "pinEmpty": "No marked layers. Press the pin on a layer row to mark it."
   },
   "menu": {
     "label": "Menu",
@@ -566,7 +572,9 @@
     "maskApply": "Apply mask",
     "rotate": "Rotate",
     "newLight": "New lighting layer",
-    "light": "Change light"
+    "light": "Change light",
+    "pinLayer": "Mark layer",
+    "unpinLayer": "Unmark layer"
   },
   "about": {
     "title": "About",
@@ -1688,12 +1696,17 @@
       "light": {
         "title": "Lighting layer",
         "body": "The bulb button in the Layers panel (Ctrl+Shift+L) adds a lighting layer: it reads the shapes of the layers under it in the same group and adds light and shadow. In the light card, pick a setup (three-point, backlit, sunset, moonlight and more) and add or fine-tune key, fill and rim lights. Press the canvas to shine the chosen light from there; move and resize the light area with the dashed circle centre and the square handle. Shadows do not just turn black: they follow the shadow colour, saturation and temperature. Hide the layer to get the original colours back."
+      },
+      "pin": {
+        "title": "Show marked layers only",
+        "body": "With many layers, mark the ones you are working on with the pin between the eye and the lock, then turn this button on to list only those (like After Effects). Marking a layer inside a group shows the group too, and the picture does not change. With several layers selected, one press marks them all."
       }
     },
     "ch_extras": "Tools menu and effects",
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_2_2": "Show marked layers only\nLayer rows have a pin between the eye and the lock. Mark the layers you are working on and turn on \"Marked\" in the Layers panel to list only them. The picture does not change, and with several layers selected one press marks them all.",
     "v1_2_1": "Selection handles\nDrag a corner handle to resize both ways at once (Shift keeps the shape), and just outside a corner to rotate. Works the same with the selection tools.\n\nShift lines\nHolding Shift alone now only marks the last point; the straight line appears while the left button is held. Drag to place the end and release to draw it.",
     "v1_2_0": "Light setups\nA lighting layer can hold up to four lights: key, fill and rim. Pick a three-point, backlit, sunset, moonlight or indoor lamp setup in one step, and set direction, height, strength, wrap and colour for each light.\n\nColour shading\nShadows no longer just turn black: their hue leans toward a shadow colour, with shadow depth, saturation, light colour and temperature to adjust. The card shows how the picture's most used colours change.\n\nLight area\nMove and resize the area the light reaches with the dashed circle centre and the square handle, and soften its edge. New lights are fitted to the picture, and the circle and handles follow zooming and scrolling.\n\nFixes\nWith several layers selected, every selected layer is highlighted.",
     "title": "What's new",

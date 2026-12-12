@@ -1395,6 +1395,32 @@ export class Editor {
     this.structural(n.locked ? 'history.unlockLayer' : 'history.lockLayer', () => (n.locked = !n.locked));
   }
 
+  /** Marks or unmarks the layer (all selected layers when it is one of them) for "show marked only". */
+  togglePinned(id: string): void {
+    const n = findNode(this.doc, id)?.node;
+    if (!n) return;
+    const on = !n.pinned;
+    const ids = this.selectedLayers.has(id) ? [...this.selectedLayers] : [id];
+    this.structural(on ? 'history.pinLayer' : 'history.unpinLayer', () => {
+      for (const i of ids) {
+        const m = findNode(this.doc, i)?.node;
+        if (m) m.pinned = on || undefined;
+      }
+    });
+    if (!on && this.pinFilter && !this.hasPinned()) this.pinFilter = false;
+  }
+
+  /** The layer panel lists only marked layers (and the groups they are in). */
+  pinFilter = $state(false);
+
+  hasPinned(): boolean {
+    let any = false;
+    walk(this.doc.root, (c) => {
+      if (c.pinned) any = true;
+    });
+    return any;
+  }
+
   toggleCollapsed(id: string): void {
     const n = findNode(this.doc, id)?.node;
     if (n?.kind !== 'group') return;
@@ -2410,9 +2436,9 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'addLightLayer', 'setLight', 'fitLight', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'addLightLayer', 'setLight', 'fitLight', 'togglePinned', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
-const SYNCED = new Set(['pickerTarget', 'dialog', 'lightCardOpen', 'lightSel', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
+const SYNCED = new Set(['pickerTarget', 'dialog', 'lightCardOpen', 'lightSel', 'pinFilter', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
 
 export type RemoteMsg = { method?: string; args?: unknown[]; key?: string; value?: unknown };
 let remoteSend: ((m: RemoteMsg) => void) | null = null;
