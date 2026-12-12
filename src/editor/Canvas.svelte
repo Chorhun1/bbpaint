@@ -454,7 +454,8 @@
       ctx.fillStyle = tool === 'eraser' ? 'rgba(255,255,255,0.35)' : cssColor([ed.leftColor[0], ed.leftColor[1], ed.leftColor[2], Math.min(200, ed.leftColor[3])]);
       for (const [cx, cy] of centres) for (const p of fp) ctx.fillRect(...rectOf(cx + p.dx, cy + p.dy, 1, 1));
       ctx.restore();
-      // Shift held (Pixelorama): the straight line a click would draw from the last stroke end
+      // Shift held: only the last stroke end is marked; the straight line from there appears once
+      // the button is pressed, follows the pointer while held and is drawn on release
       const anchor = shiftDown && !session && tool !== 'shape' && ed.paintTarget() ? strokeAnchor(ed.paintTarget()!.id) : null;
       if (anchor) {
         const cells = new Set<string>();
@@ -463,7 +464,7 @@
           const k = `${x},${y}`;
           if (!cells.has(k)) (cells.add(k), list.push([x, y]));
         };
-        line(anchor.x, anchor.y, hv.x, hv.y, (x, y) => {
+        line(anchor.x, anchor.y, anchor.x, anchor.y, (x, y) => {
           for (const q of fp) {
             if (anyMirror(m)) for (const [mx, my] of mirrorPixels(m, x + q.dx, y + q.dy)) add(mx, my);
             else add(x + q.dx, y + q.dy);
