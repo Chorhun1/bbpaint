@@ -48,7 +48,7 @@ export const TOUR: TourChapter[] = [
       { id: 'layerPanel', sel: 'section.stack[data-panels~="layers"]', panel: 'layers' },
       { id: 'mask', sel: 'section.stack[data-panels~="layers"] .bar', panel: 'layers' },
       { id: 'light', sel: 'section.stack[data-panels~="layers"] .bar', panel: 'layers' },
-      { id: 'pin', sel: 'section.stack[data-panels~="layers"] .pinf', panel: 'layers' },
+      { id: 'solo', sel: 'section.stack[data-panels~="layers"] .row .ib.solo', panel: 'layers' },
       { id: 'animation', menu: 'menu.frame' }
     ]
   },

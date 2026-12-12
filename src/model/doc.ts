@@ -26,8 +26,8 @@ type NodeBase = {
   clip?: boolean;
   /** Layer mask (like Photoshop): the mask picture's alpha is how much to hide (0 = visible). */
   mask?: LayerMask;
-  /** Marked to stay listed when the layer panel shows only marked layers (After Effects "shy", inverted). */
-  pinned?: boolean;
+  /** Solo (After Effects): while any layer is solo, only solo layers are drawn on the canvas. */
+  solo?: boolean;
 };
 
 export type LayerMask = { grid: TileGrid; enabled: boolean };
@@ -115,6 +115,32 @@ export function walk(node: GroupNode, fn: (n: LayerNode, parent: GroupNode, dept
     fn(child, node, depth);
     if (child.kind === 'group') walk(child, fn, depth + 1);
   }
+}
+
+/**
+ * The layers drawn while some are solo: the solo layers with everything in them, and the groups
+ * that lead to them. null when no layer is solo (everything shown follows its eye as usual).
+ */
+export function soloShown(root: GroupNode): Set<string> | null {
+  const out = new Set<string>();
+  const all = (n: LayerNode) => {
+    out.add(n.id);
+    if (n.kind === 'group') n.children.forEach(all);
+  };
+  const visit = (g: GroupNode): boolean => {
+    let any = false;
+    for (const c of g.children) {
+      if (c.solo) {
+        all(c);
+        any = true;
+      } else if (c.kind === 'group' && visit(c)) {
+        out.add(c.id);
+        any = true;
+      }
+    }
+    return any;
+  };
+  return visit(root) ? out : null;
 }
 
 export function findNode(doc: Doc, id: string): { node: LayerNode; parent: GroupNode; index: number } | null {

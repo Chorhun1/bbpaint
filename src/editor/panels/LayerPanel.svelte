@@ -6,7 +6,7 @@
   import { editor as ed, labelColor, satellitePanel } from '../state.svelte';
   import { layout } from '../layout.svelte';
   import { settings } from '../settings.svelte';
-  import type { LayerNode } from '../../model/doc';
+  import { soloShown, type LayerNode } from '../../model/doc';
   import { BLEND_MODES, type Blend } from '../../model/blend';
   import Icon from '../../ui/Icon.svelte';
   import TextField from '../../ui/TextField.svelte';
@@ -21,31 +21,30 @@
     layout.dockBesideCanvas('layers', vertical ? 'bottom' : 'right');
   }
 
-  type Row = { node: LayerNode; depth: number; hidden: boolean; locked: boolean; path?: boolean };
-  /** whether a group holds a marked layer somewhere inside */
-  const holdsPinned = (n: LayerNode): boolean => n.kind === 'group' && n.children.some((c) => c.pinned || holdsPinned(c));
-  const pinCount = $derived.by(() => {
+  type Row = { node: LayerNode; depth: number; hidden: boolean; locked: boolean };
+  /** layers drawn while some are solo (null: none is) */
+  const solo = $derived.by(() => {
+    void ed.rev;
+    return soloShown(ed.doc.root);
+  });
+  const soloCount = $derived.by(() => {
     void ed.rev;
     let k = 0;
-    const count = (ch: LayerNode[]) => ch.forEach((c) => ((k += c.pinned ? 1 : 0), c.kind === 'group' && count(c.children)));
+    const count = (ch: LayerNode[]) => ch.forEach((c) => ((k += c.solo ? 1 : 0), c.kind === 'group' && count(c.children)));
     count(ed.doc.root.children);
     return k;
   });
   const rows = $derived.by(() => {
     void ed.rev;
-    const only = ed.pinFilter;
     const out: Row[] = [];
-    // marked only: marked layers with everything in them, plus the groups that lead to them
-    const visit = (children: LayerNode[], depth: number, hidden: boolean, locked: boolean, all: boolean) => {
+    const visit = (children: LayerNode[], depth: number, hidden: boolean, locked: boolean) => {
       for (let i = children.length - 1; i >= 0; i--) {
         const n = children[i];
-        const lead = only && !all && !n.pinned && holdsPinned(n);
-        if (only && !all && !n.pinned && !lead) continue;
-        out.push({ node: n, depth, hidden, locked, path: lead });
-        if (n.kind === 'group' && (lead || !n.collapsed)) visit(n.children, depth + 1, hidden || !n.visible, locked || n.locked, all || !!n.pinned);
+        out.push({ node: n, depth, hidden, locked });
+        if (n.kind === 'group' && !n.collapsed) visit(n.children, depth + 1, hidden || !n.visible, locked || n.locked);
       }
     };
-    visit(ed.doc.root.children, 0, false, false, false);
+    visit(ed.doc.root.children, 0, false, false);
     return out;
   });
   const active = $derived.by(() => {
@@ -176,16 +175,11 @@
         <NumberField label={t('layers.opacity')} unit={t('units.percent')} min={0} max={100} width={58} value={Math.round(active.opacity * 100)} onchange={(v) => ed.setLayerOpacity(active.id, v / 100)} />
       {/key}
     {/if}
-    <button
-      class="ib pinf"
-      class:on={ed.pinFilter}
-      title={t('layers.pinFilterTip')}
-      aria-label={t('layers.pinFilter')}
-      aria-pressed={ed.pinFilter}
-      disabled={!pinCount && !ed.pinFilter}
-      onclick={() => (ed.pinFilter = !ed.pinFilter)}>
-      <Icon id="layer-pin-filter" size={16} />{t('layers.pinFilterShort', { n: pinCount })}
-    </button>
+    {#if soloCount}
+      <button class="ib solof" title={t('layers.soloClearTip')} aria-label={t('layers.soloClear')} onclick={() => ed.clearSolo()}>
+        <Icon id="layer-solo-on" size={14} />{t('layers.soloCount', { n: soloCount })}
+      </button>
+    {/if}
     {#if ed.selectedLayers.size > 1}<span class="count">{t('layers.selectedCount', { n: ed.selectedLayers.size })}</span>{/if}
     <span class="sp"></span>
     {#if !layout.l.locked && !satellitePanel}
@@ -199,8 +193,7 @@
   <div class="body" class:anim={isAnim} class:grid={isAnim && !vertical}>
   <div class="list" role="tree" aria-label={t('layers.title')} aria-multiselectable="true" bind:this={listEl} onscroll={() => { if (gridEl && listEl && gridEl.scrollTop !== listEl.scrollTop) gridEl.scrollTop = listEl.scrollTop; }}>
     {#if isAnim && !vertical}<div class="lhead">{t('timeline.layersHead')}</div>{/if}
-    {#if ed.pinFilter && !rows.length}<p class="empty">{t('layers.pinEmpty')}</p>{/if}
-    {#each rows as { node, depth, hidden, locked, path } (node.id)}
+    {#each rows as { node, depth, hidden, locked } (node.id)}
       {@const sel = ed.selectedLayers.has(node.id)}
       <div
         class="row"
@@ -217,7 +210,7 @@
         aria-selected={sel}
         aria-expanded={node.kind === 'group' ? !node.collapsed : undefined}
         class:labelled={node.colorLabel > 0}
-        class:path
+        class:unsolo={!!solo && !solo.has(node.id)}
         style:--lc={labelColor(node.colorLabel) || 'transparent'}
         onpointerdown={(e) => rowDown(e, node)}
         ondblclick={() => {
@@ -241,14 +234,15 @@
           <Icon id={node.visible ? 'layer-visible' : 'layer-hidden'} size={16} />
         </button>
         <button
-          class="ib pin"
-          class:off={!node.pinned}
-          title={t(node.pinned ? 'layers.unpin' : 'layers.pin')}
-          aria-label={t(node.pinned ? 'layers.unpin' : 'layers.pin')}
-          aria-pressed={!!node.pinned}
+          class="ib solo"
+          class:off={!node.solo}
+          class:inherited={!node.solo && !!solo && solo.has(node.id)}
+          title={t(node.solo ? 'layers.soloOff' : 'layers.soloOn')}
+          aria-label={t(node.solo ? 'layers.soloOff' : 'layers.soloOn')}
+          aria-pressed={!!node.solo}
           onpointerdown={(e) => e.stopPropagation()}
-          onclick={() => ed.togglePinned(node.id)}>
-          <Icon id={node.pinned ? 'layer-pinned' : 'layer-pin'} size={15} />
+          onclick={(e) => ed.toggleSolo(node.id, e.altKey)}>
+          <Icon id={node.solo ? 'layer-solo-on' : 'layer-solo'} size={14} />
         </button>
         <button
           class="ib"
@@ -555,32 +549,23 @@
   .ib.off {
     opacity: 0.35;
   }
-  .ib.pin:not(.off) {
+  .ib.solo:not(.off) {
     color: var(--ui-accent);
   }
-  .ib.pinf {
+  .ib.solof {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     padding: 0 6px;
     width: auto;
     font-size: 12px;
-  }
-  .ib.pinf.on {
     color: var(--ui-accent);
     background: color-mix(in srgb, var(--ui-accent) 18%, transparent);
   }
-  .ib.pinf:disabled {
+  /* not drawn while other layers are solo */
+  .row.unsolo .name,
+  .row.unsolo .thumb {
     opacity: 0.4;
-    cursor: default;
-  }
-  .row.path {
-    opacity: 0.6;
-  }
-  .empty {
-    margin: 10px 12px;
-    color: var(--ui-text-dim);
-    font-size: 12px;
   }
   .ib.inherited {
     color: var(--ui-text-dim);

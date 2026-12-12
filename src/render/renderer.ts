@@ -1,7 +1,7 @@
 // WebGL2 canvas (ARCHITECTURE 4): one texture per cel, only changed rectangles are uploaded,
 // layers are blended into offscreen textures (groups isolated, blend modes like model/blend.ts),
 // then drawn on screen with nearest sampling.
-import { celOf, maskHideAt, type Doc, type GroupNode, type LightLayer } from '../model/doc';
+import { celOf, maskHideAt, soloShown, type Doc, type GroupNode, type LightLayer } from '../model/doc';
 import { applyLight } from '../model/light';
 import { blendIndex, type Blend } from '../model/blend';
 import { ADJUST_GLSL, adjustIndex, type AdjustParams } from '../model/adjust';
@@ -405,9 +405,9 @@ export class Renderer {
       const nextClips = !!g.children[ci + 1]?.clip;
       if (!clipping) {
         base = null;
-        baseShown = child.visible;
+        baseShown = child.visible && (!this.solo || this.solo.has(child.id));
       }
-      if (!child.visible || (clipping && !baseShown)) continue;
+      if (!child.visible || (this.solo && !this.solo.has(child.id)) || (clipping && !baseShown)) continue;
       if (child.kind === 'light') {
         this.lightInto(read, write, child);
         [read, write] = [write, read];
@@ -440,6 +440,9 @@ export class Renderer {
     return read;
   }
 
+  /** layers drawn while some are solo (null: none is) */
+  private solo: Set<string> | null = null;
+
   private composite(doc: Doc): WebGLTexture {
     const gl = this.gl;
     if (!this.comp || this.comp.w !== doc.width || this.comp.h !== doc.height) {
@@ -448,6 +451,7 @@ export class Renderer {
     }
     if (!this.compositeDirty) return this.comp.tex;
     gl.disable(gl.BLEND);
+    this.solo = soloShown(doc.root);
     const result = this.renderGroup(doc, doc.root, 0);
     // copy the result into the stable composite texture
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, result.fbo);

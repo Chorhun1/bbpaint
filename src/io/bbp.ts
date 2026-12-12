@@ -24,6 +24,8 @@ type NodeJson = {
   opacity: number;
   blendMode: string;
   collapsed?: boolean;
+  solo?: boolean;
+  /** 1.2.2 before its fix wrote marks as `pinned`: read as solo */
   pinned?: boolean;
   children?: NodeJson[];
   cels?: Record<string, string | null>; // frame id -> file name (null = empty)
@@ -86,7 +88,7 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
       opacity: n.opacity,
       blendMode: n.blendMode,
       ...(n.clip ? { clip: true } : {}),
-      ...(n.pinned ? { pinned: true } : {}),
+      ...(n.solo ? { solo: true } : {}),
       ...(n.mask ? { mask: saveMask(n.id, n.mask.grid, n.mask.enabled) } : {})
     };
     if (n.kind === 'group') return { ...base, collapsed: n.collapsed, children: n.children.map(nodeJson) };
@@ -176,7 +178,7 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
       opacity: Math.max(0, Math.min(1, Number.isFinite(j.opacity) ? j.opacity : 1)),
       blendMode: (BLEND_MODES as readonly string[]).includes(j.blendMode) ? (j.blendMode as Blend) : ('normal' as Blend),
       ...(j.clip ? { clip: true } : {}),
-      ...(j.pinned ? { pinned: true } : {}),
+      ...(j.solo || j.pinned ? { solo: true } : {}),
       ...loadMask(j.mask)
     };
     if (j.kind === 'adjust') {

@@ -1395,30 +1395,31 @@ export class Editor {
     this.structural(n.locked ? 'history.unlockLayer' : 'history.lockLayer', () => (n.locked = !n.locked));
   }
 
-  /** Marks or unmarks the layer (all selected layers when it is one of them) for "show marked only". */
-  togglePinned(id: string): void {
+  /**
+   * Solo (After Effects): turns solo on or off for the layer (all selected layers when it is one of
+   * them). While any layer is solo, only solo layers are drawn on the canvas; eyes stay as they are.
+   */
+  toggleSolo(id: string, only = false): void {
     const n = findNode(this.doc, id)?.node;
     if (!n) return;
-    const on = !n.pinned;
-    const ids = this.selectedLayers.has(id) ? [...this.selectedLayers] : [id];
-    this.structural(on ? 'history.pinLayer' : 'history.unpinLayer', () => {
-      for (const i of ids) {
-        const m = findNode(this.doc, i)?.node;
-        if (m) m.pinned = on || undefined;
-      }
+    const on = only || !n.solo;
+    const ids = new Set(this.selectedLayers.has(id) && !only ? [...this.selectedLayers] : [id]);
+    this.structural(on ? 'history.soloOn' : 'history.soloOff', () => {
+      walk(this.doc.root, (c) => {
+        if (ids.has(c.id)) c.solo = on || undefined;
+        else if (only) c.solo = undefined;
+      });
     });
-    if (!on && this.pinFilter && !this.hasPinned()) this.pinFilter = false;
   }
 
-  /** The layer panel lists only marked layers (and the groups they are in). */
-  pinFilter = $state(false);
-
-  hasPinned(): boolean {
+  /** Turns every solo off: the canvas shows layers by their eyes again. */
+  clearSolo(): void {
     let any = false;
     walk(this.doc.root, (c) => {
-      if (c.pinned) any = true;
+      if (c.solo) any = true;
     });
-    return any;
+    if (!any) return;
+    this.structural('history.soloOff', () => walk(this.doc.root, (c) => void (c.solo = undefined)));
   }
 
   toggleCollapsed(id: string): void {
@@ -2436,9 +2437,9 @@ const FORWARD = new Set([
   'toggleCollapsed', 'renameLayer', 'setLayerOpacity', 'setBlend', 'setColorLabel', 'addLayer', 'addGroup', 'groupSelected', 'ungroup',
   'duplicateLayer', 'deleteLayer', 'moveLayer', 'dropLayers', 'mergeDown', 'mergeVisible', 'selectLayerPixels', 'historyJump', 'undo',
   'redo', 'fit', 'zoomTo', 'zoomStep', 'pan', 'center', 'setView', 'deselect', 'selectAll', 'makeBrush', 'setFrame', 'addFrame', 'deleteFrames',
-  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'addLightLayer', 'setLight', 'fitLight', 'togglePinned', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
+  'moveFrame', 'setFrameDuration', 'addAdjustLayer', 'previewAdjust', 'commitAdjust', 'addLightLayer', 'setLight', 'fitLight', 'toggleSolo', 'clearSolo', 'toggleClip', 'setColorMode', 'saveBrushSlot', 'loadBrushSlot', 'editBrushSlot', 'addMask', 'deleteMask', 'toggleMask', 'invertMask', 'applyMask', 'linkCels', 'unlinkCel', 'toggleLink', 'addTag', 'editTag', 'togglePlay', 'play', 'stop'
 ]);
-const SYNCED = new Set(['pickerTarget', 'dialog', 'lightCardOpen', 'lightSel', 'pinFilter', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
+const SYNCED = new Set(['pickerTarget', 'dialog', 'lightCardOpen', 'lightSel', 'smoothing', 'pixelPerfect', 'alphaLock', 'loopMode', 'onion', 'frameRange', 'maskEdit', 'maskView']);
 
 export type RemoteMsg = { method?: string; args?: unknown[]; key?: string; value?: unknown };
 let remoteSend: ((m: RemoteMsg) => void) | null = null;
