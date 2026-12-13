@@ -96,8 +96,9 @@
   function schedule() {
     const since = performance.now() - last;
     clearTimeout(timer);
-    if (since > 120) draw();
-    else timer = window.setTimeout(draw, 120 - since);
+    // follows the drawing live (about 25 times a second); the picture comes from an async copy
+    if (since > 40) draw();
+    else timer = window.setTimeout(draw, 40 - since);
   }
 
   onMount(() => {

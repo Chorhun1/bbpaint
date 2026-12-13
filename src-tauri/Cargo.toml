@@ -1,6 +1,6 @@
 [package]
 name = "bbpaint"
-version = "1.2.4"
+version = "1.2.5"
 description = "Pixel art editor"
 edition = "2021"
 rust-version = "1.80"

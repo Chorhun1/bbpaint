@@ -2432,22 +2432,26 @@ export class Editor {
   }
 
   /**
-   * The composite for the navigator and other previews: the GPU copy in the main window, a sent copy
-   * in panel windows. Read back from the GPU only when the picture changed, and not while a stroke
-   * or drag is going on (reading the GPU stalls it): the previews catch up when the press ends.
+   * The composite for the navigator and other previews: in the main window the newest copy the GPU
+   * sent back without waiting (it follows the drawing live, at most a frame or two behind); a sent
+   * copy in panel windows. Only when there is no copy yet is it read back directly, once.
    */
   compositeImage(): { data: Uint8ClampedArray; w: number; h: number } | null {
-    const ver = `${this.doc.id}:${this.compVersion()}`;
-    const c = this.compCache;
-    if (c && c.w === this.doc.width && c.h === this.doc.height && c.doc === this.doc.id && (c.ver === ver || this.interacting)) return c;
+    this.previewWantedAt = performance.now();
+    const live = this.compositeLive();
+    if (live && live.doc === this.doc.id && live.w === this.doc.width && live.h === this.doc.height) {
+      if (live.ver !== this.compVersion()) this.requestRender(); // a newer copy is asked for on the next frame
+      return live;
+    }
     const px = this.readComposite();
-    if (!px) return null;
-    this.compCache = { data: px, w: this.doc.width, h: this.doc.height, ver, doc: this.doc.id };
-    return this.compCache;
+    return px ? { data: px, w: this.doc.width, h: this.doc.height } : null;
   }
-  private compCache: { data: Uint8ClampedArray; w: number; h: number; ver: string; doc: string } | null = null;
   /** Set by the canvas: how many composites the GPU has made (tells whether the picture changed). */
   compVersion: () => number = () => 0;
+  /** Set by the canvas: the newest picture copied back from the GPU. */
+  compositeLive: () => { data: Uint8ClampedArray; w: number; h: number; ver: number; doc: string } | null = () => null;
+  /** when a preview last asked for the picture (copies are made only while someone shows one) */
+  previewWantedAt = 0;
 
   /** A stroke or drag on the canvas is going on (previews wait, a light keeps its shape). */
   interacting = false;

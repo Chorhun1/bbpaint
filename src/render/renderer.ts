@@ -123,8 +123,22 @@ void main() {
   outColor = vec4(rgb, 1.0);
 }`;
 
-type CelTex = { tex: WebGLTexture; w: number; h: number; dirty: Rect | null };
+type CelTex = { tex: WebGLTexture; w: number; h: number; dirty: Rect | null; used: number };
 type Target = { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number };
+
+/** Premultiplied bytes from the GPU to straight alpha (what 2D canvases and PNGs use). */
+function unpremultiply(buf: Uint8Array, n: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const a = buf[i * 4 + 3];
+    if (!a) continue;
+    out[i * 4] = (buf[i * 4] * 255) / a;
+    out[i * 4 + 1] = (buf[i * 4 + 1] * 255) / a;
+    out[i * 4 + 2] = (buf[i * 4 + 2] * 255) / a;
+    out[i * 4 + 3] = a;
+  }
+  return out;
+}
 
 /** Whether a layer (or anything inside a group) draws from this grid in the given frame. */
 function holdsGrid(n: LayerNode, grid: TileGrid, frame: string | undefined): boolean {
@@ -143,7 +157,7 @@ export class Renderer {
   private bases: Target[] = [];
   private emptyTex: WebGLTexture | null = null;
   private vao: WebGLVertexArrayObject;
-  private celTex = new WeakMap<TileGrid, CelTex>();
+  private celTex = new Map<TileGrid, CelTex>();
   private allTex = new Set<WebGLTexture>();
   private comp: { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number } | null = null;
   /** Two render targets per group depth, used in turn while blending layers. */
@@ -212,7 +226,8 @@ export class Renderer {
   reset(): void {
     for (const t of this.allTex) this.gl.deleteTexture(t);
     this.allTex.clear();
-    this.celTex = new WeakMap();
+    this.celTex = new Map();
+    this.texBytes = 0;
     if (this.comp) this.gl.deleteFramebuffer(this.comp.fbo);
     this.comp = null;
     for (const l of this.levels) {
@@ -229,6 +244,30 @@ export class Renderer {
     this.fullDirty = true;
     this.lightCache.clear();
     this.stroke = null;
+  }
+
+  /** GPU memory kept for layer pictures before the least recently drawn ones are let go (about 160 MB). */
+  private static TEX_BUDGET = 160 * 1024 * 1024;
+  private texBytes = 0;
+  private useStamp = 0;
+  private dropTexture(grid: TileGrid, ct: { tex: WebGLTexture; w: number; h: number }): void {
+    this.gl.deleteTexture(ct.tex);
+    this.allTex.delete(ct.tex);
+    this.celTex.delete(grid);
+    this.texBytes -= ct.w * ct.h * 4;
+  }
+  /**
+   * Frees layer pictures (other frames, layers no longer shown...) once the budget is passed, least
+   * recently drawn first; integrated graphics share the computer's memory, so this keeps long
+   * animations from filling it. Pictures drawn in the last composite always stay.
+   */
+  private trimTextures(): void {
+    if (this.texBytes <= Renderer.TEX_BUDGET) return;
+    const old = [...this.celTex.entries()].filter(([, ct]) => ct.used < this.useStamp).sort((a, b) => a[1].used - b[1].used);
+    for (const [grid, ct] of old) {
+      if (this.texBytes <= Renderer.TEX_BUDGET * 0.75) break;
+      this.dropTexture(grid, ct);
+    }
   }
 
   markDirty(grid: TileGrid, rect: Rect): void {
@@ -260,12 +299,18 @@ export class Renderer {
 
   private textureFor(grid: TileGrid): WebGLTexture {
     let ct = this.celTex.get(grid);
-    if (!ct || ct.w !== grid.width || ct.h !== grid.height) {
+    if (ct && (ct.w !== grid.width || ct.h !== grid.height)) {
+      this.dropTexture(grid, ct);
+      ct = undefined;
+    }
+    if (!ct) {
       const full = grid.readRect({ x: 0, y: 0, w: grid.width, h: grid.height });
-      ct = { tex: this.newTexture(grid.width, grid.height, full), w: grid.width, h: grid.height, dirty: null };
+      ct = { tex: this.newTexture(grid.width, grid.height, full), w: grid.width, h: grid.height, dirty: null, used: this.useStamp };
       this.celTex.set(grid, ct);
+      this.texBytes += grid.width * grid.height * 4;
       return ct.tex;
     }
+    ct.used = this.useStamp;
     if (ct.dirty) {
       const r = ct.dirty;
       const gl = this.gl;
@@ -585,7 +630,9 @@ export class Renderer {
     gl.disable(gl.BLEND);
     this.solo = soloShown(doc.root);
     this.region = this.fullDirty ? null : this.pixelDirty ? clipRect(this.pixelDirty, doc.width, doc.height) : null;
+    this.useStamp++;
     const result = this.renderGroup(doc, doc.root, 0);
+    this.trimTextures();
     this.pixelDirty = null;
     this.dirtyGrids.clear();
     this.fullDirty = false;
@@ -599,6 +646,61 @@ export class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.compositeDirty = false;
     return this.comp.tex;
+  }
+
+  // ---------- reading the picture back for previews, without stopping the GPU ----------
+  // A plain readPixels makes the page wait until the GPU has finished everything queued, which on
+  // integrated graphics can take several milliseconds every time. Previews instead ask for a copy
+  // into a GPU buffer, carry on, and pick the copy up a frame or two later when it is ready.
+  private pending: { buf: WebGLBuffer; sync: WebGLSync; w: number; h: number; ver: number; doc: string } | null = null;
+  /** the newest copy picked up: straight-alpha RGBA */
+  live: { data: Uint8ClampedArray; w: number; h: number; ver: number; doc: string } | null = null;
+
+  /** Starts copying the composite into a buffer (nothing happens while a copy is still on its way). */
+  requestReadback(doc: Doc): void {
+    if (this.pending || !this.comp || this.comp.w !== doc.width || this.comp.h !== doc.height) return;
+    const gl = this.gl;
+    const W = doc.width, H = doc.height;
+    const buf = gl.createBuffer()!;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, W * H * 4, gl.STREAM_READ);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.comp.fbo);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) {
+      gl.deleteBuffer(buf);
+      return;
+    }
+    gl.flush();
+    this.pending = { buf, sync, w: W, h: H, ver: this.compVersion, doc: doc.id };
+  }
+
+  get readbackPending(): boolean {
+    return !!this.pending;
+  }
+
+  /** Picks up a finished copy (true when a new one arrived). Never waits. */
+  pollReadback(): boolean {
+    const p = this.pending;
+    if (!p) return false;
+    const gl = this.gl;
+    const st = gl.clientWaitSync(p.sync, 0, 0);
+    if (st === gl.TIMEOUT_EXPIRED) return false;
+    this.pending = null;
+    gl.deleteSync(p.sync);
+    if (st === gl.WAIT_FAILED) {
+      gl.deleteBuffer(p.buf);
+      return false;
+    }
+    const buf = new Uint8Array(p.w * p.h * 4);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, p.buf);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, buf);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(p.buf);
+    this.live = { data: unpremultiply(buf, p.w * p.h), w: p.w, h: p.h, ver: p.ver, doc: p.doc };
+    return true;
   }
 
   /** The composite as straight-alpha RGBA, top row first (navigator, thumbnails). */

@@ -42,6 +42,7 @@
   import { stamp } from '../model/pixels';
   import { t } from '../i18n';
   import { themeRgb } from '../ui/theme';
+  import { FallbackRenderer } from '../render/fallback2d';
   import LightHandle from './LightHandle.svelte';
   import LightCard from './LightCard.svelte';
 
@@ -58,7 +59,7 @@
   let cursorCv: HTMLCanvasElement; // brush outline and size circle (can invert what is behind)
   let rulerX: HTMLCanvasElement | undefined = $state();
   let rulerY: HTMLCanvasElement | undefined = $state();
-  let renderer: Renderer | null = null;
+  let renderer: Renderer | FallbackRenderer | null = null;
   let glError = $state('');
   let dpr = 1;
   let raf = 0;
@@ -106,8 +107,17 @@
   }
 
 
+  let lastFrameAt = 0;
   function frame() {
     raf = 0;
+    // while drawing or dragging, at most about 60 pictures a second: a 144 Hz screen would otherwise
+    // make the GPU redo the canvas 144 times a second for no visible gain in pixel art
+    const now = performance.now();
+    if (ed.interacting && now - lastFrameAt < 15) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    lastFrameAt = now;
     if (renderer && ed.tabs.length) {
       // the area around the picture is painted by WebGL in the theme's background colour
       const stage = themeRgb('--ui-bg', [22, 21, 26]);
@@ -118,6 +128,30 @@
     drawOverlay();
     drawRulers();
     ed.afterFrame();
+    if (renderer && ed.tabs.length) askPreview(now);
+  }
+
+  // previews (navigator, other canvas panes) get the picture through an async copy, so they follow
+  // the drawing live without making the GPU wait (see Renderer.requestReadback)
+  let lastAsk = 0;
+  let pollRaf = 0;
+  function askPreview(now: number) {
+    if (!renderer || now - ed.previewWantedAt > 2000) return; // nobody is showing a preview
+    const live = renderer.live;
+    const fresh = live && live.doc === ed.doc.id && live.ver === renderer.compVersion;
+    const every = ed.doc.width * ed.doc.height > 1_000_000 ? 120 : 50; // about 20 times a second
+    if (!fresh && now - lastAsk >= every && !renderer.readbackPending) {
+      lastAsk = now;
+      renderer.requestReadback(ed.doc);
+    }
+    if (renderer.readbackPending && !pollRaf) pollRaf = requestAnimationFrame(poll);
+    else if (!fresh && !renderer.readbackPending && !pollRaf) pollRaf = requestAnimationFrame(poll);
+  }
+  function poll() {
+    pollRaf = 0;
+    if (!renderer) return;
+    if (renderer.pollReadback()) ed.afterFrame();
+    askPreview(performance.now());
   }
   const schedule = () => {
     if (!raf) raf = requestAnimationFrame(frame);
@@ -127,7 +161,14 @@
     try {
       renderer = new Renderer(glCanvas);
     } catch (e) {
-      glError = String(e);
+      // no WebGL2 (old integrated graphics, blocked driver, remote desktop): draw on the CPU instead
+      console.warn('WebGL2 unavailable, using the CPU canvas', e);
+      try {
+        renderer = new FallbackRenderer(glCanvas);
+        setTimeout(() => ed.toast('canvas.cpuFallback'), 1500);
+      } catch (e2) {
+        glError = String(e2);
+      }
     }
     ed.attachRenderer(
       schedule,
@@ -139,6 +180,7 @@
     );
     ed.readComposite = () => (renderer && ed.tabs.length ? renderer.readComposite(ed.doc) : null);
     ed.compVersion = () => renderer?.compVersion ?? 0;
+    ed.compositeLive = () => renderer?.live ?? null;
     const ro = new ResizeObserver(() => {
       dpr = window.devicePixelRatio || 1;
       const w = host.clientWidth, h = host.clientHeight;
@@ -164,13 +206,35 @@
     const ants = window.setInterval(() => {
       if (ed.tabs.length && (ed.doc.selection || selPreview())) {
         antsPhase = (antsPhase + 1) % 8;
-        schedule();
+        // the marching ants live on the overlay: redraw only that, not the GPU canvas
+        if (!raf) drawOverlay();
       }
     }, 120);
+    // a GPU driver reset (more common on integrated graphics, or after sleep) loses the WebGL
+    // canvas: keep the page alive and rebuild the renderer when the browser gives it back
+    const lost = (e: Event) => {
+      e.preventDefault();
+      renderer = null;
+    };
+    const restored = () => {
+      try {
+        renderer = new Renderer(glCanvas);
+        renderer.reset();
+        glError = '';
+      } catch (err) {
+        glError = String(err);
+      }
+      schedule();
+    };
+    glCanvas.addEventListener('webglcontextlost', lost);
+    glCanvas.addEventListener('webglcontextrestored', restored);
     return () => {
       ro.disconnect();
       host.removeEventListener('wheel', onWheel);
       clearInterval(ants);
+      glCanvas.removeEventListener('webglcontextlost', lost);
+      glCanvas.removeEventListener('webglcontextrestored', restored);
+      cancelAnimationFrame(pollRaf);
     };
   });
 
