@@ -81,7 +81,13 @@ export function themeRgb(name: string, fallback: [number, number, number]): [num
   return rgb;
 }
 
+let applied = '';
 export function applyTheme(theme: Theme, target: HTMLElement = document.documentElement): void {
+  // settings change often (brush size, panels...): the page's colours are set again only when the
+  // theme itself changed
+  const sig = target === document.documentElement ? JSON.stringify(theme.colors) + theme.id : '';
+  if (sig && sig === applied) return;
+  if (sig) applied = sig;
   rev++;
   for (const token of COLOR_TOKENS) target.style.setProperty(cssVar(token), theme.colors[token]);
   target.style.colorScheme = theme.id === 'light' || isDarkText(theme.colors.text) ? 'light' : 'dark';

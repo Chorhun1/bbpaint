@@ -1,7 +1,7 @@
 // WebGL2 canvas (ARCHITECTURE 4): one texture per cel, only changed rectangles are uploaded,
 // layers are blended into offscreen textures (groups isolated, blend modes like model/blend.ts),
 // then drawn on screen with nearest sampling.
-import { celOf, maskHideAt, soloShown, type Doc, type GroupNode, type LightLayer } from '../model/doc';
+import { celOf, maskHideAt, soloShown, type Doc, type GroupNode, type LayerNode, type LightLayer } from '../model/doc';
 import { applyLight, frozenShapeFor } from '../model/light';
 import { blendIndex, type Blend } from '../model/blend';
 import { ADJUST_GLSL, adjustIndex, type AdjustParams } from '../model/adjust';
@@ -126,6 +126,14 @@ void main() {
 type CelTex = { tex: WebGLTexture; w: number; h: number; dirty: Rect | null };
 type Target = { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number };
 
+/** Whether a layer (or anything inside a group) draws from this grid in the given frame. */
+function holdsGrid(n: LayerNode, grid: TileGrid, frame: string | undefined): boolean {
+  if (n.mask?.grid === grid) return true;
+  if (n.kind === 'pixel') return !!frame && n.cels.get(frame)?.grid === grid;
+  if (n.kind === 'group') return n.children.some((c) => holdsGrid(c, grid, frame));
+  return false;
+}
+
 export class Renderer {
   private gl: WebGL2RenderingContext;
   private layerProg: WebGLProgram;
@@ -220,6 +228,7 @@ export class Renderer {
     this.compositeDirty = true;
     this.fullDirty = true;
     this.lightCache.clear();
+    this.stroke = null;
   }
 
   markDirty(grid: TileGrid, rect: Rect): void {
@@ -230,12 +239,14 @@ export class Renderer {
     }
     this.compositeDirty = true;
     this.pixelDirty = unionRect(this.pixelDirty, rect);
+    this.dirtyGrids.add(grid);
   }
 
   /** Layers were added, hidden, moved, re-blended...: the next composite starts from scratch. */
   invalidate(): void {
     this.compositeDirty = true;
     this.fullDirty = true;
+    this.stroke = null;
   }
 
   /** where pixels changed since the last composite (only pixels: see fullDirty) */
@@ -434,11 +445,19 @@ export class Renderer {
   /** Renders a group into its level's targets and returns the one holding the result. */
   private renderGroup(doc: Doc, g: GroupNode, depth: number): Target {
     const { a, b } = this.level(depth, doc.width, doc.height);
-    let read = a, write = b;
-    this.clear(read);
+    this.clear(a);
+    if (depth === 0) {
+      const fast = this.strokeComposite(doc, g, a, b);
+      if (fast) return fast;
+    }
+    return this.renderRange(doc, g, depth, 0, g.children.length, a, b);
+  }
+
+  /** Blends children [from, to) of a group onto `read` (ping-ponging with `write`); returns the result. */
+  private renderRange(doc: Doc, g: GroupNode, depth: number, from: number, to: number, read: Target, write: Target): Target {
     let base: WebGLTexture | null = null;
     let baseShown = true;
-    for (let ci = 0; ci < g.children.length; ci++) {
+    for (let ci = from; ci < to; ci++) {
       const child = g.children[ci];
       const clipping = !!child.clip && ci > 0 && child.kind !== 'light';
       const nextClips = !!g.children[ci + 1]?.clip;
@@ -479,6 +498,78 @@ export class Renderer {
     return read;
   }
 
+  /**
+   * Drawing fast path (like Aseprite): while a stroke changes only one top-level layer (or one
+   * group), everything under it and everything over it is blended once and kept; each frame then
+   * only puts the changed layer between the two. With many layers this turns N blends per frame into
+   * two. Used only when it gives the same picture: the layers over it must be plain (normal blend,
+   * no adjustment or lighting layer, no clipping onto it).
+   */
+  private strokeComposite(doc: Doc, g: GroupNode, a: Target, b: Target): Target | null {
+    const W = doc.width, H = doc.height;
+    if (this.fullDirty || !this.dirtyGrids.size) {
+      this.stroke = null;
+      return null;
+    }
+    // which top-level child holds every changed grid
+    const frame = doc.frames[doc.activeFrame]?.id;
+    let idx = -1;
+    for (const grid of this.dirtyGrids) {
+      const i = g.children.findIndex((c) => holdsGrid(c, grid, frame));
+      if (i < 0 || (idx >= 0 && i !== idx)) {
+        this.stroke = null;
+        return null;
+      }
+      idx = i;
+    }
+    const child = g.children[idx];
+    if (child.kind === 'light' || child.clip || g.children[idx + 1]?.clip) {
+      this.stroke = null;
+      return null;
+    }
+    const shown = (c: (typeof g.children)[number]) => c.visible && (!this.solo || this.solo.has(c.id));
+    for (let i = idx + 1; i < g.children.length; i++) {
+      const c = g.children[i];
+      if (!shown(c)) continue;
+      if (c.kind === 'adjust' || c.kind === 'light' || c.blendMode !== 'normal') {
+        this.stroke = null;
+        return null;
+      }
+    }
+    const key = `${doc.id}:${frame}:${idx}:${W}x${H}`;
+    if (!this.stroke || this.stroke.key !== key || this.stroke.below.w !== W || this.stroke.below.h !== H) {
+      const below = this.stroke?.below.w === W && this.stroke.below.h === H ? this.stroke.below : this.target(W, H);
+      const above = this.stroke?.above.w === W && this.stroke.above.h === H ? this.stroke.above : this.target(W, H);
+      // under: the usual blending of the children below
+      this.clear(a);
+      this.copyTarget(this.renderRange(doc, g, 0, 0, idx, a, b), below);
+      // over: the children above blended on their own (plain "over" blending gives the same result)
+      this.clear(a);
+      this.copyTarget(this.renderRange(doc, g, 0, idx + 1, g.children.length, a, b), above);
+      this.stroke = { key, below, above };
+    }
+    // each frame: under, then the changed child, then over
+    this.copyTarget(this.stroke.below, a);
+    const mid = this.renderRange(doc, g, 0, idx, idx + 1, a, b);
+    const out = mid === a ? b : a;
+    this.blendInto(mid, out, this.stroke.above.tex, true, 1, 'normal' as Blend);
+    return out;
+  }
+
+  /** what is kept for the drawing fast path (see strokeComposite) */
+  private stroke: { key: string; below: Target; above: Target } | null = null;
+  /** grids whose pixels changed since the last composite */
+  private dirtyGrids = new Set<TileGrid>();
+
+  private copyTarget(src: Target, dst: Target): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, src.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst.fbo);
+    gl.blitFramebuffer(0, 0, src.w, src.h, 0, 0, dst.w, dst.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  }
+
   /** layers drawn while some are solo (null: none is) */
   private solo: Set<string> | null = null;
   /** the part of the picture whose pixels changed for this composite (null: all of it) */
@@ -496,6 +587,7 @@ export class Renderer {
     this.region = this.fullDirty ? null : this.pixelDirty ? clipRect(this.pixelDirty, doc.width, doc.height) : null;
     const result = this.renderGroup(doc, doc.root, 0);
     this.pixelDirty = null;
+    this.dirtyGrids.clear();
     this.fullDirty = false;
     this.compVersion++;
     // copy the result into the stable composite texture

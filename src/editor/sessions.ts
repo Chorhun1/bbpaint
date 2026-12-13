@@ -355,24 +355,47 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
       return null;
     }
     // the colour under the cursor: the active layer's, or the first layer from the top that has one
-    let target: RGBA = [0, 0, 0, 0];
     const order = o.replaceScope === 'layer' ? layers : [...allPixelLayers(ed.doc)].reverse().filter((l) => layers.includes(l));
-    for (const l of order) {
-      const c = celOf(ed.doc, l).grid.read(p.x, p.y, [0, 0, 0, 0]) as RGBA;
-      if (c[3] || o.replaceScope === 'layer') {
-        target = c;
-        break;
+    const colourAt = (x: number, y: number): RGBA => {
+      for (const l of order) {
+        const c = celOf(ed.doc, l).grid.read(x, y, [0, 0, 0, 0]) as RGBA;
+        if (c[3] || o.replaceScope === 'layer') return c;
       }
-    }
+      return [0, 0, 0, 0];
+    };
+    // holding Ctrl and dragging keeps going: each colour passed over is replaced too (one undo step)
     const tx = new Transaction('history.replaceColor');
-    for (const l of layers) {
-      const g = celOf(ed.doc, l).grid;
-      const r = replaceColor(g, tx, target, color, clip);
-      if (r) ed.markDirty(g, r);
-    }
-    ed.commit(tx);
-    ed.rememberColor(color);
-    return null;
+    const W = ed.doc.width, H = ed.doc.height;
+    const sameOnly = o.fillDrag === 'same';
+    let replaced = 0;
+    const replaceAt = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x >= W || y >= H || (sameOnly && replaced)) return;
+      const target = colourAt(x, y);
+      if (target[0] === color[0] && target[1] === color[1] && target[2] === color[2] && target[3] === color[3]) return;
+      replaced++;
+      for (const l of layers) {
+        const g = celOf(ed.doc, l).grid;
+        const r = replaceColor(g, tx, target, color, clip);
+        if (r) ed.markDirty(g, r);
+      }
+    };
+    replaceAt(p.x, p.y);
+    let last = p;
+    return {
+      allPoints: true,
+      move(q) {
+        if (q.x === last.x && q.y === last.y) return;
+        line(last.x, last.y, q.x, q.y, replaceAt);
+        last = q;
+      },
+      up() {
+        ed.commit(tx);
+        ed.rememberColor(color);
+      },
+      cancel() {
+        tx.revert(ed.markDirty);
+      }
+    };
   }
   const target = ed.paintTarget();
   if (!target) return null;
