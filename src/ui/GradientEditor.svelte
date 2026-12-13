@@ -150,10 +150,8 @@
   </div>
   <div class="row">
     {#if cur}
-      {#key picked + ':' + Math.round(cur.pos * 1000) + ':' + cur.color[3]}
-        <NumberField label={t('gradientEditor.pos')} unit="%" min={0} max={100} width={64} value={Math.round(cur.pos * 100)} onchange={(v) => emit(stops.map((s, k) => (k === picked ? { ...s, pos: v / 100 } : s)))} />
+              <NumberField label={t('gradientEditor.pos')} unit="%" min={0} max={100} width={64} value={Math.round(cur.pos * 100)} onchange={(v) => emit(stops.map((s, k) => (k === picked ? { ...s, pos: v / 100 } : s)))} />
         <NumberField label={t('gradientEditor.alpha')} min={0} max={255} width={58} value={cur.color[3]} onchange={(v) => emit(stops.map((s, k) => (k === picked ? { ...s, color: [s.color[0], s.color[1], s.color[2], v] as RGBA } : s)))} />
-      {/key}
       <button class="btn small" disabled={stops.length <= 2} onclick={() => remove(picked)}>{t('gradientEditor.remove')}</button>
     {/if}
   </div>

@@ -180,9 +180,7 @@
     <Select label={t('timeline.loop')} options={loopOptions} value={ed.loopMode} onchange={(v) => (ed.loopMode = v)} />
     <span class="vsep"></span>
     <span class="pos">{t('timeline.position', { n: info.active + 1, total: info.frames.length })}</span>
-    {#key info.active + ':' + info.frames[info.active]?.ms}
-      <NumberField label={t('timeline.duration')} unit={t('units.ms')} min={10} max={60000} width={72} value={info.frames[info.active]?.ms ?? 100} onchange={(v) => ed.setFrameDuration(v)} />
-    {/key}
+          <NumberField label={t('timeline.duration')} unit={t('units.ms')} min={10} max={60000} width={72} value={info.frames[info.active]?.ms ?? 100} onchange={(v) => ed.setFrameDuration(v)} />
     <span class="dim">{t('timeline.fps', { n: fps })}</span>
     <span class="dim">{t('timeline.total', { s: (info.total / 1000).toFixed(2) })}</span>
     <span class="vsep"></span>

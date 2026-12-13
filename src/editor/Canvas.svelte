@@ -41,6 +41,7 @@
   import { celOf } from '../model/doc';
   import { stamp } from '../model/pixels';
   import { t } from '../i18n';
+  import { themeRgb } from '../ui/theme';
   import LightHandle from './LightHandle.svelte';
   import LightCard from './LightCard.svelte';
 
@@ -104,27 +105,12 @@
     };
   }
 
-  function cssVarRgb(name: string, fallback: [number, number, number]): [number, number, number] {
-    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    const m = v.match(/^#([0-9a-f]{6})$/i);
-    if (!m) return fallback;
-    const n = parseInt(m[1], 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  }
-
-  // the stage colour comes from the theme; reading styles every frame forces the browser to work
-  // out the page's styles each time, so it is read again only now and then
-  let stageCache: { at: number; rgb: [number, number, number] } | null = null;
-  function stageRgb(): [number, number, number] {
-    const now = performance.now();
-    if (!stageCache || now - stageCache.at > 1000) stageCache = { at: now, rgb: cssVarRgb('--ui-bg', [22, 21, 26]) };
-    return stageCache.rgb;
-  }
 
   function frame() {
     raf = 0;
     if (renderer && ed.tabs.length) {
-      const stage = stageRgb();
+      // the area around the picture is painted by WebGL in the theme's background colour
+      const stage = themeRgb('--ui-bg', [22, 21, 26]);
       const darker: [number, number, number] = [Math.round(stage[0] * 0.8), Math.round(stage[1] * 0.8), Math.round(stage[2] * 0.8)];
       if (ed.hasLayers) renderer.render(ed.doc, ed.view, dpr, ed.background, darker, { tile: ed.tileMode, gray: ed.grayView, flipX: ed.flipView, mask: ed.maskView && ed.maskEdit ? ed.activeNode?.mask?.grid : null });
       else renderer.clearStage(darker);
@@ -233,8 +219,9 @@
     return o;
   }
 
+  const css = (c: [number, number, number]) => `rgb(${c[0]},${c[1]},${c[2]})`;
   function accent(): string {
-    return getComputedStyle(document.documentElement).getPropertyValue('--ui-accent').trim() || '#ff5c39';
+    return css(themeRgb('--ui-accent', [255, 92, 57]));
   }
 
   /** Screen rectangle of a document rectangle (handles the flipped view). */
@@ -468,7 +455,7 @@
       ctx.restore();
       // Shift held: only the last stroke end is marked; the straight line from there appears once
       // the button is pressed, follows the pointer while held and is drawn on release
-      const anchor = shiftDown && !session && tool !== 'shape' && ed.paintTarget() ? strokeAnchor(ed.paintTarget()!.id) : null;
+      const anchor = !settings.v.shiftLineLive && shiftDown && !session && tool !== 'shape' && ed.paintTarget() ? strokeAnchor(ed.paintTarget()!.id) : null;
       if (anchor) {
         const cells = new Set<string>();
         const list: [number, number][] = [];
@@ -484,7 +471,7 @@
         });
         if (list.length <= 200000) {
           const has = (x: number, y: number) => cells.has(`${x},${y}`);
-          const blue = getComputedStyle(document.documentElement).getPropertyValue(cssVar('toolLeft')).trim() || '#2f9bff';
+          const blue = css(themeRgb(cssVar('toolLeft'), [47, 155, 255]));
           ctx.save();
           ctx.globalAlpha = 0.45;
           ctx.fillStyle = tool === 'eraser' ? 'rgba(255,255,255,0.5)' : cssColor([ed.leftColor[0], ed.leftColor[1], ed.leftColor[2], 255]);
@@ -685,14 +672,15 @@
     ] as const) {
       if (!c) continue;
       const w = c.clientWidth, h = c.clientHeight;
-      c.width = Math.round(w * dpr);
-      c.height = Math.round(h * dpr);
+      // resizing a canvas reallocates it: only when its size changed (this runs every frame)
+      if (c.width !== Math.round(w * dpr)) c.width = Math.round(w * dpr);
+      if (c.height !== Math.round(h * dpr)) c.height = Math.round(h * dpr);
       const ctx = c.getContext('2d')!;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const style = getComputedStyle(document.documentElement);
-      ctx.fillStyle = style.getPropertyValue('--ui-panel').trim();
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = css(themeRgb('--ui-panel', [40, 38, 46]));
       ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = ctx.strokeStyle = style.getPropertyValue('--ui-text-dim').trim();
+      ctx.fillStyle = ctx.strokeStyle = css(themeRgb('--ui-text-dim', [150, 148, 160]));
       ctx.font = '9px sans-serif';
       const z = ed.view.zoom;
       const steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];

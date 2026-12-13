@@ -58,6 +58,22 @@ export class Transaction {
     this.touched.clear();
   }
 
+  /**
+   * Takes over the tiles another transaction changed (a piece drawn separately, like a straight
+   * part of a stroke): a tile this one had not touched yet keeps the other's "before".
+   */
+  absorb(other: Transaction): void {
+    for (const [grid, m] of other.touched) {
+      let mine = this.touched.get(grid);
+      if (!mine) {
+        mine = new Map();
+        this.touched.set(grid, mine);
+      }
+      for (const [key, before] of m) if (!mine.has(key)) mine.set(key, before);
+    }
+    other.touched.clear();
+  }
+
   /** Every tile changed in this transaction. */
   forEachTile(fn: (grid: TileGrid, key: string) => void): void {
     for (const [grid, m] of this.touched) for (const key of m.keys()) fn(grid, key);

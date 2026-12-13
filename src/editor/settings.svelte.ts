@@ -90,6 +90,8 @@ export type AppSettings = {
   colorSliderTab: 'rgb' | 'hsv' | 'linear';
   brushCursorColor: string; // brush outline and Alt+right drag size circle
   brushCursorInvert: boolean; // show the opposite of what is behind instead
+  /** Shift while drawing: on = the stroke turns into a straight line from where Shift was pressed; off = Shift+press draws a line from the last stroke end */
+  shiftLineLive: boolean;
   fontFavorites: string[];
   customBrushes: { id: string; name: string; w: number; h: number; b64: string }[];
   labelColors: string[]; // 16 layer marker colours
@@ -155,6 +157,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   colorSliderTab: 'rgb',
   brushCursorColor: '#ff3b3b',
   brushCursorInvert: false,
+  shiftLineLive: true,
   fontFavorites: ['Galmuri11'],
   customBrushes: [],
   labelColors: [...DEFAULT_LABEL_COLORS],

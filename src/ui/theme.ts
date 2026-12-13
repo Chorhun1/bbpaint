@@ -60,7 +60,29 @@ export const BUILTIN_THEMES: Theme[] = [
   }
 ];
 
+let rev = 0;
+/**
+ * Goes up each time a theme is applied. The canvas (WebGL) and the small 2D previews cannot use the
+ * page's CSS colours directly, so they read the colour they need once and read it again only when
+ * this number changes.
+ */
+export const themeRev = () => rev;
+
+/** A theme colour as [r, g, b], read once per theme (see themeRev). */
+const rgbCache = new Map<string, { rev: number; rgb: [number, number, number] }>();
+export function themeRgb(name: string, fallback: [number, number, number]): [number, number, number] {
+  const hit = rgbCache.get(name);
+  if (hit && hit.rev === rev) return hit.rgb;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const m = /^#?([0-9a-f]{6})$/i.exec(v);
+  const n = m ? parseInt(m[1], 16) : -1;
+  const rgb: [number, number, number] = n < 0 ? fallback : [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  rgbCache.set(name, { rev, rgb });
+  return rgb;
+}
+
 export function applyTheme(theme: Theme, target: HTMLElement = document.documentElement): void {
+  rev++;
   for (const token of COLOR_TOKENS) target.style.setProperty(cssVar(token), theme.colors[token]);
   target.style.colorScheme = theme.id === 'light' || isDarkText(theme.colors.text) ? 'light' : 'dark';
 }

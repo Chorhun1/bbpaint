@@ -179,9 +179,7 @@
     {#if active}
       <span class="lbl">{t('layers.blend')}</span>
       <Select label={t('layers.blend')} options={blendOptions} value={active.blendMode as Blend} onchange={(v) => ed.setBlend(v)} />
-      {#key active.id + ':' + ed.rev}
-        <NumberField label={t('layers.opacity')} unit={t('units.percent')} min={0} max={100} width={58} value={Math.round(active.opacity * 100)} onchange={(v) => ed.setLayerOpacity(active.id, v / 100)} />
-      {/key}
+              <NumberField label={t('layers.opacity')} unit={t('units.percent')} min={0} max={100} width={58} value={Math.round(active.opacity * 100)} onchange={(v) => ed.setLayerOpacity(active.id, v / 100)} />
     {/if}
     {#if soloCount}
       <button class="ib solof" title={t('layers.soloClearTip')} aria-label={t('layers.soloClear')} onclick={() => ed.clearSolo()}>

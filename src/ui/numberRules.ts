@@ -36,9 +36,20 @@ export function stepValue(value: number, direction: 1 | -1, big: boolean, rules:
 }
 
 /** Dragging the label left/right: one step per `pixelsPerStep` pixels. */
-export function scrubValue(start: number, deltaX: number, rules: NumberRules = {}, pixelsPerStep = 4): number {
+export function scrubValue(start: number, deltaX: number, rules: NumberRules = {}, pixelsPerStep = scrubSpeed(rules)): number {
   const steps = Math.trunc(deltaX / pixelsPerStep);
   return clamp(start + steps * (rules.step ?? 1), rules);
+}
+
+/**
+ * Pixels of mouse travel per step when dragging a value: a whole 0..100 range takes about 250 px,
+ * a long range moves faster (at least half a pixel per step), a short one never needs more than 6 px.
+ */
+export function scrubSpeed(rules: NumberRules = {}): number {
+  if (rules.min === undefined || rules.max === undefined) return 2;
+  const steps = (rules.max - rules.min) / (rules.step ?? 1);
+  if (!(steps > 0)) return 2;
+  return Math.max(0.5, Math.min(6, 250 / steps));
 }
 
 export function format(value: number, decimals = 0): string {

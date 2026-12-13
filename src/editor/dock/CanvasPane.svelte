@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { themeRgb } from '../../ui/theme';
   // One canvas pane in the panel tree. The active pane is an empty slot that the editor lays the one
   // live canvas over; the others draw their picture themselves (with their own zoom and position)
   // and become the active pane when clicked. With more than one pane each has a small header:
@@ -24,13 +25,12 @@
   /** Flattened pictures of tabs not being drawn in (they do not change meanwhile). */
   let cache: { doc: unknown; rev: number; img: ImageBitmap | HTMLCanvasElement } | null = null;
   let live: { data: Uint8ClampedArray; c: HTMLCanvasElement } | null = null;
+  let lastPic: HTMLCanvasElement | null = null;
+  let lastKey = '';
 
   function stageRgb(): string {
-    const v = getComputedStyle(document.documentElement).getPropertyValue('--ui-bg').trim();
-    const m = /^#?([0-9a-f]{6})$/i.exec(v);
-    if (!m) return 'rgb(18,17,21)';
-    const n = parseInt(m[1], 16);
-    return `rgb(${Math.round(((n >> 16) & 255) * 0.8)},${Math.round(((n >> 8) & 255) * 0.8)},${Math.round((n & 255) * 0.8)})`;
+    const [r, g, b] = themeRgb('--ui-bg', [22, 21, 26]);
+    return `rgb(${Math.round(r * 0.8)},${Math.round(g * 0.8)},${Math.round(b * 0.8)})`;
   }
 
   function picture(): HTMLCanvasElement | null {
@@ -58,8 +58,17 @@
     raf = 0;
     if (isActive || !cv) return;
     const dpr = window.devicePixelRatio || 1;
-    cv.width = Math.max(1, Math.round(w * dpr));
-    cv.height = Math.max(1, Math.round(h * dpr));
+    // nothing this pane shows changed (the usual case while drawing in another pane): keep it
+    const shown = picture();
+    const tab0 = info.tab;
+    const v0 = info.view ?? tab0?.view;
+    const bg0 = ed.background;
+    const key = [w, h, dpr, tab0?.doc.id, v0?.zoom, v0?.panX, v0?.panY, bg0.mode, bg0.color.join(','), bg0.checkerSize, bg0.checkerA.join(','), bg0.checkerB.join(','), ed.flipView, stageRgb()].join('|');
+    if (shown === lastPic && key === lastKey) return;
+    lastPic = shown;
+    lastKey = key;
+    if (cv.width !== Math.max(1, Math.round(w * dpr))) cv.width = Math.max(1, Math.round(w * dpr));
+    if (cv.height !== Math.max(1, Math.round(h * dpr))) cv.height = Math.max(1, Math.round(h * dpr));
     const g = cv.getContext('2d')!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = stageRgb();

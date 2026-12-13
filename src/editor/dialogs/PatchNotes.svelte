@@ -14,7 +14,10 @@
       .split(/\n\s*\n/)
       .map((block) => {
         const [title, ...body] = block.split('\n');
-        return { title: title.trim(), body: body.join('\n').trim() };
+        // lines starting with "* " are list items; any other lines are a paragraph
+        const items = body.map((l) => l.trim()).filter(Boolean);
+        const list = items.length > 0 && items.every((l) => l.startsWith('* '));
+        return { title: title.trim(), body: list ? '' : body.join('\n').trim(), items: list ? items.map((l) => l.slice(2)) : [] };
       })
       .filter((s) => s.title)
   );
@@ -29,6 +32,7 @@
           <section>
             <h4>{s.title}</h4>
             {#if s.body}<p>{s.body}</p>{/if}
+            {#if s.items.length}<ul>{#each s.items as it, j (j)}<li>{it}</li>{/each}</ul>{/if}
           </section>
           <hr />
         {/each}
@@ -85,6 +89,15 @@
     line-height: 1.6;
     color: var(--ui-text-dim);
     white-space: pre-line;
+  }
+  ul {
+    margin: 0 0 8px;
+    padding-left: 18px;
+    line-height: 1.6;
+    color: var(--ui-text-dim);
+  }
+  li + li {
+    margin-top: 2px;
   }
   hr {
     margin: 0;

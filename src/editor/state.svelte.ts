@@ -106,6 +106,8 @@ export type ToolOpts = {
   starInner: number; // %
   fillTolerance: number;
   fillContiguous: boolean;
+  /** holding and dragging the bucket: fill every area passed over, or only areas of the colour first pressed on */
+  fillDrag: 'any' | 'same';
   replaceScope: ReplaceScope;
   eyedropperSource: 'composite' | 'layer';
   selectShape: 'rect' | 'ellipse';
@@ -142,6 +144,7 @@ const defaultOpts = (): ToolOpts => ({
   starInner: 45,
   fillTolerance: 0,
   fillContiguous: true,
+  fillDrag: 'any',
   replaceScope: 'layer',
   eyedropperSource: 'composite',
   selectShape: 'rect',

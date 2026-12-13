@@ -58,8 +58,7 @@
   <div class="cols">
     <div class="left">
       <p class="note top">{t('canvasSize.current', { w: W0, h: H0 })}</p>
-      {#key width + ':' + height}
-        <div class="row">
+              <div class="row">
           <span class="lbl">{t('imageSize.pixels')}</span>
           <NumberField label={t('fields.width')} unit={t('units.px')} min={1} max={8192} width={70} value={width} onchange={setW} />
         </div>
@@ -75,7 +74,6 @@
           <span class="lbl"></span>
           <NumberField label={t('fields.height')} unit={t('units.percent')} min={1} max={10000} decimals={1} width={70} value={+((height / H0) * 100).toFixed(1)} onchange={(v) => setH(Math.max(1, Math.round((H0 * v) / 100)))} />
         </div>
-      {/key}
       <div class="row">
         <span class="lbl">{t('imageSize.ratio')}</span>
         <button class="chain" class:on={lock} aria-pressed={lock} title={t(lock ? 'imageSize.unlockRatio' : 'imageSize.lockRatio')} onclick={() => (lock = !lock)}>

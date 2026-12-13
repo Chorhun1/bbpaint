@@ -73,8 +73,8 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
     ed.toast('shading.noPalette');
     return null;
   }
-  const newPainter = () => {
-    const pt = new Painter(grid, tx, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
+  const newPainter = (t: Transaction = tx) => {
+    const pt = new Painter(grid, t, color, erase ? 'erase' : 'paint', ed.alphaLock, mirror, clip, ed.wrapStrokes);
     pt.ink = ink;
     // shading ink: left button steps forward along the palette, right button back
     if (ink === 'shading') pt.map = shadingMap(pal, side === 'left' ? 1 : -1, shadeOpts(ed, side));
@@ -120,15 +120,32 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
     }
   };
 
-  // Shift at press: straight line from the last stroke end (or this point) to the cursor.
-  const lineMode = mods.shift;
+  // Shift, two ways (Tool options):
+  //  live (default): pressing Shift while drawing turns the stroke into a straight line from that
+  //    point to the cursor; letting go of Shift goes on drawing freely from the line's end.
+  //    Shift held at the press: a straight line from the press point.
+  //  last point: Shift at the press draws a straight line from the last stroke end to the cursor.
+  const live = settings.v.shiftLineLive;
+  const lineMode = !live && mods.shift;
   const anchor = lineMode && lastStrokeEnd?.layerId === layer.id ? lastStrokeEnd.p : p;
+  // live straight piece: drawn in its own transaction so it can be redrawn without the rest
+  let seg: { from: Pt; tx: Transaction } | null = null;
+  const endSeg = () => {
+    if (!seg) return;
+    tx.absorb(seg.tx);
+    seg = null;
+    painter = newPainter();
+    stroke = new Stroke(painter, brush, ed.pixelPerfect);
+    stroke.start(end);
+    flush();
+  };
   let stroke = new Stroke(painter, brush, ed.pixelPerfect);
   let end = p;
   applyDynamics();
   if (lineMode) stroke.lineTo(anchor, p);
   else stroke.start(p);
   flush();
+  if (live && mods.shift) seg = { from: p, tx: new Transaction('seg') };
   // stabiliser (not for the eraser). Strength 1..10.
   //  string (Aseprite): circle of radius 6 * strength screen pixels around the pointer; the brush
   //    stays put while the pointer moves inside it and is dragged along its edge when pulled out.
@@ -143,7 +160,21 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
 
   return {
     allPoints: !lineMode,
-    move(q, _m, sc) {
+    move(q, m, sc) {
+      if (live) {
+        if (m.shift && !seg) seg = { from: end, tx: new Transaction('seg') };
+        else if (!m.shift && seg) endSeg();
+        if (seg) {
+          // redraw only the straight piece, from where Shift was pressed to the pointer
+          end = q;
+          seg.tx.revert(ed.markDirty);
+          painter = newPainter(seg.tx);
+          stroke = new Stroke(painter, brush, ed.pixelPerfect);
+          stroke.lineTo(seg.from, q);
+          flush();
+          return;
+        }
+      }
       if (usesDyn) {
         // speed in screen pixels per 10 ms, smoothed
         const dt = Math.max(1, ed.pen.time - lastT);
@@ -182,7 +213,10 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
       flush();
     },
     up() {
-      if (strength > 0 && stab.catchUp) {
+      if (seg) {
+        tx.absorb(seg.tx);
+        seg = null;
+      } else if (strength > 0 && stab.catchUp) {
         // finish the line at the pointer
         const q = { x: Math.floor(px), y: Math.floor(py) };
         if (q.x !== end.x || q.y !== end.y) {
@@ -196,6 +230,7 @@ export function brushSession(ed: Editor, side: Side, erase: boolean, p: Pt, mods
       lastStrokeEnd = { layerId: layer.id, p: end };
     },
     cancel() {
+      seg?.tx.revert(ed.markDirty);
       tx.revert(ed.markDirty);
     },
     guide: strength > 0 ? () => ({ bx, by, px, py, radius: stab.mode === 'string' ? radius : 0 }) : undefined
@@ -342,9 +377,9 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
   const target = ed.paintTarget();
   if (!target) return null;
   const grid = target.grid;
-  // holding the button and dragging keeps filling: every area of the colour first pressed on that
-  // the pointer passes over is filled too (lines of other colours in between are left alone), all
-  // as one undo step
+  // holding the button and dragging keeps filling every area the pointer passes over, whatever its
+  // colour (or, with "same colour only", only areas of the colour first pressed on), all as one
+  // undo step
   const tx = new Transaction('history.fill');
   const ink = target.mask ? 'copy' : ed.inkFor('bucket');
   if (target.mask) color = ed.maskColor(color);
@@ -401,6 +436,7 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
   };
   let last = p;
   const start = grid.read(p.x, p.y, [0, 0, 0, 0]) as RGBA;
+  const sameOnly = o.fillDrag === 'same';
   const px: number[] = [0, 0, 0, 0];
   fillAt(p.x, p.y);
   return {
@@ -409,8 +445,11 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
       if (q.x === last.x && q.y === last.y) return;
       line(last.x, last.y, q.x, q.y, (x, y) => {
         if (x < 0 || y < 0 || x >= W || y >= H || done[y * W + x]) return;
-        grid.read(x, y, px);
-        if (px[0] === start[0] && px[1] === start[1] && px[2] === start[2] && px[3] === start[3]) fillAt(x, y);
+        if (sameOnly) {
+          grid.read(x, y, px);
+          if (px[0] !== start[0] || px[1] !== start[1] || px[2] !== start[2] || px[3] !== start[3]) return;
+        }
+        fillAt(x, y);
       });
       last = q;
     },

@@ -56,10 +56,8 @@
   </div>
   <div class="row">
     <span class="lbl">{t('canvasSize.offset')}</span>
-    {#key offX + ':' + offY}
-      <NumberField label="X" unit={t('units.px')} min={-8192} max={8192} width={70} value={offX} onchange={(v) => ((manual = true), (offX = v))} />
+          <NumberField label="X" unit={t('units.px')} min={-8192} max={8192} width={70} value={offX} onchange={(v) => ((manual = true), (offX = v))} />
       <NumberField label="Y" unit={t('units.px')} min={-8192} max={8192} width={70} value={offY} onchange={(v) => ((manual = true), (offY = v))} />
-    {/key}
   </div>
   <p class="note">{t('canvasSize.note')}</p>
 </Dialog>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clamp, format, parseNumber, scrubValue, stepValue } from './numberRules';
+import { scrubSpeed, clamp, format, parseNumber, scrubValue, stepValue } from './numberRules';
 
 describe('parseNumber', () => {
   it('reads plain numbers and strips units', () => {
@@ -30,10 +30,15 @@ describe('stepping', () => {
     expect(stepValue(5, -1, true, { min: 0 })).toBe(0);
     expect(stepValue(100, 1, false, { max: 100 })).toBe(100);
   });
-  it('scrubs one step per 4 pixels', () => {
-    expect(scrubValue(10, 9)).toBe(12);
-    expect(scrubValue(10, -9)).toBe(8);
+  it('scrubs at a speed that fits the range', () => {
+    expect(scrubValue(10, 9, {}, 4)).toBe(12);
+    expect(scrubValue(10, -9, {}, 4)).toBe(8);
     expect(scrubValue(10, 400, { max: 64 })).toBe(64);
+    // a whole 0..100 range in about 250 px of mouse travel
+    expect(scrubValue(0, 250, { min: 0, max: 100 })).toBe(100);
+    expect(scrubValue(50, -125, { min: 0, max: 100 })).toBe(0);
+    expect(scrubSpeed({ min: 0, max: 100 })).toBe(2.5);
+    expect(scrubSpeed({ min: 0, max: 10 })).toBe(6);
   });
   it('clamps and formats', () => {
     expect(clamp(-5, { min: 1 })).toBe(1);

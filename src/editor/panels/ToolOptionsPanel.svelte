@@ -134,9 +134,17 @@
         }}><Icon id={settings.v.linkBrushSize ? 'link-ratio' : 'link-ratio-off'} size={16} /></button>
     </div>
     <div class="row"><NumberField label={t('brush.hardness')} labelWidth={LW} unit={t('units.percent')} min={0} max={100} width={0} value={Math.round(brush.hardness * 100)} onchange={(v) => ed.setBrush(side, { hardness: v / 100 })} /></div>
+    <div class="row" title={t('brush.shiftLiveTip')}>
+      <span class="lbl" style:width="{LW}px">{t('brush.shiftLive')}</span>
+      <Seg label={t('brush.shiftLive')} options={[{ value: 'on', label: t('common.enable') }, { value: 'off', label: t('common.disable') }]} value={settings.v.shiftLineLive ? 'on' : 'off'} onchange={(v) => settings.set({ shiftLineLive: v === 'on' })} />
+    </div>
   {:else if tool === 'bucket'}
     <div class="row"><NumberField label={t('bucket.tolerance')} labelWidth={LW} min={0} max={255} width={0} value={o.fillTolerance} onchange={(v) => set({ fillTolerance: v })} /></div>
     <div class="row"><span class="lbl" style:width="{LW}px"></span><Check label={t('bucket.contiguous')} checked={o.fillContiguous} onchange={(v) => set({ fillContiguous: v })} /></div>
+    <div class="row" title={t('bucket.dragTip')}>
+      <span class="lbl" style:width="{LW}px">{t('bucket.drag')}</span>
+      <Seg label={t('bucket.drag')} options={[{ value: 'any', label: t('bucket.dragAny') }, { value: 'same', label: t('bucket.dragSame') }]} value={o.fillDrag ?? 'any'} onchange={(v) => set({ fillDrag: v as 'any' | 'same' })} />
+    </div>
     <div class="row"><span class="lbl" style:width="{LW}px">{t('bucket.scope')}</span><Seg label={t('bucket.scope')} options={scopes} value={o.replaceScope} onchange={(v) => set({ replaceScope: v })} /></div>
   {:else if tool === 'shape'}
     <div class="row"><span class="lbl" style:width="{LW}px">{t('shape.kind')}</span><Seg label={t('shape.kind')} options={shapeKinds} value={o.shapeKind} onchange={(v) => set({ shapeKind: v })} /></div>

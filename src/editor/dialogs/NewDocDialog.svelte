@@ -59,10 +59,8 @@
   </div>
   <div class="row">
     <span class="lbl">{t('newDoc.size')}</span>
-    {#key width + 'x' + height}
-      <NumberField label={t('fields.width')} unit={t('units.px')} min={1} max={4096} width={76} bind:value={width} />
+          <NumberField label={t('fields.width')} unit={t('units.px')} min={1} max={4096} width={76} bind:value={width} />
       <NumberField label={t('fields.height')} unit={t('units.px')} min={1} max={4096} width={76} bind:value={height} />
-    {/key}
   </div>
   <div class="row">
     <span class="lbl">{t('newDoc.background')}</span>

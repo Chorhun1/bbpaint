@@ -107,17 +107,13 @@
       {/if}
     </div>
     <div class="fields">
-      {#key Math.round(hsv.h) + ':' + Math.round(hsv.s * 100) + ':' + Math.round(hsv.v * 100)}
-        <NumberField label="H" unit="°" min={0} max={360} width={62} labelWidth={14} value={Math.round(hsv.h)} onchange={(v) => setHsv({ ...hsv, h: v % 360 })} />
+              <NumberField label="H" unit="°" min={0} max={360} width={62} labelWidth={14} value={Math.round(hsv.h)} onchange={(v) => setHsv({ ...hsv, h: v % 360 })} />
         <NumberField label="S" unit="%" min={0} max={100} width={62} labelWidth={14} value={Math.round(hsv.s * 100)} onchange={(v) => setHsv({ ...hsv, s: v / 100 })} />
         <NumberField label="B" unit="%" min={0} max={100} width={62} labelWidth={14} value={Math.round(hsv.v * 100)} onchange={(v) => setHsv({ ...hsv, v: v / 100 })} />
-      {/key}
       <span class="gap"></span>
-      {#key rgb.join(',')}
-        <NumberField label="R" min={0} max={255} width={62} labelWidth={14} value={rgb[0]} onchange={(v) => setRgb([v, rgb[1], rgb[2]])} />
+              <NumberField label="R" min={0} max={255} width={62} labelWidth={14} value={rgb[0]} onchange={(v) => setRgb([v, rgb[1], rgb[2]])} />
         <NumberField label="G" min={0} max={255} width={62} labelWidth={14} value={rgb[1]} onchange={(v) => setRgb([rgb[0], v, rgb[2]])} />
         <NumberField label="B" min={0} max={255} width={62} labelWidth={14} value={rgb[2]} onchange={(v) => setRgb([rgb[0], rgb[1], v])} />
-      {/key}
       <label class="hex">
         <span>#</span>
         <input

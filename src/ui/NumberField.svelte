@@ -84,19 +84,38 @@
     commit(stepValue(value, e.deltaY < 0 ? 1 : -1, e.shiftKey, rules));
   }
 
-  let scrub: { x: number; start: number } | null = null;
+  // Dragging left and right on the label or on the box changes the value (Shift: 4 times finer).
+  // A click on the box without dragging places the cursor in it for typing.
+  let scrub: { x: number; start: number; moved: boolean; box: boolean } | null = $state(null);
+  let input = $state<HTMLInputElement>();
   function onLabelDown(e: PointerEvent) {
     if (e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    scrub = { x: e.clientX, start: value };
+    scrub = { x: e.clientX, start: value, moved: true, box: false };
   }
-  function onLabelMove(e: PointerEvent) {
+  function onBoxDown(e: PointerEvent) {
+    if (e.button !== 0 || editing) return; // while typing, the mouse selects text as usual
+    e.preventDefault(); // no focus yet: it may be a drag
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    scrub = { x: e.clientX, start: value, moved: false, box: true };
+  }
+  function onScrubMove(e: PointerEvent) {
     if (!scrub) return;
-    const next = scrubValue(scrub.start, e.clientX - scrub.x, rules);
+    const dx = e.clientX - scrub.x;
+    if (!scrub.moved) {
+      if (Math.abs(dx) < 3) return;
+      scrub.moved = true;
+    }
+    const next = scrubValue(scrub.start, e.shiftKey ? dx / 4 : dx, rules);
     if (next !== value) commit(next);
   }
-  function onLabelUp() {
+  function onScrubUp() {
+    const s = scrub;
     scrub = null;
+    if (s?.box && !s.moved) {
+      input?.focus();
+      input?.select();
+    }
   }
 </script>
 
@@ -109,12 +128,23 @@
       tabindex="-1"
       aria-valuenow={value}
       onpointerdown={onLabelDown}
-      onpointermove={onLabelMove}
-      onpointerup={onLabelUp}
-      onpointercancel={onLabelUp}>{label}</span>
+      onpointermove={onScrubMove}
+      onpointerup={onScrubUp}
+      onpointercancel={onScrubUp}>{label}</span>
   {/if}
-  <label class="box" style:width={width ? `${width}px` : undefined} class:grow={!width}>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <label
+    class="box"
+    class:scrubbing={!!scrub?.moved}
+    class:editing
+    style:width={width ? `${width}px` : undefined}
+    class:grow={!width}
+    onpointerdown={onBoxDown}
+    onpointermove={onScrubMove}
+    onpointerup={onScrubUp}
+    onpointercancel={onScrubUp}>
     <input
+      bind:this={input}
       type="text"
       inputmode="decimal"
       spellcheck="false"
@@ -160,7 +190,16 @@
     background: var(--ui-input-bg);
     border: 1px solid var(--ui-border);
     border-radius: var(--ui-radius);
+    cursor: ew-resize;
+  }
+  .box.editing {
     cursor: text;
+  }
+  .box:not(.editing) input {
+    cursor: ew-resize;
+  }
+  .box.scrubbing {
+    border-color: var(--ui-accent);
   }
   .box.grow {
     flex: 1;

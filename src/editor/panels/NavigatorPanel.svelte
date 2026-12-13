@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { themeRgb } from '../../ui/theme';
   // Preview panel (SPEC 4.10). Two modes:
   // - preview: its own zoom and pan, apart from the main canvas (Aseprite's Preview). Wheel zooms
   //   at the mouse, drag moves, double-click fits; right-drag still moves the main view there.
@@ -87,7 +88,7 @@
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 3;
     ctx.strokeRect(vx, vy, vw, vh);
-    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--ui-accent').trim() || '#ff5c39';
+    ctx.strokeStyle = `rgb(${themeRgb('--ui-accent', [255, 92, 57]).join(',')})`;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(vx, vy, vw, vh);
   }
