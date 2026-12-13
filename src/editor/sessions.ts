@@ -342,41 +342,86 @@ export function bucketSession(ed: Editor, side: Side, p: Pt, mods: Mods): Sessio
   const target = ed.paintTarget();
   if (!target) return null;
   const grid = target.grid;
+  // holding the button and dragging keeps filling: every area of the colour first pressed on that
+  // the pointer passes over is filled too (lines of other colours in between are left alone), all
+  // as one undo step
   const tx = new Transaction('history.fill');
-  let rect: Rect | null;
   const ink = target.mask ? 'copy' : ed.inkFor('bucket');
   if (target.mask) color = ed.maskColor(color);
-  // with the mirror following the bucket, every mirror point of the click is filled too
-  const pts = ed.mirrorFillSelect ? mirrorPointsIn(ed.mirror, p.x, p.y, ed.doc.width, ed.doc.height) : [[p.x, p.y] as [number, number]];
-  if (ink === 'simple' && o.fillContiguous) {
-    rect = null;
-    const before = pts.map(([x, y]) => grid.read(x, y, [0, 0, 0, 0]) as RGBA);
-    pts.forEach(([x, y], i) => {
-      // a mirror point already reached by an earlier fill is left alone (tolerance would grow the area)
-      const now = grid.read(x, y, [0, 0, 0, 0]);
-      if (i > 0 && now.some((v, k) => v !== before[i][k])) return;
-      const r = floodFill(grid, tx, x, y, color, o.fillTolerance, clip);
-      if (r) rect = unionRect(rect, r);
-    });
-  } else {
-    // the area to fill, then each pixel goes through the ink
-    const mask = wandShape(grid, p.x, p.y, o.fillTolerance, o.fillContiguous);
-    for (const [x, y] of pts.slice(1)) {
-      const s = wandShape(grid, x, y, o.fillTolerance, o.fillContiguous);
-      for (let i = 0; i < s.mask.length; i++) if (s.mask[i]) mask.mask[i] = 1;
+  const W = ed.doc.width, H = ed.doc.height;
+  const done = new Uint8Array(W * H); // pixels already filled by this press
+  const fillAt = (px: number, py: number) => {
+    if (px < 0 || py < 0 || px >= W || py >= H || done[py * W + px]) return;
+    // with the mirror following the bucket, every mirror point of the click is filled too
+    const pts = ed.mirrorFillSelect ? mirrorPointsIn(ed.mirror, px, py, W, H) : [[px, py] as [number, number]];
+    let rect: Rect | null = null;
+    if (ink === 'simple' && o.fillContiguous) {
+      const before = pts.map(([x, y]) => grid.read(x, y, [0, 0, 0, 0]) as RGBA);
+      pts.forEach(([x, y], i) => {
+        // a mirror point already reached by an earlier fill is left alone (tolerance would grow the area)
+        const now = grid.read(x, y, [0, 0, 0, 0]);
+        if (i > 0 && now.some((v, k) => v !== before[i][k])) return;
+        if (now[0] === color[0] && now[1] === color[1] && now[2] === color[2] && now[3] === color[3]) return;
+        const r = floodFill(grid, tx, x, y, color, o.fillTolerance, clip);
+        if (r) {
+          rect = unionRect(rect, r);
+          // what the fill reached now has the colour: mark it so the drag does not refill it
+          for (let yy = r.y; yy < r.y + r.h; yy++)
+            for (let xx = r.x; xx < r.x + r.w; xx++) {
+              const c = grid.read(xx, yy, [0, 0, 0, 0]);
+              if (c[0] === color[0] && c[1] === color[1] && c[2] === color[2] && c[3] === color[3]) done[yy * W + xx] = 1;
+            }
+        }
+      });
+      done[py * W + px] = 1;
+    } else {
+      // the area to fill, then each pixel goes through the ink (once per press)
+      const mask = wandShape(grid, px, py, o.fillTolerance, o.fillContiguous);
+      for (const [x, y] of pts.slice(1)) {
+        const sh = wandShape(grid, x, y, o.fillTolerance, o.fillContiguous);
+        for (let i = 0; i < sh.mask.length; i++) if (sh.mask[i]) mask.mask[i] = 1;
+      }
+      if (pts.length > 1) mask.recomputeBounds();
+      const b = mask.bounds;
+      const pt = new Painter(grid, tx, color, 'paint', ed.alphaLock, null, clip, false);
+      pt.ink = ink;
+      if (ink === 'shading') pt.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1, shadeOpts(ed, side));
+      if (b)
+        for (let y = b.y; y < b.y + b.h; y++)
+          for (let x = b.x; x < b.x + b.w; x++) {
+            const i = y * mask.width + x;
+            if (!mask.mask[i] || done[i]) continue;
+            done[i] = 1;
+            pt.plot(x, y);
+          }
+      done[py * W + px] = 1;
+      rect = pt.takeDirty();
     }
-    if (pts.length > 1) mask.recomputeBounds();
-    const b = mask.bounds;
-    const pt = new Painter(grid, tx, color, 'paint', ed.alphaLock, null, clip, false);
-    pt.ink = ink;
-    if (ink === 'shading') pt.map = shadingMap(palettes.colors(), side === 'left' ? 1 : -1, shadeOpts(ed, side));
-    if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (mask.mask[y * mask.width + x]) pt.plot(x, y);
-    rect = pt.takeDirty();
-  }
-  if (rect) ed.markDirty(grid, rect);
-  ed.commit(tx);
-  if (!target.mask) ed.rememberColor(color);
-  return null;
+    if (rect) ed.markDirty(grid, rect);
+  };
+  let last = p;
+  const start = grid.read(p.x, p.y, [0, 0, 0, 0]) as RGBA;
+  const px: number[] = [0, 0, 0, 0];
+  fillAt(p.x, p.y);
+  return {
+    allPoints: true,
+    move(q) {
+      if (q.x === last.x && q.y === last.y) return;
+      line(last.x, last.y, q.x, q.y, (x, y) => {
+        if (x < 0 || y < 0 || x >= W || y >= H || done[y * W + x]) return;
+        grid.read(x, y, px);
+        if (px[0] === start[0] && px[1] === start[1] && px[2] === start[2] && px[3] === start[3]) fillAt(x, y);
+      });
+      last = q;
+    },
+    up() {
+      ed.commit(tx);
+      if (!target.mask) ed.rememberColor(color);
+    },
+    cancel() {
+      tx.revert(ed.markDirty);
+    }
+  };
 }
 
 export function eyedropperSession(ed: Editor, side: Side, p: Pt, source = ed.opts(side).eyedropperSource): Session {

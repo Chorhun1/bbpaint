@@ -38,7 +38,7 @@ import { INKS, stamps, type Brush, type Ink } from '../tools/painter';
 import { anyMirror, mirrorDefaults, mirrorMask, mirrorPointsIn, type MirrorState } from '../tools/mirror';
 import type { Background } from '../render/renderer';
 import { Selection, combine, selectAll as selAllShape, wandShape, type SelMode } from '../model/selection';
-import { compositeAt, flatten, flattenNodes, bufferToGrid, type Blend } from '../model/blend';
+import { compositeAt, flatten, flattenNodes, bufferToGrid, hasLight, type Blend } from '../model/blend';
 import { clearArea, cropImage, extract, flipImage, gridToImage, imageToGrid, resizeCanvasGrid, rotateImage, stamp } from '../model/pixels';
 import { resample, type ResampleMethod } from '../model/resample';
 import { opaqueBounds } from '../model/pixels';
@@ -48,7 +48,7 @@ import type { Image } from '../io/png';
 import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
 import { ADJUST_DEFAULTS, type AdjustParams, type AdjustType } from '../model/adjust';
-import { LIGHT_DEFAULTS, copyLight, fitArea, type LightParams } from '../model/light';
+import { LIGHT_DEFAULTS, copyLight, fitArea, freezeLightShape, type LightParams } from '../model/light';
 import type { Dither } from '../tools/gradient';
 import { BRUSH_PRESETS, b64ToBytes, rowsToB64 } from '../tools/brushPresets';
 import { Painter } from '../tools/painter';
@@ -424,6 +424,7 @@ export class Editor {
   }
 
   markDirty = (grid: TileGrid, rect: Rect): void => {
+    this.gridVer.set(grid, (this.gridVer.get(grid) ?? 0) + 1);
     this.dirtyHook?.(grid, rect);
     this.renderHook?.();
   };
@@ -2052,6 +2053,28 @@ export class Editor {
     clearTimeout(this.playTimer);
   }
 
+  /** how many times each picture grid was changed (frame previews redo only frames that changed) */
+  private gridVer = new WeakMap<TileGrid, number>();
+  private gridIds = new WeakMap<TileGrid, number>();
+  private nextGridId = 1;
+  /** What frame i is made of right now: its cels and how often each was changed. */
+  private frameStamp(i: number): string {
+    const d = this.doc;
+    const f = d.frames[i];
+    const parts: (string | number)[] = [this.rev];
+    const id = (g: TileGrid) => {
+      let k = this.gridIds.get(g);
+      if (!k) this.gridIds.set(g, (k = this.nextGridId++));
+      return k;
+    };
+    walk(d.root, (n) => {
+      if (n.mask) parts.push('m', id(n.mask.grid), this.gridVer.get(n.mask.grid) ?? 0);
+      if (n.kind !== 'pixel') return;
+      const c = n.cels.get(f.id);
+      if (c) parts.push(id(c.grid), this.gridVer.get(c.grid) ?? 0);
+    });
+    return parts.join(',');
+  }
   private frameCache = new Map<string, { rev: string; data: Uint8ClampedArray }>();
   /** Flattened picture of frame `i` (CPU), cached until the next change. */
   frameImage(i: number): Uint8ClampedArray | null {
@@ -2059,7 +2082,7 @@ export class Editor {
     const f = d.frames[i];
     if (!f) return null;
     const key = `${d.id}:${f.id}`;
-    const stamp = `${this.rev}:${this.histRev}`;
+    const stamp = this.frameStamp(i);
     const hit = this.frameCache.get(key);
     if (hit && hit.rev === stamp) return hit.data;
     const keep = d.activeFrame;
@@ -2356,6 +2379,19 @@ export class Editor {
   }
 
   /** Small RGBA preview of a pixel layer (layer list); panel windows get them from the main window. */
+  /** Changes whenever what a layer's preview shows changes (its picture in this frame, its mask). */
+  thumbKey(node: LayerNode): string {
+    const g = node.kind === 'pixel' ? node.cels.get(this.doc.frames[this.doc.activeFrame]?.id)?.grid : null;
+    const m = node.mask?.grid;
+    const id = (x: TileGrid | null | undefined) => {
+      if (!x) return 0;
+      let k = this.gridIds.get(x);
+      if (!k) this.gridIds.set(x, (k = this.nextGridId++));
+      return `${k}.${this.gridVer.get(x) ?? 0}`;
+    };
+    return `${this.doc.id}:${this.doc.width}x${this.doc.height}:${id(g)}:${id(m)}`;
+  }
+
   layerThumb(node: LayerNode, S: number): { data: Uint8ClampedArray; w: number; h: number } | null {
     if (node.kind !== 'pixel') return null;
     const d = this.doc;
@@ -2392,10 +2428,35 @@ export class Editor {
     return { data: out, w: S, h: S };
   }
 
-  /** The composite for the navigator: the GPU copy in the main window, a sent copy in panel windows. */
+  /**
+   * The composite for the navigator and other previews: the GPU copy in the main window, a sent copy
+   * in panel windows. Read back from the GPU only when the picture changed, and not while a stroke
+   * or drag is going on (reading the GPU stalls it): the previews catch up when the press ends.
+   */
   compositeImage(): { data: Uint8ClampedArray; w: number; h: number } | null {
+    const ver = `${this.doc.id}:${this.compVersion()}`;
+    const c = this.compCache;
+    if (c && c.w === this.doc.width && c.h === this.doc.height && c.doc === this.doc.id && (c.ver === ver || this.interacting)) return c;
     const px = this.readComposite();
-    return px ? { data: px, w: this.doc.width, h: this.doc.height } : null;
+    if (!px) return null;
+    this.compCache = { data: px, w: this.doc.width, h: this.doc.height, ver, doc: this.doc.id };
+    return this.compCache;
+  }
+  private compCache: { data: Uint8ClampedArray; w: number; h: number; ver: string; doc: string } | null = null;
+  /** Set by the canvas: how many composites the GPU has made (tells whether the picture changed). */
+  compVersion: () => number = () => 0;
+
+  /** A stroke or drag on the canvas is going on (previews wait, a light keeps its shape). */
+  interacting = false;
+  setInteracting(on: boolean): void {
+    if (this.interacting === on) return;
+    this.interacting = on;
+    freezeLightShape(on);
+    if (!on) {
+      // redo the light's shape with the finished stroke, and let the previews catch up
+      if (hasLight(this.doc.root)) this.invalidateHook?.();
+      this.requestRender();
+    }
   }
 
   /** Colour of one pixel of the whole picture, computed on the CPU (tests compare it with the screen). */

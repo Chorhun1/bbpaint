@@ -23,6 +23,7 @@
   let raf = 0;
   /** Flattened pictures of tabs not being drawn in (they do not change meanwhile). */
   let cache: { doc: unknown; rev: number; img: ImageBitmap | HTMLCanvasElement } | null = null;
+  let live: { data: Uint8ClampedArray; c: HTMLCanvasElement } | null = null;
 
   function stageRgb(): string {
     const v = getComputedStyle(document.documentElement).getPropertyValue('--ui-bg').trim();
@@ -38,14 +39,18 @@
     const d = tab.doc;
     let data: Uint8ClampedArray | null = null;
     // the picture being drawn in elsewhere: the live copy; another picture: flattened once
-    if (tab === ed.tab) data = ed.compositeImage()?.data ?? null;
-    else if (cache && cache.doc === d && cache.rev === tab.history.topId) return cache.img as HTMLCanvasElement;
+    if (tab === ed.tab) {
+      data = ed.compositeImage()?.data ?? null;
+      // the live copy only changes when the picture does (and waits while a stroke is going on)
+      if (data && live && live.data === data) return live.c;
+    } else if (cache && cache.doc === d && cache.rev === tab.history.topId) return cache.img as HTMLCanvasElement;
     if (!data) data = flatten(d);
     const c = document.createElement('canvas');
     c.width = d.width;
     c.height = d.height;
     c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), d.width, d.height), 0, 0);
     if (tab !== ed.tab) cache = { doc: d, rev: tab.history.topId, img: c };
+    else if (data) live = { data, c };
     return c;
   }
 

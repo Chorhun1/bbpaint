@@ -44,13 +44,16 @@
     return { k, x, y, bw: d.width * k, bh: d.height * k };
   }
 
+  let picCache: { data: Uint8ClampedArray; tmp: OffscreenCanvas } | null = null;
+
   function draw() {
     last = performance.now();
     const ctx = canvas?.getContext('2d');
     if (!ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    // resizing a canvas reallocates it: only when the panel size changed
+    if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
+    if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     syncTab();
@@ -59,9 +62,13 @@
     ctx.fillStyle = '#cfcdd6';
     ctx.fillRect(b.x, b.y, b.bw, b.bh);
     if (src) {
-      const img = new ImageData(new Uint8ClampedArray(src.data), src.w, src.h);
-      const tmp = new OffscreenCanvas(src.w, src.h);
-      tmp.getContext('2d')!.putImageData(img, 0, 0);
+      // the picture is copied into a small canvas only when it changed
+      if (!picCache || picCache.data !== src.data) {
+        const tmp = new OffscreenCanvas(src.w, src.h);
+        tmp.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(src.data), src.w, src.h), 0, 0);
+        picCache = { data: src.data, tmp };
+      }
+      const tmp = picCache.tmp;
       ctx.imageSmoothingEnabled = b.k < 1;
       ctx.save();
       if (ed.flipView) {

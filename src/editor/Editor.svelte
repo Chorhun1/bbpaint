@@ -68,6 +68,8 @@
   // The editing window: menu, document tabs, shared options bar, tool bar, the panel tree with the
   // canvas in it (layout.svelte.ts), status bar, dialogs. Shows the start home when asked or when nothing is open.
   import { onMount } from 'svelte';
+  import { writeBbpAsync } from '../io/bbpAsync';
+  import { readBbp } from '../io/bbp';
   import Tour from './Tour.svelte';
   import { TOUR_REV } from './tour';
   import { t } from '../i18n';
@@ -132,7 +134,7 @@
     if (unseen.length) setTimeout(() => (ed.notesOpen = unseen), 500);
     else if (!settings.v.tourDone || (settings.v.tourRev ?? 0) < TOUR_REV) setTimeout(() => ed.startTour(), 700);
     void refreshLists();
-    (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes, panes }; // handle for automated checks
+    (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes, panes, writeBbpAsync, readBbp }; // handle for automated checks
     if (booted) return;
     booted = true;
     layout.load();

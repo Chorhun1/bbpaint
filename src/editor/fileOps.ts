@@ -27,7 +27,8 @@ import {
   type PickedFile,
   type RecoveryRow
 } from '../lib/ipc';
-import { BbpError, docFromImage, readBbp, thumbnail, writeBbp } from '../io/bbp';
+import { BbpError, docFromImage, readBbp, thumbnail } from '../io/bbp';
+import { writeBbpAsync } from '../io/bbpAsync';
 import { decodeGif, isGif } from '../io/gif';
 import { ImportError, readAseprite, readPxo } from '../io/importers';
 import { writeAseprite } from '../io/asepriteWrite';
@@ -244,14 +245,14 @@ export async function save(tab: DocTab = ed.tab, as = false, quiet = false): Pro
   const named = stripExt(fileName(path));
   if (named && tab.doc.name !== named) tab.doc.name = named;
   try {
-    const encode = (p: string): Uint8Array => {
-      if (ext(p) === 'bbp') return writeBbp(tab.doc);
+    const encode = async (p: string): Promise<Uint8Array> => {
+      if (ext(p) === 'bbp') return writeBbpAsync(tab.doc);
       // Aseprite file: what it cannot hold is baked in or left out
       const r = writeAseprite(tab.doc, palettes.colors().map((c) => [c[0], c[1], c[2], c[3]]));
       if (r.lost.adjust || r.lost.masks || r.lost.clip) ed.toast('files.aseLost');
       return r.bytes;
     };
-    const bytes = encode(path);
+    const bytes = await encode(path);
     // keep the version that is about to be replaced
     if (settings.v.backupOnSave) await backupBeforeSave(path, Math.max(1, settings.v.backupKeep)).catch((e) => console.error(e));
     try {
@@ -456,6 +457,11 @@ export function startAutosave(): void {
 }
 
 export async function writeRecovery(): Promise<void> {
+  // never in the middle of a stroke: try again a moment after it ends
+  if (ed.interacting) {
+    window.setTimeout(() => void writeRecovery(), 1500);
+    return;
+  }
   for (const tab of ed.tabs) {
     try {
       if (!tab.dirty) continue;
@@ -463,7 +469,7 @@ export async function writeRecovery(): Promise<void> {
       if (settings.v.autosaveToFile && tab.path && ext(tab.path) === 'bbp') {
         if (await save(tab, false, true)) continue;
       }
-      await recoveryWrite(tab.doc.id, writeBbp(tab.doc, { path: tab.path }));
+      await recoveryWrite(tab.doc.id, await writeBbpAsync(tab.doc, { path: tab.path }));
     } catch (e) {
       console.error(e);
     }

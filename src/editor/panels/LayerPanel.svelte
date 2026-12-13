@@ -100,8 +100,12 @@
   }
 
   /** Small preview of a layer, redrawn after each change. */
-  function thumb(canvas: HTMLCanvasElement, arg: { node: LayerNode; rev: number }) {
-    const draw = ({ node }: { node: LayerNode; rev: number }) => {
+  function thumb(canvas: HTMLCanvasElement, arg: { node: LayerNode; rev: string }) {
+    let last = '';
+    const draw = ({ node, rev }: { node: LayerNode; rev: string }) => {
+      // redrawn only when what it shows changed
+      if (rev === last) return;
+      last = rev;
       const ctx2 = canvas.getContext('2d');
       const S = canvas.width;
       const src = ed.layerThumb(node, S);
@@ -125,8 +129,12 @@
   }
 
   /** Small preview of a layer's mask. */
-  function mthumb(canvas: HTMLCanvasElement, arg: { node: LayerNode; rev: number }) {
-    const draw = ({ node }: { node: LayerNode; rev: number }) => {
+  function mthumb(canvas: HTMLCanvasElement, arg: { node: LayerNode; rev: string }) {
+    let last = '';
+    const draw = ({ node, rev }: { node: LayerNode; rev: string }) => {
+      // redrawn only when what it shows changed
+      if (rev === last) return;
+      last = rev;
       const ctx2 = canvas.getContext('2d');
       const S = canvas.width;
       const src = ed.maskThumb(node, S);
@@ -275,7 +283,7 @@
             width="40"
             height="40"
             title={t('layers.thumbTip')}
-            use:thumb={{ node, rev: ed.histRev }}
+            use:thumb={{ node, rev: (ed.histRev, ed.rev, ed.thumbKey(node)) }}
             onpointerdown={(e) => {
               if (e.ctrlKey || e.metaKey) {
                 e.stopPropagation();
@@ -294,7 +302,7 @@
             width="40"
             height="40"
             title={t('mask.thumbTip')}
-            use:mthumb={{ node, rev: ed.histRev }}
+            use:mthumb={{ node, rev: (ed.histRev, ed.rev, ed.thumbKey(node)) }}
             onpointerdown={(e) => {
               e.stopPropagation();
               if (e.button !== 0) return;

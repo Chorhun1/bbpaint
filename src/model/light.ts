@@ -348,7 +348,25 @@ export function lightShape(acc: ArrayLike<number>, W: number, H: number, bulge: 
 
 // The shape only changes when the picture under the light does: keep the last few.
 const cache: { key: string; s: Shape }[] = [];
-function cachedShape(acc: Float32Array, W: number, H: number, bulge: number): Shape {
+let frozen = false;
+/**
+ * While a stroke or drag is going on, the guessed shape is kept as it was when it started (working
+ * it out again on every move is what makes drawing under a light slow); it is redone afterwards.
+ */
+export function freezeLightShape(on: boolean): void {
+  frozen = on;
+}
+export const lightShapeFrozen = () => frozen;
+/** The kept shape while frozen (null when there is none for this size and roundness). */
+export function frozenShapeFor(W: number, H: number, bulge: number): Shape | null {
+  if (!frozen) return null;
+  return cache.find((c) => c.key.startsWith(`${W}x${H}:${bulge}:`))?.s ?? null;
+}
+export function cachedShape(acc: Float32Array, W: number, H: number, bulge: number): Shape {
+  if (frozen) {
+    const hit = cache.find((c) => c.key.startsWith(`${W}x${H}:${bulge}:`));
+    if (hit) return hit.s;
+  }
   let h = 2166136261;
   for (let i = 0; i < acc.length; i++) h = Math.imul(h ^ Math.round(acc[i] * 255), 16777619);
   const key = `${W}x${H}:${bulge}:${h >>> 0}`;
@@ -508,16 +526,21 @@ function tone(P: Prepared, r: number, g: number, b: number, u: number, la: numbe
   fromLab(L, A, B, out);
 }
 
-/** Shines the lights on a premultiplied RGBA buffer (0..1) in place, mixed in by `opacity`. */
-export function applyLight(acc: Float32Array, W: number, H: number, p: LightParams, opacity: number, shape?: Shape): void {
+/**
+ * Shines the lights on a premultiplied RGBA buffer (0..1) in place, mixed in by `opacity`.
+ * `region` limits the work to part of the picture (the rest is left as it is).
+ */
+export function applyLight(acc: Float32Array, W: number, H: number, p: LightParams, opacity: number, shape?: Shape, region?: { x: number; y: number; w: number; h: number }): void {
   const P = prepare(p);
   if (!P.lights.length) return;
   const S = shape ?? cachedShape(acc, W, H, p.bulge);
   const ab = [0, 0];
   const c = [0, 0, 0];
   const band = (p.fr * p.feather) / 100;
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
+  const x0 = region ? Math.max(0, region.x) : 0, y0 = region ? Math.max(0, region.y) : 0;
+  const x1 = region ? Math.min(W, region.x + region.w) : W, y1 = region ? Math.min(H, region.y + region.h) : H;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
       const i = y * W + x, o = i * 4;
       const a = acc[o + 3];
       if (a <= 0) continue;

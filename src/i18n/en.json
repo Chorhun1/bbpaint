@@ -1586,7 +1586,7 @@
       },
       "bucket": {
         "title": "Bucket ({k_bucket})",
-        "body": "Fills an area of the same connected colour. Turn off 'Contiguous' to replace that colour everywhere."
+        "body": "Fills an area of the same connected colour. Turn off 'Contiguous' to replace that colour everywhere. Hold and drag to keep filling areas of the same colour you pass over."
       },
       "shape": {
         "title": "Shapes ({k_shape})",
@@ -1705,6 +1705,7 @@
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_2_3": "Performance\nWhile drawing, the preview and other canvas panes no longer hold up the screen, so long drags stutter or lag far less. Animations redo only the frames that changed, and under a lighting layer only the drawn part is redone. Saving and autosave run separately, so the screen no longer freezes while saving.\n\nDrawing\nA stroke is kept, not lost, when the pen lifts for a moment or the system takes the input away.\n\nPaint bucket\nHold and drag to keep filling areas of the same colour you pass over. Lines of other colours are left alone, and one undo takes it all back.",
     "v1_2_2": "Solo\nLayer rows have a solo switch between the eye and the lock. Only solo layers show on the canvas and the rest are hidden for now (like After Effects). With several layers selected one press turns them all on, and Alt+click makes only that layer solo. The \"Solo\" button above the Layers panel turns them all off.",
     "v1_2_1": "Selection handles\nDrag a corner handle to resize both ways at once (Shift keeps the shape), and just outside a corner to rotate. Works the same with the selection tools.\n\nShift lines\nHolding Shift alone now only marks the last point; the straight line appears while the left button is held. Drag to place the end and release to draw it.",
     "v1_2_0": "Light setups\nA lighting layer can hold up to four lights: key, fill and rim. Pick a three-point, backlit, sunset, moonlight or indoor lamp setup in one step, and set direction, height, strength, wrap and colour for each light.\n\nColour shading\nShadows no longer just turn black: their hue leans toward a shadow colour, with shadow depth, saturation, light colour and temperature to adjust. The card shows how the picture's most used colours change.\n\nLight area\nMove and resize the area the light reaches with the dashed circle centre and the square handle, and soften its edge. New lights are fitted to the picture, and the circle and handles follow zooming and scrolling.\n\nFixes\nWith several layers selected, every selected layer is highlighted.",

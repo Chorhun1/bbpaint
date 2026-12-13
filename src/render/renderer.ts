@@ -2,7 +2,7 @@
 // layers are blended into offscreen textures (groups isolated, blend modes like model/blend.ts),
 // then drawn on screen with nearest sampling.
 import { celOf, maskHideAt, soloShown, type Doc, type GroupNode, type LightLayer } from '../model/doc';
-import { applyLight } from '../model/light';
+import { applyLight, frozenShapeFor } from '../model/light';
 import { blendIndex, type Blend } from '../model/blend';
 import { ADJUST_GLSL, adjustIndex, type AdjustParams } from '../model/adjust';
 import { clipRect, unionRect, type Rect, type TileGrid } from '../model/tiles';
@@ -218,6 +218,8 @@ export class Renderer {
     this.blank = null;
     this.emptyTex = null;
     this.compositeDirty = true;
+    this.fullDirty = true;
+    this.lightCache.clear();
   }
 
   markDirty(grid: TileGrid, rect: Rect): void {
@@ -227,7 +229,23 @@ export class Renderer {
       if (r) ct.dirty = unionRect(ct.dirty, r);
     }
     this.compositeDirty = true;
+    this.pixelDirty = unionRect(this.pixelDirty, rect);
   }
+
+  /** Layers were added, hidden, moved, re-blended...: the next composite starts from scratch. */
+  invalidate(): void {
+    this.compositeDirty = true;
+    this.fullDirty = true;
+  }
+
+  /** where pixels changed since the last composite (only pixels: see fullDirty) */
+  private pixelDirty: Rect | null = null;
+  /** something other than pixels changed: nothing of the last composite can be reused */
+  private fullDirty = true;
+  /** counts composites, so readers can tell whether the picture changed */
+  compVersion = 0;
+  /** last light result per lighting layer: lets a stroke under a light redo only what it touched */
+  private lightCache = new Map<string, { w: number; h: number; key: string; inp: Uint8Array; out: Uint8Array }>();
 
   private textureFor(grid: TileGrid): WebGLTexture {
     let ct = this.celTex.get(grid);
@@ -357,22 +375,43 @@ export class Renderer {
   private lightInto(read: Target, write: Target, n: LightLayer): void {
     const gl = this.gl;
     const W = read.w, H = read.h;
-    const bytes = new Uint8Array(W * H * 4);
+    const key = JSON.stringify(n.light) + ':' + n.opacity + ':' + (n.mask?.enabled ? 'm' : '');
+    const cached = this.lightCache.get(n.id);
+    const masked = !!n.mask?.enabled;
     gl.bindFramebuffer(gl.FRAMEBUFFER, read.fbo);
+    // while drawing (shape kept as it was), only the pixels that changed are lit again
+    const r = this.region;
+    const kept = frozenShapeFor(W, H, n.light.bulge);
+    if (cached && cached.w === W && cached.h === H && cached.key === key && kept && r && !masked) {
+      const part = new Uint8Array(r.w * r.h * 4);
+      gl.readPixels(r.x, r.y, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, part);
+      for (let y = 0; y < r.h; y++) cached.inp.set(part.subarray(y * r.w * 4, (y + 1) * r.w * 4), ((r.y + y) * W + r.x) * 4);
+      const acc = new Float32Array(W * H * 4);
+      for (let y = r.y; y < r.y + r.h; y++) for (let i = (y * W + r.x) * 4, e = (y * W + r.x + r.w) * 4; i < e; i++) acc[i] = cached.inp[i] / 255;
+      applyLight(acc, W, H, n.light, n.opacity, kept, r);
+      for (let y = r.y; y < r.y + r.h; y++)
+        for (let i = (y * W + r.x) * 4, e = (y * W + r.x + r.w) * 4; i < e; i++) cached.out[i] = Math.max(0, Math.min(255, Math.round(acc[i] * 255)));
+      gl.bindTexture(gl.TEXTURE_2D, write.tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, cached.out);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return;
+    }
+    const bytes = new Uint8Array(W * H * 4);
     gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
     const acc = new Float32Array(W * H * 4);
     for (let i = 0; i < acc.length; i++) acc[i] = bytes[i] / 255;
     applyLight(acc, W, H, n.light, n.opacity);
-    const masked = !!n.mask?.enabled;
+    const out = new Uint8Array(W * H * 4);
     for (let i = 0; i < W * H; i++) {
       const k = masked ? 1 - maskHideAt(n, i % W, (i / W) | 0) : 1;
-      for (let c = 0; c < 3; c++) {
+      for (let c = 0; c < 4; c++) {
         const o = i * 4 + c;
-        bytes[o] = Math.max(0, Math.min(255, Math.round((bytes[o] / 255 + (acc[o] - bytes[o] / 255) * k) * 255)));
+        out[o] = c === 3 ? bytes[o] : Math.max(0, Math.min(255, Math.round((bytes[o] / 255 + (acc[o] - bytes[o] / 255) * k) * 255)));
       }
     }
+    this.lightCache.set(n.id, { w: W, h: H, key, inp: bytes, out });
     gl.bindTexture(gl.TEXTURE_2D, write.tex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, out);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -442,6 +481,8 @@ export class Renderer {
 
   /** layers drawn while some are solo (null: none is) */
   private solo: Set<string> | null = null;
+  /** the part of the picture whose pixels changed for this composite (null: all of it) */
+  private region: Rect | null = null;
 
   private composite(doc: Doc): WebGLTexture {
     const gl = this.gl;
@@ -452,7 +493,11 @@ export class Renderer {
     if (!this.compositeDirty) return this.comp.tex;
     gl.disable(gl.BLEND);
     this.solo = soloShown(doc.root);
+    this.region = this.fullDirty ? null : this.pixelDirty ? clipRect(this.pixelDirty, doc.width, doc.height) : null;
     const result = this.renderGroup(doc, doc.root, 0);
+    this.pixelDirty = null;
+    this.fullDirty = false;
+    this.compVersion++;
     // copy the result into the stable composite texture
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, result.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.comp.fbo);

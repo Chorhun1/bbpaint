@@ -51,6 +51,8 @@
   let glCanvas: HTMLCanvasElement;
   let overlay: HTMLCanvasElement;
   let stageW = $state(0), stageH = $state(0);
+  /** last pointer position on the picture during a press (pointercancel ends the stroke there) */
+  let lastPt: { x: number; y: number } | null = null;
   let lightHandle = $state<{ aim: (e: PointerEvent) => boolean }>();
   let cursorCv: HTMLCanvasElement; // brush outline and size circle (can invert what is behind)
   let rulerX: HTMLCanvasElement | undefined = $state();
@@ -110,10 +112,19 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
+  // the stage colour comes from the theme; reading styles every frame forces the browser to work
+  // out the page's styles each time, so it is read again only now and then
+  let stageCache: { at: number; rgb: [number, number, number] } | null = null;
+  function stageRgb(): [number, number, number] {
+    const now = performance.now();
+    if (!stageCache || now - stageCache.at > 1000) stageCache = { at: now, rgb: cssVarRgb('--ui-bg', [22, 21, 26]) };
+    return stageCache.rgb;
+  }
+
   function frame() {
     raf = 0;
     if (renderer && ed.tabs.length) {
-      const stage = cssVarRgb('--ui-bg', [22, 21, 26]);
+      const stage = stageRgb();
       const darker: [number, number, number] = [Math.round(stage[0] * 0.8), Math.round(stage[1] * 0.8), Math.round(stage[2] * 0.8)];
       if (ed.hasLayers) renderer.render(ed.doc, ed.view, dpr, ed.background, darker, { tile: ed.tileMode, gray: ed.grayView, flipX: ed.flipView, mask: ed.maskView && ed.maskEdit ? ed.activeNode?.mask?.grid : null });
       else renderer.clearStage(darker);
@@ -137,10 +148,11 @@
       (g, r) => renderer?.markDirty(g, r),
       () => renderer?.reset(),
       () => {
-        if (renderer) renderer.compositeDirty = true;
+        renderer?.invalidate();
       }
     );
     ed.readComposite = () => (renderer && ed.tabs.length ? renderer.readComposite(ed.doc) : null);
+    ed.compVersion = () => renderer?.compVersion ?? 0;
     const ro = new ResizeObserver(() => {
       dpr = window.devicePixelRatio || 1;
       const w = host.clientWidth, h = host.clientHeight;
@@ -844,6 +856,8 @@
     const d = ed.toDoc(s.x, s.y);
     const p = { x: d.x, y: d.y };
     const md = mods(e);
+    lastPt = p;
+    ed.setInteracting(true);
 
     if (e.button === 1 || spaceDown || effectiveTool(e.button === 2 ? 'right' : 'left') === 'hand') {
       e.preventDefault();
@@ -1065,12 +1079,14 @@
       const sc = local(ev);
       const dd = ed.toDoc(sc.x, sc.y);
       session.move({ x: dd.x, y: dd.y }, mods(ev), sc);
+      lastPt = { x: dd.x, y: dd.y };
       if (moveFrom) moveOff = { dx: dd.x - moveFrom.x, dy: dd.y - moveFrom.y, x: sc.x, y: sc.y };
     }
     if (sessionKind === 'draw') updateSelSize(s);
   }
 
   function onUp(e: PointerEvent) {
+    ed.setInteracting(false);
     if (!session) return;
     const s = local(e);
     const d = ed.toDoc(s.x, s.y);
@@ -1083,8 +1099,16 @@
     ed.overlayRev++;
   }
 
+  /**
+   * The system took the pointer away (a pen leaving the tablet, a Windows pen gesture...): keep what
+   * was drawn up to there instead of throwing the stroke away.
+   */
   function onCancel() {
-    session?.cancel();
+    ed.setInteracting(false);
+    if (session && lastPt) session.up(lastPt, { shift: false, ctrl: false, alt: false });
+    else session?.cancel();
+    if (!poly.active) selSize = null;
+    ed.overlayRev++;
     session = null;
     sessionKind = null;
     moveFrom = null;
