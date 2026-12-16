@@ -1,12 +1,22 @@
 # bbpaint
 
-Aseprite와 Pixelorama를 참고해 처음부터 새로 만드는 Windows용 도트(픽셀아트) 에디터입니다.
+Windows에서 픽셀 아트를 그리고 프레임 애니메이션을 만드는 무료 오픈소스 편집기입니다. Aseprite와 Pixelorama를 참고해 개발했습니다.
 
-- 기획: [`docs/SPEC.md`](docs/SPEC.md)
-- 구조 설계: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-- 진행 단계: [`docs/PROMPT_관제.md`](docs/PROMPT_관제.md)의 마일스톤 표
+**[Windows x64 다운로드](https://github.com/Chorhun1/bbpaint/releases/latest)** · [버그 신고 및 기능 제안](https://github.com/Chorhun1/bbpaint/issues) · [라이선스](LICENSE)
 
-현재 상태: **1, 2, 3단계 완료**.
+## 설치와 첫 작업
+
+1. 최신 정식 릴리스의 **Assets**에서 이름이 `_x64-setup.exe`로 끝나는 파일을 내려받아 설치하세요. 설치 파일에는 디지털 서명이 없을 수 있습니다.
+2. 시작 화면에서 **새로 만들기**를 선택하고 그림 또는 애니메이션을 만드세요.
+3. 레이어와 프레임을 유지하려면 `.bbp`로 저장하세요. 완성한 그림은 PNG로, 애니메이션은 GIF나 APNG로 내보낼 수 있습니다.
+
+## English
+
+bbpaint is a free, open-source pixel art and animation editor for Windows. Draw with pixel-perfect brushes, animate with onion skinning, and export sprite sheets with JSON metadata. You can also open Aseprite and Pixelorama files.
+
+[Download the latest Windows x64 installer](https://github.com/Chorhun1/bbpaint/releases/latest) and choose the file ending in `_x64-setup.exe` under **Assets**. Video import and export require FFmpeg.
+
+## 주요 기능
 
 - 시작: 스타트 홈(새로 만들기 16/32/64/직접 입력, 그림 또는 애니메이션, 열기, 최근 프로젝트, 복구 목록), 문서 탭, 종료 확인
 - 도구: 선택 화살표(V), 브러시(P), 지우개(E), 페인트통(B), 도형(S), 셰이딩(U), 그라디언트, 스포이드(O), 마술봉(Q), 선택(R), 올가미(F), 이동(M), 손(H), 글자(T). Alt+도구 키는 오른쪽 버튼에 배정
@@ -23,17 +33,11 @@ Aseprite와 Pixelorama를 참고해 처음부터 새로 만드는 Windows용 도
 - 패널: After Effects처럼 창 가장자리에 붙이기, 탭으로 합치기, 다른 모니터로 떼어 내기, 워크스페이스 저장, 테마 프리셋 11종
 - 영상 기능은 FFmpeg가 PC에 있어야 해요. 설정 > 외부 프로그램에서 ffmpeg.exe 위치를 정하거나, 데이터 폴더 안 `ffmpeg` 폴더에 넣으면 돼요
 
----
+## 개발 문서
 
-## 설치 파일만 받아서 실행하기 (개발 환경 없이)
-
-저장소에 코드가 올라갈 때마다 GitHub가 Windows 설치 파일을 자동으로 만듭니다.
-
-1. 저장소의 **Actions** 탭 → 가장 위의 초록색 체크 표시가 있는 실행을 누릅니다.
-2. 아래쪽 **Artifacts**에서 `bbpaint-windows`를 내려받아 압축을 풉니다.
-3. `bbpaint_0.1.0_x64-setup.exe`를 실행해 설치합니다.
-
-> 서명되지 않은 개발판이라 Windows SmartScreen이 경고를 띄울 수 있어요. '추가 정보' → '실행'을 누르면 됩니다.
+- 기획: [`docs/SPEC.md`](docs/SPEC.md)
+- 구조 설계: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- 진행 단계: [`docs/PROMPT_관제.md`](docs/PROMPT_관제.md)의 마일스톤 표
 
 ## PC에서 직접 개발하기
 
@@ -51,9 +55,9 @@ Rust를 설치할 때 C++ Build Tools가 없으면 설치 프로그램이 먼저
 ### 2. 실행
 
 ```powershell
-git clone <저장소 주소>
+git clone https://github.com/Chorhun1/bbpaint.git
 cd bbpaint
-npm install
+npm ci
 npm run tauri dev
 ```
 
@@ -116,3 +120,18 @@ src-tauri/          Rust 코어
 scripts/            문구 검사, 임시 아이콘 생성
 docs/               기획 문서
 ```
+
+## 기여와 오류 제보
+
+[Issues](https://github.com/Chorhun1/bbpaint/issues)에 Windows 버전, bbpaint 버전, 재현 순서와 예상한 결과를 적어 주세요. 예제 파일이나 화면 캡처를 올릴 때는 개인 정보가 보이지 않는지 확인해 주세요.
+
+## 라이선스 / License
+
+Copyright © 2026 Chorhun1
+
+bbpaint는 [GNU GPL 버전 3](LICENSE)으로 배포합니다. 상업적 이용이 가능하며, 수정한 프로그램을 배포할 때는 GPLv3 조건에 따라 해당 소스 코드도 제공해야 합니다.
+
+bbpaint is licensed under the [GNU General Public License, version 3 only](LICENSE) (SPDX: `GPL-3.0-only`). It comes without warranty.
+
+- [Tabler Icons](licenses/tabler-icons.txt) — MIT
+- [Galmuri](src/assets/fonts/OFL.md) — SIL Open Font License
