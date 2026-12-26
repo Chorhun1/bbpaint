@@ -109,7 +109,8 @@ export async function openPicked(f: PickedFile): Promise<void> {
     const e = ext(f.name);
     if (e === 'bbp') {
       const { doc } = readBbp(f.bytes);
-      if (!doc.name) doc.name = stripExt(f.name);
+      // the file's name is the picture's name: a file renamed outside the app opens with its new name
+      doc.name = stripExt(f.name) || doc.name;
       const tab = ed.openTab(doc, f.path);
       tab.savedId = tab.history.topId;
       await remember(tab);
@@ -481,6 +482,7 @@ export const listRecovery = (): Promise<RecoveryRow[]> => recoveryList().catch((
 export async function openRecovery(row: RecoveryRow): Promise<void> {
   try {
     const { doc, extra } = readBbp(await readFile(row.path));
+    if (typeof extra.path === 'string') doc.name = stripExt(fileName(extra.path)) || doc.name;
     const tab = ed.openTab(doc, typeof extra.path === 'string' ? extra.path : null);
     tab.savedId = -1; // recovered work counts as unsaved
     tab.recoveredFrom = row.id;

@@ -11,7 +11,9 @@
     label = '',
     autofocus = false,
     oncommit,
-    oncancel
+    oncancel,
+    ondone,
+    escapeCommits = false
   }: {
     value?: string;
     placeholder?: string;
@@ -20,6 +22,10 @@
     autofocus?: boolean;
     oncommit?: (v: string) => void;
     oncancel?: () => void;
+    /** editing ended (Enter, Escape or leaving the field), whether or not the text changed */
+    ondone?: () => void;
+    /** Escape keeps what was typed (like Enter) instead of putting the old text back */
+    escapeCommits?: boolean;
   } = $props();
 
   let input: HTMLInputElement;
@@ -33,6 +39,7 @@
   let pendingCommit = false;
   let committedValue = value;
 
+  let doneSent = false;
   function readAndCommit() {
     // Called only when no composition is active, so input.value holds the whole text.
     const v = input.value;
@@ -40,6 +47,10 @@
       committedValue = v;
       value = v;
       oncommit?.(v);
+    }
+    if (ondone && !doneSent) {
+      doneSent = true;
+      ondone();
     }
   }
 
@@ -64,10 +75,14 @@
 
   function onKeydown(e: KeyboardEvent) {
     if (e.isComposing || composing) {
-      if (e.key === 'Enter') pendingCommit = true;
+      if (e.key === 'Enter' || (e.key === 'Escape' && escapeCommits)) pendingCommit = true;
       return;
     }
     if (e.key === 'Enter') {
+      e.preventDefault();
+      readAndCommit();
+      input.blur();
+    } else if (e.key === 'Escape' && escapeCommits) {
       e.preventDefault();
       readAndCommit();
       input.blur();

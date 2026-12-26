@@ -319,11 +319,9 @@
             autofocus
             value={node.name}
             label={t('layers.rename')}
-            oncommit={(v) => {
-              ed.renameLayer(node.id, v);
-              renaming = null;
-            }}
-            oncancel={() => (renaming = null)} />
+            escapeCommits
+            oncommit={(v) => ed.renameLayer(node.id, v)}
+            ondone={() => (renaming = null)} />
         {:else}
           <span class="name" title={t('layers.renameTip')}>{node.name}</span>
         {/if}
