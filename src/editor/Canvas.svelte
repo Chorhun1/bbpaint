@@ -55,6 +55,41 @@
   let stageW = $state(0), stageH = $state(0);
   /** last pointer position on the picture during a press (pointercancel ends the stroke there) */
   let lastPt: { x: number; y: number } | null = null;
+  /** the stroke being drawn (brush, eraser, colour shading): Alt can pause it to pick a colour */
+  let stroke: { side: Side; tool: 'brush' | 'eraser' | 'shading' } | null = null;
+  let altPicking = false;
+  /** middle button pressed during a stroke or drag: moves the canvas, then the stroke goes on */
+  let midLast: { x: number; y: number } | null = null;
+  const noMods = { shift: false, ctrl: false, alt: false };
+
+  /** Alt pressed while drawing: what was drawn so far stays, and the pointer picks colours. */
+  function startAltPick() {
+    if (!session || !stroke || altPicking || !lastPt) return;
+    session.up(lastPt, noMods);
+    session = eyedropperSession(ed, stroke.side, lastPt, 'composite');
+    altPicking = true;
+    schedule();
+  }
+  /** Alt let go with the button still held: a new stroke starts here with the picked colour. */
+  function endAltPick() {
+    if (!session || !stroke || !altPicking || !lastPt) return;
+    session.up(lastPt, noMods);
+    altPicking = false;
+    const next =
+      stroke.tool === 'shading' ? shadingSession(ed, stroke.side, lastPt, palettes.colors()) : brushSession(ed, stroke.side, stroke.tool === 'eraser', lastPt, noMods);
+    if (next) session = next;
+    else {
+      session = null;
+      sessionKind = null;
+      stroke = null;
+    }
+    schedule();
+  }
+  $effect(() => {
+    // react to the key itself, not only to the next mouse move
+    if (altDown) startAltPick();
+    else endAltPick();
+  });
   let lightHandle = $state<{ aim: (e: PointerEvent) => boolean }>();
   let cursorCv: HTMLCanvasElement; // brush outline and size circle (can invert what is behind)
   let rulerX: HTMLCanvasElement | undefined = $state();
@@ -1028,12 +1063,14 @@
       case 'brush':
       case 'eraser':
         next = brushSession(ed, side, tool === 'eraser', p, md);
+        if (next) stroke = { side, tool };
         break;
       case 'bucket':
         next = bucketSession(ed, side, p, md);
         break;
       case 'shading':
         next = shadingSession(ed, side, p, palettes.colors());
+        if (next) stroke = { side, tool };
         break;
       case 'gradient':
         next = gradientSession(ed, side, p);
@@ -1125,6 +1162,19 @@
       }
       return;
     }
+    // wheel button held during a stroke or drag: move the canvas (the picture follows the pointer,
+    // so the stroke goes on from the same spot once the button is let go)
+    if (sessionKind !== 'pan' && e.buttons & 4) {
+      if (midLast) ed.pan(s.x - midLast.x, s.y - midLast.y);
+      midLast = s;
+      return;
+    }
+    midLast = null;
+    if (stroke) {
+      if (e.altKey && !altPicking) startAltPick();
+      else if (!e.altKey && altPicking) endAltPick();
+      if (!session) return;
+    }
     const all = session.allPoints && typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
     for (const ev of all.length ? all : [e]) {
       readPen(ev);
@@ -1145,6 +1195,9 @@
     session.up({ x: d.x, y: d.y }, mods(e));
     session = null;
     sessionKind = null;
+    stroke = null;
+    altPicking = false;
+    midLast = null;
     moveFrom = null;
     moveOff = null;
     if (!poly.active) selSize = null;
@@ -1159,6 +1212,9 @@
     ed.setInteracting(false);
     if (session && lastPt) session.up(lastPt, { shift: false, ctrl: false, alt: false });
     else session?.cancel();
+    stroke = null;
+    altPicking = false;
+    midLast = null;
     if (!poly.active) selSize = null;
     ed.overlayRev++;
     session = null;
@@ -1388,6 +1444,7 @@
     <canvas class="ruler x" bind:this={rulerX} onpointerdown={(e) => rulerDown(e, 'y')} title={t('canvas.rulerTip')}></canvas>
     <canvas class="ruler y" bind:this={rulerY} onpointerdown={(e) => rulerDown(e, 'x')} title={t('canvas.rulerTip')}></canvas>
   {/if}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="stage"
     bind:this={host}
@@ -1398,6 +1455,10 @@
     aria-label={t('canvas.label')}
     style:cursor
     onpointerdown={onDown}
+    onmousedown={(e) => {
+      // the wheel button must not start the browser's auto-scroll (it pans the canvas instead)
+      if (e.button === 1) e.preventDefault();
+    }}
     onpointermove={onMove}
     onpointerup={onUp}
     onpointercancel={onCancel}
