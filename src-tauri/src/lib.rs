@@ -6,6 +6,7 @@ mod library;
 mod settings;
 mod video;
 mod sysfonts;
+mod updater;
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -389,6 +390,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            updater::update_check,
+            updater::update_install,
             app_info,
             settings_get,
             settings_set,

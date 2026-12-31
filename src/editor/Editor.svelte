@@ -64,6 +64,8 @@
     dropBox = b;
   });
   import PatchNotes from './dialogs/PatchNotes.svelte';
+  import UpdateDialog from './dialogs/UpdateDialog.svelte';
+  import { updates, scheduleUpdateCheck } from './updates.svelte';
   import { APP_VERSION, unseenNotes } from './patchNotes';
   // The editing window: menu, document tabs, shared options bar, tool bar, the panel tree with the
   // canvas in it (layout.svelte.ts), status bar, dialogs. Shows the start home when asked or when nothing is open.
@@ -134,7 +136,8 @@
     if (unseen.length) setTimeout(() => (ed.notesOpen = unseen), 500);
     else if (!settings.v.tourDone || (settings.v.tourRev ?? 0) < TOUR_REV) setTimeout(() => ed.startTour(), 700);
     void refreshLists();
-    (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes, panes, writeBbpAsync, readBbp }; // handle for automated checks
+    scheduleUpdateCheck();
+    (window as unknown as { __bb: unknown }).__bb = { ed, layout, settings, palettes, panes, writeBbpAsync, readBbp, updates }; // handle for automated checks
     if (booted) return;
     booted = true;
     layout.load();
@@ -673,6 +676,10 @@
       settings.set({ notesSeen: APP_VERSION });
       if (first && (!settings.v.tourDone || (settings.v.tourRev ?? 0) < TOUR_REV)) setTimeout(() => ed.startTour(), 200);
     }} />
+{/if}
+
+{#if updates.found && !ed.notesOpen && !ed.tourOpen}
+  <UpdateDialog />
 {/if}
 
 {#if ed.tourOpen}

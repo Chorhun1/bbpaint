@@ -148,7 +148,7 @@
       {/each}
     </nav>
     <div class="content">
-      {#if sectionHas('general', ['settings.language', 'settings.startScreen', 'settings.autosave', 'settings.confirmOnExit', 'settings.backup', 'settings.autosaveToFile'])}
+      {#if sectionHas('general', ['settings.language', 'settings.startScreen', 'settings.autosave', 'settings.confirmOnExit', 'settings.backup', 'settings.autosaveToFile', 'settings.updateCheck'])}
         {#if q}<h3>{t('settings.general')}</h3>{/if}
         {#if show('settings.language', 'general')}
           <div class="row"><span class="lbl">{t('settings.language')}</span><Select label={t('settings.language')} options={LANGUAGES.map((l) => ({ value: l.id, label: l.name }))} value={currentLanguage()} onchange={(x) => (setLanguage(x), set({ language: x }))} /></div>
@@ -176,6 +176,9 @@
             <NumberField label={t('settings.backupKeep')} unit={t('units.count')} min={1} max={100} width={64} value={v.backupKeep} onchange={(x) => set({ backupKeep: x })} />
           </div>
           <p class="note">{t('settings.backupNote')}</p>
+        {/if}
+        {#if show('settings.updateCheck', 'general')}
+          <div class="row"><span class="lbl"></span><Check label={t('settings.updateCheck')} checked={v.updateCheck} onchange={(x) => set({ updateCheck: x })} /></div>
         {/if}
         {#if show('settings.confirmOnExit', 'general')}
           <div class="row"><span class="lbl"></span><Check label={t('settings.confirmOnExit')} checked={v.confirmOnExit} onchange={(x) => set({ confirmOnExit: x })} /></div>

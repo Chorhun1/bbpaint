@@ -184,6 +184,7 @@ export const COMMANDS: Command[] = [
   { id: 'tools.isoBox', label: 'isoBox.menu', group: 'menu.tools', keys: [], run: () => (ed.dialog = 'isoBox'), enabled: hasDoc },
   { id: 'help.notes', label: 'notes.menu', group: 'menu.help', keys: [], run: () => (ed.notesOpen = NOTE_VERSIONS.filter((v) => !newer(v, APP_VERSION))) },
   { id: 'help.tour', label: 'tour.menu', group: 'menu.help', keys: [], run: () => ed.startTour() },
+  { id: 'help.update', label: 'update.menu', group: 'menu.help', keys: [], run: () => void import('./updates.svelte').then((m) => m.checkForUpdate(true)) },
   { id: 'help.about', label: 'menu.about', group: 'menu.help', keys: [], run: () => (ed.dialog = 'about') },
   { id: 'help.dev', label: 'menu.devScreen', group: 'menu.help', keys: [], run: () => devScreen() },
   // tools and brush

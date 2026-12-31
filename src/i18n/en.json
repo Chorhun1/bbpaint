@@ -911,6 +911,7 @@
     "autosave": "Autosave interval",
     "autosaveNote": "0 turns it off. Autosave for recovery always runs",
     "confirmOnExit": "Ask when closing without saving",
+    "updateCheck": "Check for a new version at startup",
     "theme": "Theme",
     "uiScale": "UI scale",
     "uiFont": "UI font",
@@ -1540,6 +1541,19 @@
     "mods": "Modifiers",
     "anyKey": "key"
   },
+  "update": {
+    "menu": "Check for updates",
+    "title": "New version",
+    "available": "A new version is out. {cur} → {v}",
+    "now": "Update now",
+    "later": "Later",
+    "noNotes": "No notes for this version.",
+    "downloading": "Downloading. {p}%",
+    "hint": "Update now downloads {mb} MB, installs it and starts the app again. Unsaved work is asked about first.",
+    "upToDate": "You have the latest version.",
+    "checkFailed": "Could not check for a new version. Check your internet connection.",
+    "failed": "The update could not be downloaded. Try again in a moment."
+  },
   "tour": {
     "title": "bbpaint tour",
     "docName": "Practice",
@@ -1714,6 +1728,7 @@
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_2_8": "Updates\n* When a new version is out, the app tells you at startup. Update now downloads it, installs it and starts the app again.\n* If there is unsaved work, you are asked whether to save it first.\n* Help > Check for updates checks at any time.\n* Settings > General > Check for a new version at startup turns the check off.",
     "v1_2_7": "Drawing\n* Hold the wheel button while drawing to move the canvas. Let go and the stroke goes on from the same spot.\n* Press Alt while drawing to pick a colour where the pointer is. Let go of Alt to keep drawing with the picked colour.",
     "v1_2_6": "Layers\n* When renaming a layer, Enter, Esc or clicking elsewhere now finishes editing right away, even if the name did not change. Esc also keeps the name you typed.\n\nFiles\n* A .bbp file renamed on the desktop or in a folder now opens with its new name.",
     "v1_2_5": "Performance\n* The preview updates live while you draw, and gets the picture in a way that never makes the graphics card wait.\n* While drawing, the screen is redrawn at most 60 times a second, using less of the graphics card on high refresh rate monitors.\n* The selection's dashed outline redraws only itself, not the whole canvas.\n* Layer pictures not used for a while are cleared from graphics memory, so animations with many frames use less memory.\n\nCompatibility\n* On computers without graphics acceleration (WebGL2) the canvas is drawn by the CPU, so the program still works as usual.\n* If the graphics driver restarts, the canvas is drawn again instead of staying black.",
