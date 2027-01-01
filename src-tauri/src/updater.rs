@@ -153,7 +153,7 @@ pub async fn update_install(app: AppHandle, url: String, sha256: String, name: S
             return Err("downloaded file does not match (SHA-256)".into());
         }
     }
-    // the setup program shows the same hopping pudding while it installs, then starts the app again
+    // the setup program shows the same hopping logo while it installs, then starts the app again
     std::process::Command::new(&path).args(["/P", "/UPDATE", "/R"]).spawn().map_err(|e| e.to_string())?;
     // let its window come up before this one goes, so the two screens overlap instead of flashing
     pause(Duration::from_millis(700)).await;

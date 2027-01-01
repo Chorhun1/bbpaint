@@ -61,7 +61,7 @@ jobs:
           mkdir -p out
           cp installer/target/release/bbpaint-setup.exe "out/bbpaint_${BB_VERSION}_x64-setup.exe"
           ls -la out
-          # the in-app update package: the setup program again; /UPDATE gives its small pudding window
+          # the in-app update package: the setup program again; /UPDATE gives its small window with the hopping logo
           # (1.2.8 and 1.2.9 run it with /P /UPDATE /R too). Kept out of the zip.
           mkdir -p upd
           cp "out/bbpaint_${BB_VERSION}_x64-setup.exe" "upd/bbpaint_${BB_VERSION}_update.exe"

@@ -6,7 +6,7 @@
 
 mod install;
 mod picker;
-mod pudding;
+mod jelly;
 mod text;
 
 use std::cell::{Cell, RefCell};
@@ -42,7 +42,7 @@ const TIMER_ID: usize = 1;
 const TIMER_RETRY: usize = 2; // update: the app is still closing, try again
 const TIMER_LAUNCH: usize = 3; // update: done, start the app again
 
-/// Animation clock of the pudding.
+/// Animation clock of the logo hop.
 static START: OnceLock<Instant> = OnceLock::new();
 fn anim_ms() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
@@ -134,7 +134,7 @@ enum Mode {
 
 struct App {
     s: Strings,
-    /// started by the app's updater (/UPDATE): a small window with the pudding, no questions
+    /// started by the app's updater (/UPDATE): a small window with the hopping logo, no questions
     auto: bool,
     retries: Cell<u32>,
     installed: Option<String>,
@@ -144,6 +144,8 @@ struct App {
     pal: Cell<Palette>,
     fonts: Cell<Option<Fonts>>,
     icon: Cell<HICON>,
+    /// the logo of the update window, at its size for this DPI
+    big_icon: Cell<HICON>,
     buttons: Cell<[HWND; 4]>, // change, check, secondary, primary
     shown: Cell<[bool; 4]>,
     placed: Cell<bool>,
@@ -332,9 +334,6 @@ impl Flow<'_> {
         h
     }
     fn bar(&self, y: i32) -> i32 {
-        self.bar_in(y, self.app.pal.get().primary)
-    }
-    fn bar_in(&self, y: i32, color: COLORREF) -> i32 {
         let pal = self.app.pal.get();
         let m = self.sc(24);
         let h = self.sc(8);
@@ -354,7 +353,7 @@ impl Flow<'_> {
                     }
                 };
                 if seg.1 > seg.0 {
-                    round_rect(self.hdc, &RECT { left: seg.0, top: y, right: seg.1, bottom: y + h }, h / 2, Some(color), None);
+                    round_rect(self.hdc, &RECT { left: seg.0, top: y, right: seg.1, bottom: y + h }, h / 2, Some(pal.primary), None);
                 }
             }
         }
@@ -402,16 +401,16 @@ impl Flow<'_> {
         }
     }
 
-    /// The hopping pudding on an area `h` high from `y`.
-    fn pudding(&self, y: i32, h: i32, px: f64, moving: bool) {
+    /// The logo hopping like a pudding on an area `h` high from `y`.
+    fn jelly(&self, y: i32, h: i32, size: f64, moving: bool) {
         if !self.paint {
             return;
         }
-        let pose = if moving { pudding::pose_at(anim_ms()) } else { pudding::Pose { sx: 1.0, sy: 1.0, lift: 0.0, blink: false } };
-        let f = pudding::frame(self.width as f64 / 2.0, (y + h) as f64 - px * 1.2, px, pose);
-        let pal = self.app.pal.get();
+        let a = self.app;
+        let pose = if moving { jelly::pose_at(anim_ms()) } else { jelly::Pose { sx: 1.0, sy: 1.0, lift: 0.0 } };
+        let (logo, (l, t, r, b), d) = jelly::place(self.width as f64 / 2.0, (y + h) as f64 - size * 0.08, size, pose);
+        let pal = a.pal.get();
         unsafe {
-            let (l, t, r, b, d) = f.shadow;
             // the shadow: the window colour made a little darker
             let ch = |v: u32| ((((v & 0xff) as f64) * (1.0 - d)).round() as u32).min(255);
             let sf = pal.surface;
@@ -423,25 +422,25 @@ impl Flow<'_> {
             SelectObject(self.hdc, ob);
             SelectObject(self.hdc, op);
             DeleteObject(brush);
-            for (x0, y0, x1, y1, c) in f.pixels {
-                if x1 > x0 && y1 > y0 {
-                    fill(self.hdc, &RECT { left: x0, top: y0, right: x1, bottom: y1 }, rgb(c >> 16, (c >> 8) & 0xff, c & 0xff));
-                }
+            // the big icon, stretched to the squashed size
+            let icon = a.big_icon.get();
+            if !icon.is_null() {
+                DrawIconEx(self.hdc, logo.0, logo.1, icon, logo.2.max(1), logo.3.max(1), 0, std::ptr::null_mut(), DI_NORMAL);
             }
         }
     }
 
-    /// The update window (started by the app): pudding, what is happening, a bar.
+    /// The update window (started by the app): the hopping logo, what is happening, a bar.
     fn run_auto(&mut self) -> i32 {
         let a = self.app;
         let s = &a.s;
         let f = a.fonts();
         let pal = a.pal.get();
-        let px = 7.0 * a.dpi.get() as f64 / 96.0;
+        let size = 84.0 * a.dpi.get() as f64 / 96.0;
         let mut y = self.sc(18);
-        let area = (pudding::H as f64 * px * 1.85).round() as i32;
+        let area = (size * 1.7).round() as i32;
         let screen = a.screen.get();
-        self.pudding(y, area, px, screen != Screen::Failed);
+        self.jelly(y, area, size, screen != Screen::Failed);
         y += area + self.sc(10);
         let old = a.installed.clone().unwrap_or_default();
         let new = install::version().to_string();
@@ -465,7 +464,7 @@ impl Flow<'_> {
                 y += self.para_c(f.title, pal.text, s.get("updating"), y) + self.sc(2);
                 let ver = if old.is_empty() || old == new { new.clone() } else { format!("{old}  \u{2192}  {new}") };
                 y += self.para_c(f.small, pal.text2, &ver, y) + self.sc(14);
-                y += self.bar_in(y, rgb(0xE6, 0xAA, 0x40)) + self.sc(10);
+                y += self.bar(y) + self.sc(10);
                 let step = s.get(match a.step.get() {
                     Step::Prepare => "stepPrepare",
                     Step::Copy => "stepCopy",
@@ -671,6 +670,13 @@ fn make_fonts(a: &App) {
         if !old.is_null() {
             DestroyIcon(old);
         }
+        if a.auto {
+            let big = a.sc(84);
+            let old = a.big_icon.replace(LoadImageW(hinst, 1 as PCWSTR, IMAGE_ICON, big, big, LR_DEFAULTCOLOR));
+            if !old.is_null() {
+                DestroyIcon(old);
+            }
+        }
         // title bar and taskbar icons at this DPI
         let dpi = a.dpi.get();
         for (which, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
@@ -751,7 +757,7 @@ fn go(a: &App, screen: Screen) {
     let busy = matches!(screen, Screen::Installing | Screen::Confirm | Screen::Cancelling) || (a.auto && screen == Screen::Done);
     unsafe {
         if busy {
-            // the pudding wants smooth frames
+            // the hopping logo wants smooth frames
             SetTimer(a.hwnd.get(), TIMER_ID, if a.auto { 16 } else { 40 }, None);
         } else {
             KillTimer(a.hwnd.get(), TIMER_ID);
@@ -1080,6 +1086,7 @@ fn main() {
             pal: Cell::new(palette()),
             fonts: Cell::new(None),
             icon: Cell::new(std::ptr::null_mut()),
+            big_icon: Cell::new(std::ptr::null_mut()),
             buttons: Cell::new([std::ptr::null_mut(); 4]),
             shown: Cell::new([false; 4]),
             placed: Cell::new(false),

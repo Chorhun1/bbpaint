@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Covers the window while the new version downloads: the hopping pudding, the versions and a bar.
-  // At 100% the setup program opens its own window with the same pudding and finishes the install.
+  // Covers the window while the new version downloads: the logo hopping like a pudding, the versions
+  // and a bar. At 100% the setup program opens its own window with the same hop and finishes the install.
   import { t } from '../../i18n';
-  import Pudding from '../../ui/Pudding.svelte';
+  import JellyLogo from '../../ui/JellyLogo.svelte';
   import { updates } from '../updates.svelte';
 
   const p = $derived(updates.progress ?? 0);
@@ -12,7 +12,7 @@
 
 <div class="ov" role="alertdialog" aria-modal="true" aria-label={t('update.title')}>
   <div class="card">
-    <Pudding px={7} />
+    <JellyLogo size={84} />
     <h2>{p >= 1 ? t('update.handoff') : t('update.fetching')}</h2>
     {#if u}<p class="ver">{u.current} <span aria-hidden="true">→</span> <b>{u.version}</b></p>{/if}
     <div class="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
@@ -69,7 +69,7 @@
   .bar div {
     height: 100%;
     border-radius: 5px;
-    background: linear-gradient(90deg, #e6aa40, #ffd666);
+    background: var(--ui-accent);
     transition: width 0.2s ease-out;
   }
   .hint {

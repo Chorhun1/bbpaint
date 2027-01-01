@@ -14,7 +14,6 @@
   import { commandById, shortcutText } from './commands';
   import logo from '../assets/logo.png';
   import Icon from '../ui/Icon.svelte';
-  import Pudding from '../ui/Pudding.svelte';
   import { updates } from './updates.svelte';
 
   let { menus }: { menus: Menu[] } = $props();
@@ -153,7 +152,7 @@
   {/each}
   {#if updates.found}
     <button class="upd" title={t('update.buttonTip', { v: updates.found.version })} onclick={() => (updates.open = true)}>
-      <span class="hop"><Pudding px={1} still /></span>
+      <img class="hop" src={logo} alt="" aria-hidden="true" />
       {t('update.button')}
     </button>
   {/if}
@@ -192,6 +191,9 @@
   }
   .hop {
     display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
     transform-origin: 50% 100%;
     animation: hop 3.2s ease-in-out infinite;
   }
