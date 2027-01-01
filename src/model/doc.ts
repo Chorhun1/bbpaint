@@ -3,7 +3,7 @@ import { TILE, TileGrid } from './tiles';
 import type { Blend } from './blend';
 import type { Selection } from './selection';
 import type { AdjustParams } from './adjust';
-import type { LightParams } from './light';
+import type { HandEdits, LightParams } from './light';
 
 let seq = 0;
 export const newId = (prefix: string): string =>
@@ -43,7 +43,8 @@ export type PixelLayer = NodeBase & { kind: 'pixel'; cels: Map<string, Cel> };
 export type GroupNode = NodeBase & { kind: 'group'; children: LayerNode[]; collapsed: boolean };
 /** Changes the colours of everything below it in its group; holds no pixels. */
 export type AdjustLayer = NodeBase & { kind: 'adjust'; adjust: AdjustParams };
-export type LightLayer = NodeBase & { kind: 'light'; light: LightParams };
+/** `hand`: directions and light mask corrected by hand (see HandEdits). */
+export type LightLayer = NodeBase & { kind: 'light'; light: LightParams; hand?: HandEdits };
 export type LayerNode = PixelLayer | GroupNode | AdjustLayer | LightLayer;
 
 export type DocMode = 'image' | 'animation';

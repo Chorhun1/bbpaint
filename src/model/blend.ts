@@ -95,7 +95,7 @@ function renderGroup(doc: Doc, g: GroupNode, W: number, H: number, solo: Set<str
     if (!child.visible || (solo && !solo.has(child.id)) || (clipping && !baseShown)) continue;
     if (child.kind === 'adjust' || child.kind === 'light') {
       const masked = !!child.mask?.enabled;
-      const run = () => (child.kind === 'adjust' ? adjustBuffer(acc, child.adjust, child.opacity) : applyLight(acc, W, H, child.light, child.opacity));
+      const run = () => (child.kind === 'adjust' ? adjustBuffer(acc, child.adjust, child.opacity) : applyLight(acc, W, H, child.light, child.opacity, undefined, undefined, child.hand));
       if (!clipping && !masked) run();
       else if (!clipping || base) {
         // adjust only where the base has pixels and the mask shows it

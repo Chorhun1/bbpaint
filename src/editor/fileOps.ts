@@ -579,3 +579,48 @@ export async function openBackup(row: BackupRow, name: string): Promise<void> {
     failed(e);
   }
 }
+
+// ---------- lighting maps for game engines ----------
+
+/**
+ * Writes the active lighting layer's normal map or light mask as a PNG (the first lighting layer
+ * when none is active), for dynamic lights in a game engine (Godot, Unity, GameMaker).
+ *   normal  RGB = direction, OpenGL style (y up), transparent where nothing is drawn
+ *   mask    grey = how much direct light, transparent where nothing is drawn
+ */
+export async function exportLightMap(kind: 'normal' | 'mask'): Promise<void> {
+  const { walk } = await import('../model/doc');
+  const { handFor, maskAt, normalAt, encodeNormal } = await import('../model/light');
+  let id = ed.activeNode?.kind === 'light' ? ed.activeNode.id : '';
+  if (!id) walk(ed.doc.root, (n) => void (!id && n.kind === 'light' && (id = n.id)));
+  if (!id) return void ed.toast('light.export.none');
+  const inp = ed.lightInput(id);
+  if (!inp) return;
+  const W = ed.doc.width, H = ed.doc.height;
+  const hand = handFor(inp.node.hand, W, H);
+  const data = new Uint8ClampedArray(W * H * 4);
+  const v = [0, 0, 1];
+  for (let i = 0; i < W * H; i++) {
+    if (inp.acc[i * 4 + 3] <= 0) continue;
+    if (kind === 'normal') {
+      normalAt(inp.shape, hand, i, v);
+      const e = encodeNormal(v[0], v[1], v[2]);
+      data[i * 4] = e[0];
+      data[i * 4 + 1] = e[1];
+      data[i * 4 + 2] = e[2];
+    } else data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = Math.round(maskAt(inp.shape, hand, i) * 255);
+    data[i * 4 + 3] = 255;
+  }
+  const suffix = kind === 'normal' ? '_normal' : '_lightmask';
+  const dir = settings.v.lastExportFolder || settings.v.lastFolder || (await workFolder());
+  const p = await pickSavePath(t('files.exportTitle'), `${safeName(ed.doc.name)}${suffix}.png`, [{ name: 'PNG', extensions: ['png'] }], dir);
+  if (!p) return;
+  const path = ext(p) === 'png' ? p : `${p}.png`;
+  try {
+    await writeFile(path, encodePng({ width: W, height: H, data }));
+  } catch (e) {
+    return failed(e, 'files.writeFailed');
+  }
+  settings.set({ lastExportFolder: dirOf(path) });
+  ed.toast('files.exported', { name: fileName(path), n: 1, scale: 1 }, isTauri() ? { label: t('files.openFolder'), run: () => void revealPath(path) } : undefined);
+}

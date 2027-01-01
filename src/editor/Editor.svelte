@@ -252,6 +252,15 @@
         cmd('file.exportAs'),
         {
           kind: 'sub',
+          label: t('menu.exportLight'),
+          disabled: !ed.tabs.length,
+          items: () => [
+            { kind: 'item', label: t('menu.exportNormal'), action: () => void files.exportLightMap('normal') },
+            { kind: 'item', label: t('menu.exportLightMask'), action: () => void files.exportLightMap('mask') }
+          ]
+        },
+        {
+          kind: 'sub',
           label: t('menu.importAnim'),
           items: () => [
             { kind: 'item', label: t('import.gif'), action: () => void files.importAnimation('gif') },

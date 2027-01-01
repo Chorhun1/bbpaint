@@ -2,7 +2,7 @@
 // layers are blended into offscreen textures (groups isolated, blend modes like model/blend.ts),
 // then drawn on screen with nearest sampling.
 import { celOf, maskHideAt, soloShown, type Doc, type GroupNode, type LayerNode, type LightLayer } from '../model/doc';
-import { applyLight, frozenShapeFor } from '../model/light';
+import { applyLight, frozenShapeFor, lightView } from '../model/light';
 import { blendIndex, type Blend } from '../model/blend';
 import { ADJUST_GLSL, adjustIndex, type AdjustParams } from '../model/adjust';
 import { clipRect, unionRect, type Rect, type TileGrid } from '../model/tiles';
@@ -431,20 +431,20 @@ export class Renderer {
   private lightInto(read: Target, write: Target, n: LightLayer): void {
     const gl = this.gl;
     const W = read.w, H = read.h;
-    const key = JSON.stringify(n.light) + ':' + n.opacity + ':' + (n.mask?.enabled ? 'm' : '');
+    const key = JSON.stringify(n.light) + ':' + n.opacity + ':' + (n.mask?.enabled ? 'm' : '') + ':' + (n.hand?.ver ?? 0) + ':' + lightView();
     const cached = this.lightCache.get(n.id);
     const masked = !!n.mask?.enabled;
     gl.bindFramebuffer(gl.FRAMEBUFFER, read.fbo);
     // while drawing (shape kept as it was), only the pixels that changed are lit again
     const r = this.region;
-    const kept = frozenShapeFor(W, H, n.light.bulge);
+    const kept = frozenShapeFor(W, H, n.light);
     if (cached && cached.w === W && cached.h === H && cached.key === key && kept && r && !masked) {
       const part = new Uint8Array(r.w * r.h * 4);
       gl.readPixels(r.x, r.y, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, part);
       for (let y = 0; y < r.h; y++) cached.inp.set(part.subarray(y * r.w * 4, (y + 1) * r.w * 4), ((r.y + y) * W + r.x) * 4);
       const acc = new Float32Array(W * H * 4);
       for (let y = r.y; y < r.y + r.h; y++) for (let i = (y * W + r.x) * 4, e = (y * W + r.x + r.w) * 4; i < e; i++) acc[i] = cached.inp[i] / 255;
-      applyLight(acc, W, H, n.light, n.opacity, kept, r);
+      applyLight(acc, W, H, n.light, n.opacity, kept, r, n.hand, lightView());
       for (let y = r.y; y < r.y + r.h; y++)
         for (let i = (y * W + r.x) * 4, e = (y * W + r.x + r.w) * 4; i < e; i++) cached.out[i] = Math.max(0, Math.min(255, Math.round(acc[i] * 255)));
       gl.bindTexture(gl.TEXTURE_2D, write.tex);
@@ -456,7 +456,7 @@ export class Renderer {
     gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
     const acc = new Float32Array(W * H * 4);
     for (let i = 0; i < acc.length; i++) acc[i] = bytes[i] / 255;
-    applyLight(acc, W, H, n.light, n.opacity);
+    applyLight(acc, W, H, n.light, n.opacity, undefined, undefined, n.hand, lightView());
     const out = new Uint8Array(W * H * 4);
     for (let i = 0; i < W * H; i++) {
       const k = masked ? 1 - maskHideAt(n, i % W, (i / W) | 0) : 1;

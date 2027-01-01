@@ -59,7 +59,33 @@ export type LightParams = {
   bulge: number;
   /** keep dark outlines as they are */
   keepOutline: boolean;
+  /**
+   * How the shape is guessed: 'round' soft bulges; 'facet' flat faces like hand-shaded pixel art
+   * (each same-colour area gets one direction, big areas are split into a few faces).
+   */
+  shapeMode: 'round' | 'facet';
+  /** facet: how many faces a big area is split into 0..100 (0: one face per colour area) */
+  facets: number;
+  /** facet: width of the bevel along the outline, pixels 0..4 */
+  edge: number;
+  /** facet: dark outline pixels take the direction of the surface next to them */
+  mergeOutline: boolean;
+  /** light mask from the picture: darker colours take less direct light 0..100 (0: off) */
+  maskAuto: number;
+  /** light mask: pixels darker than their neighbours (cracks, gaps) take less light 0..100 */
+  cavity: number;
+  /** the facet preset last picked ('' none), shown in the card */
+  preset: string;
 };
+
+/**
+ * Corrections painted by hand on a lighting layer, over the guessed shape. Both maps are the size
+ * of the document they were made for (ignored when it no longer matches).
+ *   normal  RGBA per pixel: RGB the direction as in a normal map (y up), A 255 where set
+ *   mask    two bytes per pixel: how much direct light 0..255, and 1 where set
+ * Kept unchanged once made (a change makes new arrays), so undo can hold on to them.
+ */
+export type HandEdits = { w: number; h: number; ver: number; normal: Uint8Array | null; mask: Uint8Array | null };
 
 export const MAX_LIGHTS = 4;
 
@@ -84,8 +110,23 @@ export const LIGHT_DEFAULTS: LightParams = {
   temperature: 20,
   steps: 3,
   bulge: 60,
-  keepOutline: true
+  keepOutline: true,
+  shapeMode: 'round',
+  facets: 50,
+  edge: 1,
+  mergeOutline: true,
+  maskAuto: 0,
+  cavity: 0,
+  preset: ''
 };
+
+/** Ready-made facet shapes for kinds of picture (like Pixel Art Lighter's presets). */
+export const SHAPE_PRESETS: { id: string; set: Partial<LightParams> }[] = [
+  { id: 'architecture', set: { shapeMode: 'facet', bulge: 35, facets: 15, edge: 1, mergeOutline: true, maskAuto: 30, cavity: 45 } },
+  { id: 'character', set: { shapeMode: 'facet', bulge: 70, facets: 55, edge: 2, mergeOutline: true, maskAuto: 20, cavity: 30 } },
+  { id: 'object', set: { shapeMode: 'facet', bulge: 60, facets: 40, edge: 2, mergeOutline: true, maskAuto: 25, cavity: 35 } },
+  { id: 'terrain', set: { shapeMode: 'facet', bulge: 40, facets: 80, edge: 1, mergeOutline: false, maskAuto: 45, cavity: 55 } }
+];
 
 /** Ready-made directions for one light. */
 export const LIGHT_PRESETS: { id: string; angle: number; height: number }[] = [
@@ -217,7 +258,14 @@ export function cleanLight(v: unknown): LightParams {
     temperature: num(o.temperature, old ? warmth * 0.4 : d.temperature, -100, 100),
     steps: Math.round(num(o.steps, d.steps, 0, 6)),
     bulge: num(o.bulge, d.bulge, 0, 100),
-    keepOutline: typeof o.keepOutline === 'boolean' ? o.keepOutline : d.keepOutline
+    keepOutline: typeof o.keepOutline === 'boolean' ? o.keepOutline : d.keepOutline,
+    shapeMode: o.shapeMode === 'facet' ? 'facet' : 'round',
+    facets: num(o.facets, d.facets, 0, 100),
+    edge: Math.round(num(o.edge, d.edge, 0, 4)),
+    mergeOutline: typeof o.mergeOutline === 'boolean' ? o.mergeOutline : d.mergeOutline,
+    maskAuto: num(o.maskAuto, d.maskAuto, 0, 100),
+    cavity: num(o.cavity, d.cavity, 0, 100),
+    preset: typeof o.preset === 'string' && SHAPE_PRESETS.some((q) => q.id === o.preset) ? o.preset : ''
   };
 }
 
@@ -287,6 +335,8 @@ export type Shape = {
   n: Float32Array<ArrayBuffer>;
   /** distance (px) to the outside, counting dark outline pixels as outside (rim light) */
   edge: Float32Array<ArrayBuffer>;
+  /** light mask from the picture, 0..1 per pixel (null: all 1) */
+  m: Float32Array<ArrayBuffer> | null;
 };
 
 /** The guessed shape of a premultiplied RGBA picture (0..1). */
@@ -343,7 +393,197 @@ export function lightShape(acc: ArrayLike<number>, W: number, H: number, bulge: 
       n[i * 3 + 1] = ny / l;
       n[i * 3 + 2] = 1 / l;
     }
-  return { n, edge: distance(body, W, H) };
+  return { n, edge: distance(body, W, H), m: null };
+}
+
+/**
+ * The shape as flat faces, the way pixel artists shade by hand:
+ *   1. a height from the silhouette (a dome) and the brightness (light colours stand out)
+ *   2. same-colour areas that touch are one group; each group gets one direction, the average of
+ *      the height's slope over it. With `facets` a big group is split by which way it slopes
+ *      (2 to 12 directions), each part its own flat face
+ *   3. a bevel `edge` pixels wide along the outline tilts outwards (8 directions)
+ *   4. with `mergeOutline` dark outline pixels take the direction of the surface next to them
+ */
+export function facetShape(acc: ArrayLike<number>, W: number, H: number, p: Pick<LightParams, 'bulge' | 'facets' | 'edge' | 'mergeOutline'>): Shape {
+  const N = W * H;
+  const inside = new Uint8Array(N);
+  const dark = new Uint8Array(N);
+  const lum = new Float32Array(N);
+  const key = new Int32Array(N).fill(-1);
+  for (let i = 0; i < N; i++) {
+    const a = acc[i * 4 + 3];
+    if (a <= 0.5) continue;
+    inside[i] = 1;
+    const r = acc[i * 4] / a, g = acc[i * 4 + 1] / a, b = acc[i * 4 + 2] / a;
+    lum[i] = lumOf(r, g, b);
+    dark[i] = lum[i] < DARK ? 1 : 0;
+    key[i] = (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+  }
+  // 1. height
+  const dShape = distance(inside, W, H);
+  let max = 1;
+  for (let i = 0; i < N; i++) if (dShape[i] > max) max = dShape[i];
+  const R = Math.max(3, Math.min(28, max));
+  const k = 0.2 + (p.bulge / 100) * 1.6;
+  const h = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (!inside[i]) continue;
+    const s = Math.min(dShape[i] / R, 1);
+    h[i] = (Math.sqrt(s * (2 - s)) * R * 0.55 + lum[i] * 2.5) * k;
+  }
+  const hs = blur(h, W, H, 1);
+  const at = (f: Float32Array, x: number, y: number) => f[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
+  const slope = new Float32Array(N * 3);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (!inside[i]) continue;
+      const nx = -(at(hs, x + 1, y) - at(hs, x - 1, y)) / 2, ny = (at(hs, x, y + 1) - at(hs, x, y - 1)) / 2;
+      const l = Math.hypot(nx, ny, 1);
+      slope[i * 3] = nx / l;
+      slope[i * 3 + 1] = ny / l;
+      slope[i * 3 + 2] = 1 / l;
+    }
+  // 2. groups split into faces: a face is touching pixels of one colour sloping the same way
+  const bins = p.facets <= 0 ? 1 : Math.round(2 + (p.facets / 100) * 10);
+  const binOf = (i: number) => {
+    if (bins === 1) return 0;
+    const nx = slope[i * 3], ny = slope[i * 3 + 1];
+    if (Math.hypot(nx, ny) < 0.12) return bins; // nearly facing front: its own face
+    const a = (Math.atan2(ny, nx) / (Math.PI * 2) + 1 + 0.5 / bins) % 1;
+    return Math.floor(a * bins) % bins;
+  };
+  const inFace = (i: number) => inside[i] && (!p.mergeOutline || !dark[i]);
+  const bin = new Int16Array(N);
+  for (let i = 0; i < N; i++) if (inFace(i)) bin[i] = binOf(i);
+  const face = new Int32Array(N).fill(-1);
+  const n = new Float32Array(N * 3);
+  const stack: number[] = [];
+  const members: number[] = [];
+  let faces = 0;
+  for (let s0 = 0; s0 < N; s0++) {
+    if (!inFace(s0) || face[s0] >= 0) continue;
+    const id = faces++;
+    face[s0] = id;
+    stack.push(s0);
+    members.length = 0;
+    let sx = 0, sy = 0, sz = 0;
+    while (stack.length) {
+      const i = stack.pop()!;
+      members.push(i);
+      sx += slope[i * 3];
+      sy += slope[i * 3 + 1];
+      sz += slope[i * 3 + 2];
+      const x = i % W, y = (i / W) | 0;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
+        if (j < 0 || face[j] >= 0 || !inFace(j) || key[j] !== key[i] || bin[j] !== bin[i]) continue;
+        face[j] = id;
+        stack.push(j);
+      }
+    }
+    const l = Math.hypot(sx, sy, sz) || 1;
+    for (const i of members) {
+      n[i * 3] = sx / l;
+      n[i * 3 + 1] = sy / l;
+      n[i * 3 + 2] = sz / l;
+    }
+  }
+  // 3. bevel along the outline (inside a merged dark outline), pointing outwards in one of 8 directions
+  const faceIn = new Uint8Array(N);
+  for (let i = 0; i < N; i++) faceIn[i] = inFace(i) ? 1 : 0;
+  const dFace = p.edge > 0 ? distance(faceIn, W, H) : dShape;
+  if (p.edge > 0)
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!faceIn[i] || dFace[i] > p.edge + 0.01) continue;
+        const gx = at(dFace, x - 1, y) - at(dFace, x + 1, y), gy = at(dFace, x, y + 1) - at(dFace, x, y - 1);
+        if (!gx && !gy) continue;
+        const a = Math.round(Math.atan2(gy, gx) / (Math.PI / 4)) * (Math.PI / 4);
+        const ox = Math.cos(a) * 0.9, oy = Math.sin(a) * 0.9;
+        const vx = n[i * 3] + ox, vy = n[i * 3 + 1] + oy, vz = n[i * 3 + 2];
+        const l = Math.hypot(vx, vy, vz) || 1;
+        n[i * 3] = vx / l;
+        n[i * 3 + 1] = vy / l;
+        n[i * 3 + 2] = vz / l;
+      }
+  // 4. outlines take the direction of the nearest surface pixel
+  if (p.mergeOutline) {
+    let front: number[] = [];
+    const done = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (inFace(i)) { done[i] = 1; front.push(i); }
+    while (front.length) {
+      const next: number[] = [];
+      for (const i of front) {
+        const x = i % W, y = (i / W) | 0;
+        for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
+          if (j < 0 || done[j] || !inside[j]) continue;
+          done[j] = 1;
+          n[j * 3] = n[i * 3];
+          n[j * 3 + 1] = n[i * 3 + 1];
+          n[j * 3 + 2] = n[i * 3 + 2];
+          next.push(j);
+        }
+      }
+      front = next;
+    }
+    // an outline with no surface at all (a lone line drawing) faces front
+    for (let i = 0; i < N; i++) if (inside[i] && !done[i]) n[i * 3 + 2] = 1;
+  }
+  const body = new Uint8Array(N);
+  for (let i = 0; i < N; i++) body[i] = inside[i] && !dark[i] ? 1 : 0;
+  return { n, edge: distance(body, W, H), m: null };
+}
+
+/**
+ * The light mask guessed from the picture: 1 takes all the direct light, 0 none.
+ *   maskAuto  darker colours take less (from the picture's darkest to its lightest colour)
+ *   cavity    a pixel darker than the pixels around it (a crack, a gap) takes less
+ */
+export function autoMask(acc: ArrayLike<number>, W: number, H: number, maskAuto: number, cavity: number): Float32Array<ArrayBuffer> | null {
+  if (maskAuto <= 0 && cavity <= 0) return null;
+  const N = W * H;
+  const lum = new Float32Array(N);
+  let lo = 1, hi = 0;
+  for (let i = 0; i < N; i++) {
+    const a = acc[i * 4 + 3];
+    if (a <= 0) { lum[i] = -1; continue; }
+    lum[i] = lumOf(acc[i * 4] / a, acc[i * 4 + 1] / a, acc[i * 4 + 2] / a);
+    if (lum[i] < lo) lo = lum[i];
+    if (lum[i] > hi) hi = lum[i];
+  }
+  const span = Math.max(0.05, hi - lo);
+  const m = new Float32Array(N).fill(1);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (lum[i] < 0) continue;
+      let v = 1 - (maskAuto / 100) * (1 - (lum[i] - lo) / span);
+      if (cavity > 0) {
+        let s = 0, c = 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if ((!dx && !dy) || xx < 0 || yy < 0 || xx >= W || yy >= H || lum[yy * W + xx] < 0) continue;
+            s += lum[yy * W + xx];
+            c++;
+          }
+        if (c) v -= (cavity / 100) * Math.max(0, Math.min(1, (s / c - lum[i]) * 4));
+      }
+      m[i] = Math.max(0, Math.min(1, v));
+    }
+  return m;
+}
+
+/** What the shape depends on, besides the picture. */
+export const shapeKey = (p: LightParams) => `${p.shapeMode}:${p.bulge}:${p.facets}:${p.edge}:${p.mergeOutline}:${p.maskAuto}:${p.cavity}`;
+
+/** The guessed shape for the settings (round or faceted), with its light mask. */
+export function guessShape(acc: ArrayLike<number>, W: number, H: number, p: LightParams): Shape {
+  const s = p.shapeMode === 'facet' ? facetShape(acc, W, H, p) : lightShape(acc, W, H, p.bulge);
+  s.m = autoMask(acc, W, H, p.maskAuto, p.cavity);
+  return s;
 }
 
 // The shape only changes when the picture under the light does: keep the last few.
@@ -357,22 +597,23 @@ export function freezeLightShape(on: boolean): void {
   frozen = on;
 }
 export const lightShapeFrozen = () => frozen;
-/** The kept shape while frozen (null when there is none for this size and roundness). */
-export function frozenShapeFor(W: number, H: number, bulge: number): Shape | null {
+/** The kept shape while frozen (null when there is none for this size and these settings). */
+export function frozenShapeFor(W: number, H: number, p: LightParams): Shape | null {
   if (!frozen) return null;
-  return cache.find((c) => c.key.startsWith(`${W}x${H}:${bulge}:`))?.s ?? null;
+  return cache.find((c) => c.key.startsWith(`${W}x${H}|${shapeKey(p)}|`))?.s ?? null;
 }
-export function cachedShape(acc: Float32Array, W: number, H: number, bulge: number): Shape {
+export function cachedShape(acc: Float32Array, W: number, H: number, p: LightParams): Shape {
+  const sk = `${W}x${H}|${shapeKey(p)}|`;
   if (frozen) {
-    const hit = cache.find((c) => c.key.startsWith(`${W}x${H}:${bulge}:`));
+    const hit = cache.find((c) => c.key.startsWith(sk));
     if (hit) return hit.s;
   }
   let h = 2166136261;
   for (let i = 0; i < acc.length; i++) h = Math.imul(h ^ Math.round(acc[i] * 255), 16777619);
-  const key = `${W}x${H}:${bulge}:${h >>> 0}`;
+  const key = `${sk}${h >>> 0}`;
   const hit = cache.find((c) => c.key === key);
   if (hit) return hit.s;
-  const s = lightShape(acc, W, H, bulge);
+  const s = guessShape(acc, W, H, p);
   cache.unshift({ key, s });
   if (cache.length > 6) cache.pop();
   return s;
@@ -488,8 +729,51 @@ function shade(P: Prepared, x: number, y: number, nx: number, ny: number, nz: nu
   }
   out[0] = w ? wa / w : 0;
   out[1] = w ? wb / w : 0;
-  return P.q(Math.max(-1, Math.min(1, u)));
+  return Math.max(-1, Math.min(1, u));
 }
+
+/**
+ * u after the light mask m (0..1): a pixel that takes less direct light gets less of the lit side
+ * and leans toward the shadow side.
+ */
+export const masked = (u: number, m: number) => (m >= 1 ? u : Math.max(-1, (u > 0 ? u * m : u) - (1 - m) * 0.5));
+
+// ---------- what the canvas shows: the lit picture, or the maps (to check and correct them) ----------
+export type LightView = 'final' | 'normal' | 'mask';
+let canvasView: LightView = 'final';
+export const lightView = () => canvasView;
+export function setLightView(v: LightView): void {
+  canvasView = v;
+}
+
+/** Hand edits that fit a picture of this size (null otherwise). */
+export const handFor = (hand: HandEdits | null | undefined, W: number, H: number) => (hand && hand.w === W && hand.h === H ? hand : null);
+
+/** The direction at pixel i: painted by hand, else guessed. */
+export function normalAt(S: Shape, hand: HandEdits | null, i: number, out: number[]): void {
+  const hn = hand?.normal;
+  if (hn && hn[i * 4 + 3] === 255) {
+    const x = hn[i * 4] / 127.5 - 1, y = hn[i * 4 + 1] / 127.5 - 1, z = Math.max(0, hn[i * 4 + 2] / 127.5 - 1);
+    const l = Math.hypot(x, y, z) || 1;
+    out[0] = x / l;
+    out[1] = y / l;
+    out[2] = z / l;
+    return;
+  }
+  out[0] = S.n[i * 3];
+  out[1] = S.n[i * 3 + 1];
+  out[2] = S.n[i * 3 + 2];
+}
+
+/** The light mask at pixel i (0..1): painted by hand, else guessed, else 1. */
+export function maskAt(S: Shape, hand: HandEdits | null, i: number): number {
+  const hm = hand?.mask;
+  if (hm && hm[i * 2 + 1]) return hm[i * 2] / 255;
+  return S.m ? S.m[i] : 1;
+}
+
+/** A direction as normal map bytes (OpenGL style: y up, as Godot and Unity read it). */
+export const encodeNormal = (x: number, y: number, z: number): [number, number, number] => [Math.round((x + 1) * 127.5), Math.round((y + 1) * 127.5), Math.round((z + 1) * 127.5)];
 
 const lab = [0, 0, 0];
 
@@ -530,10 +814,16 @@ function tone(P: Prepared, r: number, g: number, b: number, u: number, la: numbe
  * Shines the lights on a premultiplied RGBA buffer (0..1) in place, mixed in by `opacity`.
  * `region` limits the work to part of the picture (the rest is left as it is).
  */
-export function applyLight(acc: Float32Array, W: number, H: number, p: LightParams, opacity: number, shape?: Shape, region?: { x: number; y: number; w: number; h: number }): void {
+/**
+ * `view`: 'normal' or 'mask' writes that map instead (the canvas only; exports always get the lit
+ * picture).
+ */
+export function applyLight(acc: Float32Array, W: number, H: number, p: LightParams, opacity: number, shape?: Shape, region?: { x: number; y: number; w: number; h: number }, handEdits?: HandEdits | null, view: LightView = 'final'): void {
   const P = prepare(p);
-  if (!P.lights.length) return;
-  const S = shape ?? cachedShape(acc, W, H, p.bulge);
+  if (!P.lights.length && view === 'final') return;
+  const S = shape ?? cachedShape(acc, W, H, p);
+  const hand = handFor(handEdits, W, H);
+  const nv = [0, 0, 1];
   const ab = [0, 0];
   const c = [0, 0, 0];
   const band = (p.fr * p.feather) / 100;
@@ -544,6 +834,20 @@ export function applyLight(acc: Float32Array, W: number, H: number, p: LightPara
       const i = y * W + x, o = i * 4;
       const a = acc[o + 3];
       if (a <= 0) continue;
+      if (view !== 'final') {
+        // the maps themselves, over the whole picture
+        if (view === 'normal') {
+          normalAt(S, hand, i, nv);
+          const e = encodeNormal(nv[0], nv[1], nv[2]);
+          acc[o] = (e[0] / 255) * a;
+          acc[o + 1] = (e[1] / 255) * a;
+          acc[o + 2] = (e[2] / 255) * a;
+        } else {
+          const m = maskAt(S, hand, i) * a;
+          acc[o] = acc[o + 1] = acc[o + 2] = m;
+        }
+        continue;
+      }
       // the light's area: full inside the circle, fading out over the soft edge
       let k = opacity;
       if (p.fr > 0) {
@@ -556,7 +860,8 @@ export function applyLight(acc: Float32Array, W: number, H: number, p: LightPara
       }
       const r = acc[o] / a, g = acc[o + 1] / a, b = acc[o + 2] / a;
       if (p.keepOutline && lumOf(r, g, b) < DARK) continue;
-      const u = shade(P, x, y, S.n[i * 3], S.n[i * 3 + 1], S.n[i * 3 + 2], S.edge[i], ab);
+      normalAt(S, hand, i, nv);
+      const u = P.q(masked(shade(P, x, y, nv[0], nv[1], nv[2], S.edge[i], ab), maskAt(S, hand, i)));
       if (!u) continue;
       tone(P, r, g, b, u, ab[0], ab[1], c);
       acc[o] += (c[0] * a - acc[o]) * k;

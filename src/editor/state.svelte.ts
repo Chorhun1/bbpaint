@@ -26,6 +26,7 @@ import {
   type GroupNode,
   type LayerNode,
   type PixelLayer,
+  type LightLayer,
   type LayerMask
 } from '../model/doc';
 import { TileGrid, TILE, type Rect } from '../model/tiles';
@@ -48,7 +49,7 @@ import type { Image } from '../io/png';
 import { docFromFrames } from '../io/bbp';
 import type { EffectId } from '../model/effects';
 import { ADJUST_DEFAULTS, type AdjustParams, type AdjustType } from '../model/adjust';
-import { LIGHT_DEFAULTS, copyLight, fitArea, freezeLightShape, type LightParams } from '../model/light';
+import { LIGHT_DEFAULTS, copyLight, fitArea, freezeLightShape, guessShape, handFor, maskAt, normalAt, encodeNormal, setLightView, type HandEdits, type LightParams, type LightView, type Shape } from '../model/light';
 import type { Dither } from '../tools/gradient';
 import { BRUSH_PRESETS, b64ToBytes, rowsToB64 } from '../tools/brushPresets';
 import { Painter } from '../tools/painter';
@@ -1144,6 +1145,127 @@ export class Editor {
   /** Which light of the active lighting layer the card and the canvas press edit. */
   lightSel = $state(0);
 
+  /** What the canvas shows for lighting layers: the lit picture, the normal map or the light mask. */
+  lightView = $state<LightView>('final');
+  setLightView(v: LightView): void {
+    this.lightView = v;
+    setLightView(v);
+    this.invalidateHook?.();
+    this.rev++;
+    this.requestRender();
+  }
+
+  /** What a lighting layer falls on (premultiplied 0..1) and the shape guessed from it. */
+  lightInput(id: string): { acc: Float32Array; shape: Shape; node: LightLayer } | null {
+    const f = findNode(this.doc, id);
+    if (f?.node.kind !== 'light') return null;
+    const W = this.doc.width, H = this.doc.height;
+    const buf = flattenNodes(this.doc, f.parent.children.slice(0, f.index));
+    const acc = new Float32Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) {
+      const a = buf[i * 4 + 3] / 255;
+      acc[i * 4 + 3] = a;
+      for (let c = 0; c < 3; c++) acc[i * 4 + c] = (buf[i * 4 + c] / 255) * a;
+    }
+    return { acc, shape: guessShape(acc, W, H, f.node.light), node: f.node };
+  }
+
+  private setHand(id: string, make: (hand: HandEdits, shape: Shape, sel: Uint8Array) => HandEdits | null): void {
+    const sel = this.selection;
+    if (!sel || sel.isEmpty()) return void this.toast('light.hand.needSelection');
+    const inp = this.lightInput(id);
+    if (!inp) return;
+    const W = this.doc.width, H = this.doc.height;
+    const cur = handFor(inp.node.hand, W, H) ?? { w: W, h: H, ver: 0, normal: null, mask: null };
+    const next = make(cur, inp.shape, sel.mask);
+    if (!next) return;
+    const hand = { ...next, ver: (inp.node.hand?.ver ?? 0) + 1 };
+    this.structural('history.lightHand', () => {
+      const g = findNode(this.doc, id);
+      if (g?.node.kind === 'light') g.node.hand = hand;
+    });
+    this.invalidateHook?.();
+    this.requestRender();
+  }
+
+  /**
+   * Corrects the direction of the selected pixels: 'set' to `dir` (x, y, z with y up), 'average'
+   * to the average of what they face now (one flat face), 'clear' back to the guessed shape.
+   */
+  lightHandNormal(id: string, mode: 'set' | 'average' | 'clear', dir: [number, number, number] = [0, 0, 1]): void {
+    this.setHand(id, (hand, shape, sel) => {
+      const N = hand.w * hand.h;
+      const out = hand.normal ? hand.normal.slice() : new Uint8Array(N * 4);
+      let d = dir;
+      if (mode === 'average') {
+        const v = [0, 0, 0], sum = [0, 0, 0];
+        for (let i = 0; i < N; i++) {
+          if (!sel[i]) continue;
+          normalAt(shape, hand, i, v);
+          sum[0] += v[0];
+          sum[1] += v[1];
+          sum[2] += v[2];
+        }
+        const l = Math.hypot(sum[0], sum[1], sum[2]) || 1;
+        d = [sum[0] / l, sum[1] / l, sum[2] / l];
+      }
+      const e = encodeNormal(d[0], d[1], d[2]);
+      let any = false;
+      for (let i = 0; i < N; i++) {
+        if (!sel[i]) continue;
+        any = true;
+        if (mode === 'clear') out[i * 4 + 3] = 0;
+        else {
+          out[i * 4] = e[0];
+          out[i * 4 + 1] = e[1];
+          out[i * 4 + 2] = e[2];
+          out[i * 4 + 3] = 255;
+        }
+      }
+      if (!any) return null;
+      let used = false;
+      for (let i = 3; i < out.length; i += 4) if (out[i]) { used = true; break; }
+      return { ...hand, normal: used ? out : null };
+    });
+  }
+
+  /**
+   * Corrects how much direct light the selected pixels take: 'fixed' to `v` (0..100 %), 'relative'
+   * by `v` (-100..100 % of full light) from what they take now, 'clear' back to the guessed mask.
+   */
+  lightHandMask(id: string, mode: 'fixed' | 'relative' | 'clear', v = 100): void {
+    this.setHand(id, (hand, shape, sel) => {
+      const N = hand.w * hand.h;
+      const out = hand.mask ? hand.mask.slice() : new Uint8Array(N * 2);
+      let any = false;
+      for (let i = 0; i < N; i++) {
+        if (!sel[i]) continue;
+        any = true;
+        if (mode === 'clear') {
+          out[i * 2 + 1] = 0;
+          continue;
+        }
+        const now = maskAt(shape, hand, i);
+        const m = mode === 'fixed' ? v / 100 : now + v / 100;
+        out[i * 2] = Math.round(Math.max(0, Math.min(1, m)) * 255);
+        out[i * 2 + 1] = 1;
+      }
+      if (!any) return null;
+      let used = false;
+      for (let i = 1; i < out.length; i += 2) if (out[i]) { used = true; break; }
+      return { ...hand, mask: used ? out : null };
+    });
+  }
+
+  /** How many pixels of a lighting layer are corrected by hand (directions, light mask). */
+  lightHandCount(node: LightLayer): { normal: number; mask: number } {
+    const h = handFor(node.hand, this.doc.width, this.doc.height);
+    let normal = 0, mask = 0;
+    if (h?.normal) for (let i = 3; i < h.normal.length; i += 4) if (h.normal[i]) normal++;
+    if (h?.mask) for (let i = 1; i < h.mask.length; i += 2) if (h.mask[i]) mask++;
+    return { normal, mask };
+  }
+
   /** The light settings card over the canvas (shown while a lighting layer is active). */
   lightCardOpen = $state(true);
   private lightEdit: { id: string; before: LightParams; timer: number } | null = null;
@@ -1672,9 +1794,13 @@ export class Editor {
   wandSelect(side: Side, x: number, y: number, mode: SelMode): void {
     const o = this.opts(side);
     let grid: TileGrid;
-    if (o.wandSource === 'composite') grid = bufferToGrid(flatten(this.doc), this.doc.width, this.doc.height);
+    const n = this.activeNode;
+    if (n?.kind === 'light') {
+      // a lighting layer picks from the picture without the light (its steps would cut areas up)
+      const noLights = (c: LayerNode[]): LayerNode[] => c.filter((x) => x.kind !== 'light').map((x) => (x.kind === 'group' ? { ...x, children: noLights(x.children) } : x));
+      grid = bufferToGrid(flattenNodes(this.doc, noLights(this.doc.root.children)), this.doc.width, this.doc.height);
+    } else if (o.wandSource === 'composite' || n?.kind === 'adjust') grid = bufferToGrid(flatten(this.doc), this.doc.width, this.doc.height);
     else {
-      const n = this.activeNode;
       if (n?.kind !== 'pixel') return;
       grid = celOf(this.doc, n).grid;
     }

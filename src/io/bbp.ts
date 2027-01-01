@@ -5,7 +5,7 @@ import { decodePng, encodePng, type Image } from './png';
 import { BLEND_MODES, flatten, type Blend } from '../model/blend';
 import { newId, type AdjustLayer, type LightLayer, type LayerMask, type Cel, type Doc, type Frame, type GroupNode, type LayerNode, type PixelLayer } from '../model/doc';
 import { ADJUST_DEFAULTS, ADJUST_TYPES, type AdjustParams } from '../model/adjust';
-import { cleanLight, type LightParams } from '../model/light';
+import { cleanLight, type HandEdits, type LightParams } from '../model/light';
 import { gridToImage, imageToGrid } from '../model/pixels';
 import { nearest } from '../model/resample';
 import { TileGrid } from '../model/tiles';
@@ -32,6 +32,8 @@ type NodeJson = {
   clip?: boolean;
   adjust?: AdjustParams;
   light?: LightParams;
+  /** lighting layer: directions and light mask corrected by hand (PNG files, see HandEdits) */
+  hand?: { normal?: string; mask?: string };
   mask?: { file: string; enabled: boolean };
 };
 
@@ -93,7 +95,24 @@ export function writeBbp(doc: Doc, extra: Record<string, unknown> = {}): Uint8Ar
     };
     if (n.kind === 'group') return { ...base, collapsed: n.collapsed, children: n.children.map(nodeJson) };
     if (n.kind === 'adjust') return { ...base, adjust: { ...n.adjust } };
-    if (n.kind === 'light') return { ...base, light: { ...n.light } };
+    if (n.kind === 'light') {
+      const h = n.hand && n.hand.w === doc.width && n.hand.h === doc.height ? n.hand : null;
+      const hand: NodeJson['hand'] = {};
+      if (h?.normal) {
+        hand.normal = `light/${n.id}_normal.png`;
+        files[hand.normal] = encodePng({ width: h.w, height: h.h, data: new Uint8ClampedArray(h.normal) });
+      }
+      if (h?.mask) {
+        hand.mask = `light/${n.id}_mask.png`;
+        const data = new Uint8ClampedArray(h.w * h.h * 4);
+        for (let i = 0; i < h.w * h.h; i++) {
+          data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = h.mask[i * 2];
+          data[i * 4 + 3] = h.mask[i * 2 + 1] ? 255 : 0;
+        }
+        files[hand.mask] = encodePng({ width: h.w, height: h.h, data });
+      }
+      return { ...base, light: { ...n.light }, ...(hand.normal || hand.mask ? { hand } : {}) };
+    }
     const cels: Record<string, string | null> = {};
     for (const f of doc.frames) {
       const cel = n.cels.get(f.id);
@@ -188,7 +207,24 @@ export function readBbp(bytes: Uint8Array): { doc: Doc; extra: Record<string, un
       const def = ADJUST_DEFAULTS[type];
       return { ...base, kind: 'adjust', adjust: { type, a: num(a?.a, def.a), b: num(a?.b, def.b), c: num(a?.c, def.c) } } as AdjustLayer;
     }
-    if (j.kind === 'light') return { ...base, kind: 'light', light: cleanLight(j.light) } as LightLayer;
+    if (j.kind === 'light') {
+      const img = (f: unknown) => (typeof f === 'string' && files[f] ? decodePng(files[f]) : null);
+      const ni = img(j.hand?.normal), mi = img(j.hand?.mask);
+      let hand: HandEdits | undefined;
+      const fits = (i: Image | null): i is Image => !!i && i.width === W && i.height === H;
+      if (fits(ni) || fits(mi)) {
+        let mask: Uint8Array | null = null;
+        if (fits(mi)) {
+          mask = new Uint8Array(W * H * 2);
+          for (let i = 0; i < W * H; i++) {
+            mask[i * 2] = mi.data[i * 4];
+            mask[i * 2 + 1] = mi.data[i * 4 + 3] ? 1 : 0;
+          }
+        }
+        hand = { w: W, h: H, ver: 1, normal: fits(ni) ? new Uint8Array(ni.data) : null, mask };
+      }
+      return { ...base, kind: 'light', light: cleanLight(j.light), ...(hand ? { hand } : {}) } as LightLayer;
+    }
     if (j.kind === 'group') return { ...base, kind: 'group', collapsed: !!j.collapsed, children: (j.children ?? []).map(node) };
     const cels = new Map<string, Cel>();
     for (const f of frames) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { celOf, createDoc, newGroup, newLightLayer, newPixelLayer, type LightLayer, type PixelLayer } from './doc';
 import { flatten } from './blend';
-import { LIGHT_DEFAULTS, ROLE_DEFAULTS, cleanLight, type LightParams } from './light';
+import { LIGHT_DEFAULTS, ROLE_DEFAULTS, autoMask, cleanLight, encodeNormal, facetShape, masked, type LightParams } from './light';
 
 const key = (o: object): LightParams => ({ ...LIGHT_DEFAULTS, lights: [{ ...ROLE_DEFAULTS.key, ...o }] });
 import { readBbp, writeBbp } from '../io/bbp';
@@ -80,5 +80,85 @@ describe('lighting layer', () => {
     doc.root.children = [ball(doc, 'a', 8, 16, 6), ball(doc, 'b', 24, 16, 6), light];
     const img = flatten(doc);
     for (let x = 19; x <= 29; x++) expect(lum(img, 32, x, 16)).toBe(128);
+  });
+});
+
+describe('faceted lighting (normal map style)', () => {
+  /** premultiplied buffer of a doc's flattened picture */
+  const accOf = (doc: ReturnType<typeof createDoc>) => {
+    const img = flatten(doc);
+    const acc = new Float32Array(img.length);
+    for (let i = 0; i < img.length; i += 4) {
+      const a = img[i + 3] / 255;
+      acc[i + 3] = a;
+      for (let c = 0; c < 3; c++) acc[i + c] = (img[i + c] / 255) * a;
+    }
+    return acc;
+  };
+
+  it('gives one flat direction per colour area with no splitting, and splits big areas', () => {
+    const doc = createDoc('t', 32, 32, 'bg');
+    doc.root.children = [ball(doc, 'b', 16, 16, 12)];
+    const acc = accOf(doc);
+    const one = facetShape(acc, 32, 32, { bulge: 60, facets: 0, edge: 0, mergeOutline: true });
+    const i = (x: number, y: number) => (y * 32 + x) * 3;
+    expect(one.n[i(10, 10)]).toBeCloseTo(one.n[i(22, 22)], 5);
+    const split = facetShape(acc, 32, 32, { bulge: 60, facets: 50, edge: 0, mergeOutline: true });
+    // top left face looks up-left, bottom right face looks down-right
+    expect(split.n[i(9, 9)]).toBeLessThan(0);
+    expect(split.n[i(9, 9) + 1]).toBeGreaterThan(0);
+    expect(split.n[i(23, 23)]).toBeGreaterThan(0);
+    expect(split.n[i(23, 23) + 1]).toBeLessThan(0);
+    // a face is flat: neighbours in the middle of one face share the direction
+    expect(split.n[i(8, 10)]).toBeCloseTo(split.n[i(9, 10)], 5);
+  });
+
+  it('bevels the outline outwards and lets dark outlines take the surface direction', () => {
+    const doc = createDoc('t', 24, 24, 'bg');
+    const l = newPixelLayer('box', doc.frames, 24, 24);
+    const g = celOf(doc, l).grid;
+    for (let y = 4; y < 20; y++) for (let x = 4; x < 20; x++) g.write(x, y, x === 4 || x === 19 || y === 4 || y === 19 ? [10, 10, 10, 255] : [200, 160, 90, 255]);
+    doc.root.children = [l];
+    const acc = accOf(doc);
+    const s = facetShape(acc, 24, 24, { bulge: 0, facets: 0, edge: 1, mergeOutline: true });
+    const i = (x: number, y: number) => (y * 24 + x) * 3;
+    // the outline pixel on the left copies its neighbour, which is bevelled to the left
+    expect(s.n[i(5, 12)]).toBeLessThan(-0.3);
+    expect(s.n[i(4, 12)]).toBeCloseTo(s.n[i(5, 12)], 5);
+    expect(s.n[i(18, 12)]).toBeGreaterThan(0.3);
+  });
+
+  it('guesses a light mask from darkness and cracks, and the mask takes light away', () => {
+    const doc = createDoc('t', 8, 1, 'bg');
+    const l = newPixelLayer('p', doc.frames, 8, 1);
+    const g = celOf(doc, l).grid;
+    for (let x = 0; x < 8; x++) g.write(x, 0, x === 4 ? [60, 60, 60, 255] : [220, 220, 220, 255]);
+    doc.root.children = [l];
+    const m = autoMask(accOf(doc), 8, 1, 0, 100)!;
+    expect(m[4]).toBeLessThan(0.2);
+    expect(m[1]).toBe(1);
+    expect(autoMask(accOf(doc), 8, 1, 0, 0)).toBeNull();
+    expect(masked(0.8, 1)).toBe(0.8);
+    expect(masked(0.8, 0)).toBeLessThan(0);
+  });
+
+  it('uses hand-painted directions and saves them in .bbp', () => {
+    const doc = createDoc('t', 32, 32, 'bg');
+    const light = newLightLayer('light', { ...key({ angle: 135, height: 35 }), shapeMode: 'facet' });
+    doc.root.children = [ball(doc, 'b', 16, 16, 12), light];
+    const before = flatten(doc);
+    // the whole ball faces down-right by hand: its top left goes dark
+    const normal = new Uint8Array(32 * 32 * 4);
+    const e = encodeNormal(0.7, -0.7, 0.2);
+    for (let i = 0; i < 32 * 32; i++) normal.set([e[0], e[1], e[2], 255], i * 4);
+    light.hand = { w: 32, h: 32, ver: 1, normal, mask: null };
+    const after = flatten(doc);
+    expect(lum(after, 32, 9, 9)).toBeLessThan(lum(before, 32, 9, 9));
+    const back = readBbp(writeBbp(doc)).doc.root.children[1] as LightLayer;
+    expect(back.light.shapeMode).toBe('facet');
+    expect(back.hand?.normal?.slice(0, 4)).toEqual(new Uint8Array([e[0], e[1], e[2], 255]));
+    expect(back.hand?.mask).toBeNull();
+    // the lit picture never shows the maps (only the canvas does)
+    expect(flatten(readBbp(writeBbp(doc)).doc)).toEqual(after);
   });
 });

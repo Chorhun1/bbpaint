@@ -5,12 +5,15 @@
   //   lights    up to four lights (key, fill, rim); the chosen one is edited below
   //   area      where the light falls: centre, radius, soft edge, fit to the picture
   //   colour    how colours change: shadow colour and depth, saturation, light colour, temperature
-  //   shape     steps, roundness, outlines
+  //   shape     steps, round or faceted (with presets), strength, faces, bevel, outlines
+  //   mask      how much direct light each pixel takes, guessed from the picture
+  //   hand      correct directions and the light mask on the selection; show the maps
   import { t } from '../i18n';
   import { editor as ed } from './state.svelte';
   import { findNode, type LightLayer, type LayerNode } from '../model/doc';
   import { flattenNodes } from '../model/blend';
-  import { LIGHT_DEFAULTS, LIGHT_PRESETS, LIGHT_RIGS, MAX_LIGHTS, ROLE_DEFAULTS, copyLight, lightRamp, type Light, type LightParams, type LightRole } from '../model/light';
+  import { LIGHT_DEFAULTS, LIGHT_PRESETS, LIGHT_RIGS, MAX_LIGHTS, ROLE_DEFAULTS, SHAPE_PRESETS, copyLight, lightRamp, type Light, type LightParams, type LightRole, type LightView } from '../model/light';
+  import NormalSphere from './NormalSphere.svelte';
   import { toHex, parseHex } from '../model/color';
   import Icon from '../ui/Icon.svelte';
   import Slider from '../ui/Slider.svelte';
@@ -33,7 +36,27 @@
     return c ? (c[0] << 16) | (c[1] << 8) | c[2] : null;
   };
 
-  let open = $state({ area: false, colour: true, shape: false });
+  let open = $state({ area: false, colour: true, shape: false, mask: false, hand: false });
+
+  // hand corrections: the direction to put on the selection, and the light mask value
+  let pick = $state<[number, number, number]>([-0.45, 0.45, Math.sqrt(1 - 0.405)]);
+  let maskMode = $state<'fixed' | 'relative'>('fixed');
+  let maskValue = $state(50);
+  const pickText = $derived.by(() => {
+    const ang = Math.round(((Math.atan2(pick[1], pick[0]) * 180) / Math.PI + 360) % 360);
+    const tilt = Math.round((Math.acos(Math.max(-1, Math.min(1, pick[2]))) * 180) / Math.PI);
+    return t('light.hand.dirText', { angle: ang, tilt });
+  });
+  const counts = $derived((ed.rev, ed.histRev, node ? ed.lightHandCount(node) : { normal: 0, mask: 0 }));
+  const viewOpts = $derived([
+    { value: 'final' as LightView, label: t('light.view.final') },
+    { value: 'normal' as LightView, label: t('light.view.normal') },
+    { value: 'mask' as LightView, label: t('light.view.mask') }
+  ]);
+  function applyPreset(id: string) {
+    const q = SHAPE_PRESETS.find((x) => x.id === id);
+    if (q) set({ ...q.set, preset: id });
+  }
 
   function addLight(role: LightRole) {
     if (!L || L.lights.length >= MAX_LIGHTS) return;
@@ -111,7 +134,7 @@
   </div>
 {/snippet}
 
-{#snippet head(key: 'area' | 'colour' | 'shape', label: string)}
+{#snippet head(key: 'area' | 'colour' | 'shape' | 'mask' | 'hand', label: string)}
   <button class="sec" aria-expanded={open[key]} onclick={() => (open = { ...open, [key]: !open[key] })}>
     <span class="arrow" class:on={open[key]}>›</span>{label}
   </button>
@@ -230,9 +253,73 @@
 
         {@render head('shape', t('light.shape'))}
         <div class="r"><span class="l">{t('light.steps')}</span><Seg label={t('light.steps')} options={stepOpts} value={String(L.steps)} onchange={(v) => set({ steps: Number(v) })} /></div>
+        <div class="r">
+          <span class="l">{t('light.shapeMode')}</span>
+          <Seg
+            label={t('light.shapeMode')}
+            options={[
+              { value: 'round', label: t('light.round') },
+              { value: 'facet', label: t('light.facet') }
+            ]}
+            value={L.shapeMode}
+            onchange={(v) => set({ shapeMode: v as 'round' | 'facet', preset: '' })} />
+        </div>
+        {#if L.shapeMode === 'facet'}
+          <div class="presets shapes" role="group" aria-label={t('light.shapePresets')}>
+            {#each SHAPE_PRESETS as q (q.id)}
+              <button class:on={L.preset === q.id} title={t(`light.shapePreset.${q.id}Tip`)} onclick={() => applyPreset(q.id)}>{t(`light.shapePreset.${q.id}`)}</button>
+            {/each}
+          </div>
+        {/if}
         {#if open.shape}
-          {@render row(t('light.bulge'), L.bulge, 0, 100, LIGHT_DEFAULTS.bulge, '%', (v) => set({ bulge: v }))}
+          {@render row(L.shapeMode === 'facet' ? t('light.strength') : t('light.bulge'), L.bulge, 0, 100, LIGHT_DEFAULTS.bulge, '%', (v) => set({ bulge: v, preset: '' }))}
+          {#if L.shapeMode === 'facet'}
+            {@render row(t('light.facets'), L.facets, 0, 100, LIGHT_DEFAULTS.facets, '%', (v) => set({ facets: v, preset: '' }), t('light.facetsTip'))}
+            {@render row(t('light.edge'), L.edge, 0, 4, LIGHT_DEFAULTS.edge, t('units.px'), (v) => set({ edge: v, preset: '' }), t('light.edgeTip'))}
+            <div class="r"><Check label={t('light.mergeOutline')} checked={L.mergeOutline} onchange={(v) => set({ mergeOutline: v, preset: '' })} /></div>
+          {/if}
           <div class="r"><Check label={t('light.keepOutline')} checked={L.keepOutline} onchange={(v) => set({ keepOutline: v })} /></div>
+        {/if}
+
+        {@render head('mask', t('light.mask'))}
+        {#if open.mask}
+          {@render row(t('light.maskAuto'), L.maskAuto, 0, 100, 0, '%', (v) => set({ maskAuto: v, preset: '' }), t('light.maskAutoTip'))}
+          {@render row(t('light.cavity'), L.cavity, 0, 100, 0, '%', (v) => set({ cavity: v, preset: '' }), t('light.cavityTip'))}
+        {/if}
+
+        {@render head('hand', t('light.hand.title'))}
+        {#if open.hand}
+          <div class="r"><span class="l">{t('light.view.label')}</span><Seg label={t('light.view.label')} options={viewOpts} value={ed.lightView} onchange={(v) => ed.setLightView(v as LightView)} /></div>
+          <p class="tip">{t('light.hand.how')}</p>
+          <div class="hand">
+            <NormalSphere value={pick} label={t('light.hand.sphere')} onchange={(v) => (pick = v)} />
+            <div class="hcol">
+              <span class="dim">{pickText}</span>
+              <button class="btn" onclick={() => ed.lightHandNormal(node.id, 'set', pick)}>{t('light.hand.apply')}</button>
+              <button class="btn" title={t('light.hand.averageTip')} onclick={() => ed.lightHandNormal(node.id, 'average')}>{t('light.hand.average')}</button>
+              <button class="btn" onclick={() => ed.lightHandNormal(node.id, 'clear')}>{t('light.hand.reset')}</button>
+            </div>
+          </div>
+          <div class="r">
+            <span class="l">{t('light.hand.maskLabel')}</span>
+            <Seg
+              label={t('light.hand.maskLabel')}
+              options={[
+                { value: 'fixed', label: t('light.hand.fixed') },
+                { value: 'relative', label: t('light.hand.relative') }
+              ]}
+              value={maskMode}
+              onchange={(v) => {
+                maskMode = v as 'fixed' | 'relative';
+                maskValue = maskMode === 'fixed' ? 50 : 0;
+              }} />
+          </div>
+          {@render row(t(maskMode === 'fixed' ? 'light.hand.maskValue' : 'light.hand.maskChange'), maskValue, maskMode === 'fixed' ? 0 : -100, 100, maskMode === 'fixed' ? 50 : 0, '%', (v) => (maskValue = v))}
+          <div class="r">
+            <button class="btn" onclick={() => ed.lightHandMask(node.id, maskMode, maskValue)}>{t('light.hand.maskApply')}</button>
+            <button class="btn" onclick={() => ed.lightHandMask(node.id, 'clear')}>{t('light.hand.reset')}</button>
+          </div>
+          {#if counts.normal || counts.mask}<p class="tip">{t('light.hand.count', { n: counts.normal, m: counts.mask })}</p>{/if}
         {/if}
         <p class="tip">{t('light.cardTip')}</p>
       </div>
@@ -307,6 +394,31 @@
   .bd :global(.seg button) {
     flex: 1;
     padding: 0 2px;
+  }
+  .hand {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .hcol {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .hcol .btn {
+    width: 100%;
+  }
+  .dim {
+    color: var(--ui-text-dim);
+    font-size: 11px;
+  }
+  .presets.shapes {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .presets.shapes button {
+    padding: 0 2px;
+    font-size: 12px;
   }
   .chips {
     display: flex;

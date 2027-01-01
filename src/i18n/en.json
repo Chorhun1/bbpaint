@@ -386,7 +386,10 @@
     "brushSlots": "Brush presets",
     "maximizePanel": "Maximize panel (` key, again to restore)",
     "tools": "Tools",
-    "newLight": "New lighting layer"
+    "newLight": "New lighting layer",
+    "exportLight": "Export lighting maps",
+    "exportNormal": "Normal map PNG",
+    "exportLightMask": "Light mask PNG"
   },
   "newDoc": {
     "title": "New",
@@ -582,7 +585,8 @@
     "newLight": "New lighting layer",
     "light": "Change light",
     "soloOn": "Solo on",
-    "soloOff": "Solo off"
+    "soloOff": "Solo off",
+    "lightHand": "Lighting correction"
   },
   "about": {
     "title": "About",
@@ -1733,6 +1737,7 @@
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_3_0": "Lighting layer\n* New Faceted shape: every same-colour area gets a flat face direction, so light falls like hand-shaded pixel art.\n* New shape presets: Building, Character, Object and Terrain.\n* New options: shape strength, face splitting, edge width, and outlines that follow the surface next to them.\n* New Light received: darker colours and cracks can take less light.\n\nCorrect by hand\n* Apply a face direction to what a selection tool or the wand selected. Pick the direction on the ball, or use Average direction for one flat face.\n* Set or change how much light the selection receives.\n* Switch the canvas to Normal or Mask to check directions and light received.\n* On a lighting layer the wand picks from the picture before the light.\n* Corrections are saved in the .bbp file.\n\nFiles\n* File > Export lighting maps writes the normal map and the light mask as PNG, ready for 2D lights in game engines such as Godot and Unity.",
     "v1_2_10": "Updates\n* When a new version is out, an Update button appears at the top right of the menu bar. Click it to see what changed and update right away.\n* While the new version downloads and installs, the bbpaint logo hops in place like a pudding and shows the progress.\n* bbpaint starts again by itself when the install is done.",
     "v1_2_9": "Number input\n* Number boxes take simple formulas. Type 24/2, 24*3, 96-8 or (16+4)*2 and the result is used.\n* x and × also multiply, ÷ also divides.",
     "v1_2_8": "Updates\n* When a new version is out, the app tells you at startup. Update now downloads it, installs it and starts the app again.\n* If there is unsaved work, you are asked whether to save it first.\n* Help > Check for updates checks at any time.\n* Settings > General > Check for a new version at startup turns the check off.",
@@ -1921,6 +1926,58 @@
     "temperature": "Temperature",
     "temperatureTip": "+: warm light and cool shadows, -: cool light and warm shadows",
     "shape": "Shape",
-    "cardTip": "Press the canvas to shine the chosen light from there. Move and resize the light area with the circle centre and the square handle."
+    "cardTip": "Press the canvas to shine the chosen light from there. Move and resize the light area with the circle centre and the square handle.",
+    "export": {
+      "none": "There is no lighting layer. Add one from the Layer menu first."
+    },
+    "shapeMode": "Shape",
+    "round": "Round",
+    "facet": "Faceted",
+    "shapePresets": "Shape presets",
+    "shapePreset": {
+      "architecture": "Building",
+      "character": "Character",
+      "object": "Object",
+      "terrain": "Terrain",
+      "architectureTip": "Mostly wide flat faces. Good for walls, roofs and boxes.",
+      "characterTip": "Splits round bodies into several faces and bevels the edge a little.",
+      "objectTip": "Medium face splitting for props and items.",
+      "terrainTip": "Small faces and darker cracks for rock, soil and grass."
+    },
+    "strength": "Shape strength",
+    "facets": "Face splitting",
+    "facetsTip": "How many faces a big colour area is split into. 0 gives one face per colour area.",
+    "edge": "Edge width",
+    "edgeTip": "Tilts this many pixels inside the outline outwards, like a bevelled edge.",
+    "mergeOutline": "Outlines follow the surface next to them",
+    "mask": "Light received",
+    "maskAuto": "Dark colours",
+    "maskAutoTip": "The darker a colour in the picture, the less direct light it takes.",
+    "cavity": "Darken cracks",
+    "cavityTip": "Pixels darker than those around them (cracks, gaps) take less light.",
+    "view": {
+      "label": "Canvas shows",
+      "final": "Result",
+      "normal": "Normal",
+      "mask": "Mask"
+    },
+    "hand": {
+      "title": "Correct by hand",
+      "how": "Select the part to correct with a selection tool or the wand, then press a button below. On a lighting layer the wand picks from the visible picture.",
+      "sphere": "Face direction",
+      "dirText": "Direction {angle}°, tilt {tilt}°",
+      "apply": "Apply direction",
+      "average": "Average direction",
+      "averageTip": "Averages what the selection faces now into one flat face.",
+      "reset": "Back to automatic",
+      "maskLabel": "Light received",
+      "fixed": "Set to",
+      "relative": "Add or take",
+      "maskValue": "Value",
+      "maskChange": "Change",
+      "maskApply": "Apply light received",
+      "count": "Corrected pixels: direction {n}, light received {m}",
+      "needSelection": "Select the part to correct first, with a selection tool or the wand."
+    }
   }
 }
