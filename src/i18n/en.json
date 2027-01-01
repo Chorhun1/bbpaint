@@ -1728,6 +1728,7 @@
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_2_9": "Number input\n* Number boxes take simple formulas. Type 24/2, 24*3, 96-8 or (16+4)*2 and the result is used.\n* x and × also multiply, ÷ also divides.",
     "v1_2_8": "Updates\n* When a new version is out, the app tells you at startup. Update now downloads it, installs it and starts the app again.\n* If there is unsaved work, you are asked whether to save it first.\n* Help > Check for updates checks at any time.\n* Settings > General > Check for a new version at startup turns the check off.",
     "v1_2_7": "Drawing\n* Hold the wheel button while drawing to move the canvas. Let go and the stroke goes on from the same spot.\n* Press Alt while drawing to pick a colour where the pointer is. Let go of Alt to keep drawing with the picked colour.",
     "v1_2_6": "Layers\n* When renaming a layer, Enter, Esc or clicking elsewhere now finishes editing right away, even if the name did not change. Esc also keeps the name you typed.\n\nFiles\n* A .bbp file renamed on the desktop or in a folder now opens with its new name.",

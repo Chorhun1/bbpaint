@@ -6,20 +6,82 @@ export type ParseResult =
   | { ok: true; value: number }
   | { ok: false; reason: 'notNumber' | 'outOfRange' };
 
-/** Accepts "12", "12.5", " 12 px", "12%", "-3", full-width digits and a comma decimal. */
+/**
+ * Accepts "12", "12.5", " 12 px", "12%", "-3", full-width digits and a comma decimal,
+ * and simple arithmetic: "24/2", "24*3", "96 - 8", "(16+4)*2", "24x3", "24×3", "48÷2".
+ */
 export function parseNumber(text: string, rules: NumberRules = {}): ParseResult {
   const normalized = text
     .trim()
     .replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xff10 + 48))
     .replace(/[．]/g, '.')
+    .replace(/[＋]/g, '+')
+    .replace(/[－−]/g, '-')
+    .replace(/[＊×]/g, '*')
+    .replace(/[／÷]/g, '/')
+    .replace(/[（]/g, '(')
+    .replace(/[）]/g, ')')
     .replace(/,/g, '.')
-    .replace(/\s*(px|%|°|ms)\s*$/i, '');
-  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(normalized)) return { ok: false, reason: 'notNumber' };
-  const value = round(Number(normalized), rules.decimals);
+    .replace(/(\d|\))\s*(px|ms)/gi, '$1')
+    .replace(/(\d|\))\s*[%°]/g, '$1')
+    .replace(/(\d|\))\s*[xX]\s*(?=[\d.(])/g, '$1*');
+  const raw = evaluate(normalized);
+  if (raw === null || !Number.isFinite(raw)) return { ok: false, reason: 'notNumber' };
+  const value = round(raw, rules.decimals);
   if ((rules.min !== undefined && value < rules.min) || (rules.max !== undefined && value > rules.max)) {
     return { ok: false, reason: 'outOfRange' };
   }
   return { ok: true, value };
+}
+
+/** + - * / with brackets and signs; null when the text is anything else. */
+function evaluate(src: string): number | null {
+  const toks = src.match(/\d+\.?\d*|\.\d+|[-+*/()]|\S/g);
+  if (!toks) return null;
+  let i = 0;
+  const num = (t: string | undefined) => t !== undefined && /^(\d+\.?\d*|\.\d+)$/.test(t);
+  function factor(): number | null {
+    const t = toks![i];
+    if (t === '+' || t === '-') {
+      i++;
+      const f = factor();
+      return f === null ? null : t === '-' ? -f : f;
+    }
+    if (t === '(') {
+      i++;
+      const v = sum();
+      if (v === null || toks![i] !== ')') return null;
+      i++;
+      return v;
+    }
+    if (num(t)) {
+      i++;
+      return Number(t);
+    }
+    return null;
+  }
+  function product(): number | null {
+    let v = factor();
+    while (v !== null && (toks![i] === '*' || toks![i] === '/')) {
+      const op = toks![i++];
+      const r = factor();
+      if (r === null) return null;
+      v = op === '*' ? v * r : v / r;
+    }
+    return v;
+  }
+  function sum(): number | null {
+    let v = product();
+    while (v !== null && (toks![i] === '+' || toks![i] === '-')) {
+      const op = toks![i++];
+      const r = product();
+      if (r === null) return null;
+      v = op === '+' ? v + r : v - r;
+    }
+    return v;
+  }
+  const v = sum();
+  return i === toks.length ? v : null;
 }
 
 export function clamp(value: number, rules: NumberRules = {}): number {
