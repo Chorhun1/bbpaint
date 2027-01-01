@@ -61,9 +61,10 @@ jobs:
           mkdir -p out
           cp installer/target/release/bbpaint-setup.exe "out/bbpaint_${BB_VERSION}_x64-setup.exe"
           ls -la out
-          # the plain NSIS package for in-app updates (run with /P /UPDATE /R); kept out of the zip
+          # the in-app update package: the setup program again; /UPDATE gives its small pudding window
+          # (1.2.8 and 1.2.9 run it with /P /UPDATE /R too). Kept out of the zip.
           mkdir -p upd
-          cp "$(ls -d src-tauri/target/release/bundle/nsis/*.exe | head -1)" "upd/bbpaint_${BB_VERSION}_update.exe"
+          cp "out/bbpaint_${BB_VERSION}_x64-setup.exe" "upd/bbpaint_${BB_VERSION}_update.exe"
 
       # Run it on the runner: screenshots of each screen, and a real install into the default folder
       - name: Try the setup program
@@ -118,6 +119,17 @@ jobs:
           Start-Sleep 3; Shot "update-done-ko"
           Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bbpaint" | Select-Object DisplayVersion
           if (!$p.HasExited) { Stop-Process $p -Force }
+          # the in-app update window, started the way the app starts it, while the app is still open
+          Get-Process bbpaint -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Process "$env:LOCALAPPDATA\bbpaint\bbpaint.exe"; Start-Sleep 5
+          $p = Start-Process -FilePath $exe -ArgumentList '/P', '/UPDATE', '/R' -PassThru
+          Start-Sleep -Milliseconds 800; Shot "auto-wait-ko"
+          Get-Process bbpaint -ErrorAction SilentlyContinue | Stop-Process -Force
+          $n = 0
+          while (!$p.HasExited -and $n -lt 60) { Shot ("auto-{0:d2}" -f $n); $n++; Start-Sleep -Milliseconds 200 }
+          Start-Sleep 3
+          "auto update window closed: $($p.HasExited), frames: $n, bbpaint running again: $([bool](Get-Process bbpaint -ErrorAction SilentlyContinue))"
+          Get-Process bbpaint -ErrorAction SilentlyContinue | Stop-Process -Force
           # .bbp files: registered to bbpaint with their own document icon
           $cls = (Get-ItemProperty "HKCU:\Software\Classes\.bbp").'(default)'
           $ico = (Get-ItemProperty "HKCU:\Software\Classes\$cls\DefaultIcon").'(default)'

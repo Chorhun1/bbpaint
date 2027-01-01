@@ -6,15 +6,18 @@
 
 mod install;
 mod picker;
+mod pudding;
 mod text;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use windows_sys::core::PCWSTR;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -36,6 +39,14 @@ const ID_CHECK: i32 = 102;
 const ID_SEC: i32 = 103;
 const ID_PRIM: i32 = 104;
 const TIMER_ID: usize = 1;
+const TIMER_RETRY: usize = 2; // update: the app is still closing, try again
+const TIMER_LAUNCH: usize = 3; // update: done, start the app again
+
+/// Animation clock of the pudding.
+static START: OnceLock<Instant> = OnceLock::new();
+fn anim_ms() -> u64 {
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
 
 const fn rgb(r: u32, g: u32, b: u32) -> COLORREF {
     r | (g << 8) | (b << 16)
@@ -123,6 +134,9 @@ enum Mode {
 
 struct App {
     s: Strings,
+    /// started by the app's updater (/UPDATE): a small window with the pudding, no questions
+    auto: bool,
+    retries: Cell<u32>,
     installed: Option<String>,
     mode: Mode,
     hwnd: Cell<HWND>,
@@ -172,6 +186,14 @@ impl App {
     }
     fn updating(&self) -> bool {
         self.mode == Mode::Update
+    }
+    /// Client width in 96-dpi pixels.
+    fn width96(&self) -> i32 {
+        if self.auto {
+            380
+        } else {
+            560
+        }
     }
     fn fonts(&self) -> Fonts {
         self.fonts.get().expect("fonts")
@@ -310,6 +332,9 @@ impl Flow<'_> {
         h
     }
     fn bar(&self, y: i32) -> i32 {
+        self.bar_in(y, self.app.pal.get().primary)
+    }
+    fn bar_in(&self, y: i32, color: COLORREF) -> i32 {
         let pal = self.app.pal.get();
         let m = self.sc(24);
         let h = self.sc(8);
@@ -329,7 +354,7 @@ impl Flow<'_> {
                     }
                 };
                 if seg.1 > seg.0 {
-                    round_rect(self.hdc, &RECT { left: seg.0, top: y, right: seg.1, bottom: y + h }, h / 2, Some(pal.primary), None);
+                    round_rect(self.hdc, &RECT { left: seg.0, top: y, right: seg.1, bottom: y + h }, h / 2, Some(color), None);
                 }
             }
         }
@@ -364,7 +389,102 @@ impl Flow<'_> {
         y + bh + self.sc(16)
     }
 
+    /// Centred wrapped text; returns its height.
+    fn para_c(&self, font: HFONT, color: COLORREF, s: &str, y: i32) -> i32 {
+        let m = self.sc(24);
+        let width = self.width - 2 * m;
+        unsafe {
+            let h = measure(self.hdc, font, s, width, WRAP | DT_CENTER).1;
+            if self.paint {
+                draw(self.hdc, font, color, s, m, y, width, h, WRAP | DT_CENTER);
+            }
+            h
+        }
+    }
+
+    /// The hopping pudding on an area `h` high from `y`.
+    fn pudding(&self, y: i32, h: i32, px: f64, moving: bool) {
+        if !self.paint {
+            return;
+        }
+        let pose = if moving { pudding::pose_at(anim_ms()) } else { pudding::Pose { sx: 1.0, sy: 1.0, lift: 0.0, blink: false } };
+        let f = pudding::frame(self.width as f64 / 2.0, (y + h) as f64 - px * 1.2, px, pose);
+        let pal = self.app.pal.get();
+        unsafe {
+            let (l, t, r, b, d) = f.shadow;
+            // the shadow: the window colour made a little darker
+            let ch = |v: u32| ((((v & 0xff) as f64) * (1.0 - d)).round() as u32).min(255);
+            let sf = pal.surface;
+            let shade = ch(sf) | (ch(sf >> 8) << 8) | (ch(sf >> 16) << 16);
+            let brush = CreateSolidBrush(shade);
+            let ob = SelectObject(self.hdc, brush);
+            let op = SelectObject(self.hdc, GetStockObject(NULL_PEN));
+            Ellipse(self.hdc, l, t, r + 1, b + 1);
+            SelectObject(self.hdc, ob);
+            SelectObject(self.hdc, op);
+            DeleteObject(brush);
+            for (x0, y0, x1, y1, c) in f.pixels {
+                if x1 > x0 && y1 > y0 {
+                    fill(self.hdc, &RECT { left: x0, top: y0, right: x1, bottom: y1 }, rgb(c >> 16, (c >> 8) & 0xff, c & 0xff));
+                }
+            }
+        }
+    }
+
+    /// The update window (started by the app): pudding, what is happening, a bar.
+    fn run_auto(&mut self) -> i32 {
+        let a = self.app;
+        let s = &a.s;
+        let f = a.fonts();
+        let pal = a.pal.get();
+        let px = 7.0 * a.dpi.get() as f64 / 96.0;
+        let mut y = self.sc(18);
+        let area = (pudding::H as f64 * px * 1.85).round() as i32;
+        let screen = a.screen.get();
+        self.pudding(y, area, px, screen != Screen::Failed);
+        y += area + self.sc(10);
+        let old = a.installed.clone().unwrap_or_default();
+        let new = install::version().to_string();
+        match screen {
+            Screen::Done => {
+                y += self.para_c(f.title, pal.text, s.get("updated"), y) + self.sc(4);
+                if a.launch_failed.get() {
+                    y += self.para_c(f.small, pal.error, s.get("errLaunch"), y);
+                    return self.footer(y, Some(s.get("close")), None);
+                }
+                y += self.para_c(f.small, pal.text2, &s.fill("autoRelaunch", &[("new", new)]), y);
+                y + self.sc(26)
+            }
+            Screen::Failed => {
+                y += self.para_c(f.title, pal.text, s.get("failed"), y) + self.sc(6);
+                let msg = a.message.borrow().clone();
+                y += self.para_c(f.small, pal.text2, &msg, y);
+                self.footer(y, Some(s.get("close")), Some(s.get("retry")))
+            }
+            _ => {
+                y += self.para_c(f.title, pal.text, s.get("updating"), y) + self.sc(2);
+                let ver = if old.is_empty() || old == new { new.clone() } else { format!("{old}  \u{2192}  {new}") };
+                y += self.para_c(f.small, pal.text2, &ver, y) + self.sc(14);
+                y += self.bar_in(y, rgb(0xE6, 0xAA, 0x40)) + self.sc(10);
+                let step = s.get(match a.step.get() {
+                    Step::Prepare => "stepPrepare",
+                    Step::Copy => "stepCopy",
+                    Step::Finish => "stepFinish",
+                });
+                let line = match a.frac.get() {
+                    Some(fr) => format!("{step}  {}%", (fr * 100.0).floor() as u32),
+                    None => step.to_string(),
+                };
+                y += self.para_c(f.small, pal.text2, &line, y);
+                y + self.sc(26)
+            }
+        }
+    }
+
     fn run(&mut self) -> i32 {
+        if self.app.auto {
+            return self.run_auto();
+        }
         let a = self.app;
         let s = &a.s;
         let f = a.fonts();
@@ -488,7 +608,7 @@ fn relayout(a: &App) {
     let hwnd = a.hwnd.get();
     unsafe {
         let hdc = GetDC(hwnd);
-        let mut fl = Flow { app: a, hdc, paint: false, width: a.sc(560), used: [false; 4] };
+        let mut fl = Flow { app: a, hdc, paint: false, width: a.sc(a.width96()), used: [false; 4] };
         let content_h = fl.run();
         ReleaseDC(hwnd, hdc);
 
@@ -504,7 +624,7 @@ fn relayout(a: &App) {
         let dpi = a.dpi.get();
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        let mut r = RECT { left: 0, top: 0, right: a.sc(560), bottom: content_h };
+        let mut r = RECT { left: 0, top: 0, right: a.sc(a.width96()), bottom: content_h };
         AdjustWindowRectExForDpi(&mut r, style, 0, ex, dpi);
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
         let mut cur = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -628,10 +748,11 @@ fn focus(a: &App, id: i32) {
 
 fn go(a: &App, screen: Screen) {
     a.screen.set(screen);
-    let busy = matches!(screen, Screen::Installing | Screen::Confirm | Screen::Cancelling);
+    let busy = matches!(screen, Screen::Installing | Screen::Confirm | Screen::Cancelling) || (a.auto && screen == Screen::Done);
     unsafe {
         if busy {
-            SetTimer(a.hwnd.get(), TIMER_ID, 40, None);
+            // the pudding wants smooth frames
+            SetTimer(a.hwnd.get(), TIMER_ID, if a.auto { 16 } else { 40 }, None);
         } else {
             KillTimer(a.hwnd.get(), TIMER_ID);
         }
@@ -659,13 +780,27 @@ fn problem_text(s: &Strings, p: Problem) -> String {
 }
 
 fn start_install(a: &App) {
-    if a.mode == Mode::Newer {
+    if a.mode == Mode::Newer && !a.auto {
         *a.error.borrow_mut() = Some(a.s.get("errNewer").into());
         relayout(a);
         return;
     }
     let path = a.path.borrow().trim().to_string();
     match install::check(&path) {
+        // the app has just started this and is closing: wait for it (up to 15 seconds)
+        Err(Problem::Running) if a.auto && a.retries.get() < 60 => {
+            a.retries.set(a.retries.get() + 1);
+            if a.screen.get() != Screen::Installing {
+                a.step.set(Step::Prepare);
+                a.frac.set(None);
+                go(a, Screen::Installing);
+            }
+            unsafe { SetTimer(a.hwnd.get(), TIMER_RETRY, 250, None) };
+        }
+        Err(p) if a.auto => {
+            *a.message.borrow_mut() = problem_text(&a.s, p);
+            go(a, Screen::Failed);
+        }
         Err(p) => {
             *a.error.borrow_mut() = Some(problem_text(&a.s, p));
             relayout(a);
@@ -678,7 +813,7 @@ fn start_install(a: &App) {
             *a.copying.borrow_mut() = Copying::new();
             a.step.set(Step::Prepare);
             a.frac.set(None);
-            install::start(a.hwnd.get() as usize, job, a.desktop.get());
+            install::start(a.hwnd.get() as usize, job, a.desktop.get(), a.auto);
             go(a, Screen::Installing);
         }
     }
@@ -704,6 +839,10 @@ fn finished(a: &App, code: i32) {
     if code == 0 {
         a.launch_failed.set(false);
         go(a, Screen::Done);
+        if a.auto {
+            // a moment to see it finished, then the app again
+            unsafe { SetTimer(a.hwnd.get(), TIMER_LAUNCH, 1100, None) };
+        }
         return;
     }
     let s = &a.s;
@@ -773,6 +912,10 @@ fn command(a: &App, id: i32) {
                 relayout(a);
             }
         }
+        (ID_PRIM, Screen::Failed) if a.auto => {
+            a.retries.set(0);
+            start_install(a);
+        }
         (ID_PRIM, Screen::Failed) => go(a, Screen::Ready),
         _ => {}
     }
@@ -780,6 +923,15 @@ fn command(a: &App, id: i32) {
 
 /// Esc or the window's close button.
 fn close_request(a: &App) {
+    // an update is not stopped halfway: the old copy is already gone
+    if a.auto && matches!(a.screen.get(), Screen::Installing | Screen::Confirm | Screen::Cancelling) {
+        return;
+    }
+    // finished: Esc starts the app at once instead of waiting
+    if a.auto && a.screen.get() == Screen::Done && !a.launch_failed.get() {
+        unsafe { PostMessageW(a.hwnd.get(), WM_TIMER, TIMER_LAUNCH, 0) };
+        return;
+    }
     match a.screen.get() {
         Screen::Ready | Screen::Done | Screen::Failed => unsafe {
             DestroyWindow(a.hwnd.get());
@@ -834,7 +986,23 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_TIMER => {
-            tick(a);
+            match wp {
+                TIMER_RETRY => {
+                    KillTimer(hwnd, TIMER_RETRY);
+                    start_install(a);
+                }
+                TIMER_LAUNCH => {
+                    KillTimer(hwnd, TIMER_LAUNCH);
+                    let dir = PathBuf::from(a.path.borrow().trim());
+                    if install::launch(&dir) {
+                        DestroyWindow(hwnd);
+                    } else {
+                        a.launch_failed.set(true);
+                        relayout(a);
+                    }
+                }
+                _ => tick(a),
+            }
             0
         }
         install::MSG_DONE => {
@@ -892,8 +1060,10 @@ fn main() {
         };
         RegisterClassExW(&wc);
 
+        let auto = std::env::args().any(|x| x.eq_ignore_ascii_case("/UPDATE"));
         let installed = install::installed_version();
         let mode = match installed.as_deref() {
+            _ if auto => Mode::Update,
             None => Mode::Fresh,
             Some(v) if install::newer(install::version(), v) => Mode::Update,
             Some(v) if install::newer(v, install::version()) => Mode::Newer,
@@ -901,6 +1071,8 @@ fn main() {
         };
         let a: &'static App = Box::leak(Box::new(App {
             s: Strings::for_user(),
+            auto,
+            retries: Cell::new(0),
             installed,
             mode,
             hwnd: Cell::new(std::ptr::null_mut()),
@@ -933,11 +1105,13 @@ fn main() {
         GetMonitorInfoW(mon, &mut mi);
 
         let title = wide(a.s.get(if mode == Mode::Update { "titleUpdate" } else { "title" }));
+        // the update window has no title bar: a small card, like the app's download screen
+        let style = if auto { WS_POPUP | WS_BORDER | WS_CLIPCHILDREN } else { WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN };
         let hwnd = CreateWindowExW(
-            WS_EX_CONTROLPARENT,
+            WS_EX_CONTROLPARENT | if auto { WS_EX_APPWINDOW } else { 0 },
             class.as_ptr(),
             title.as_ptr(),
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
+            style,
             mi.rcWork.left + 40,
             mi.rcWork.top + 40,
             600,
@@ -963,9 +1137,19 @@ fn main() {
         a.buttons.set(hs);
         make_fonts(a);
         relayout(a);
+        if auto {
+            // rounded corners on Windows 11 (ignored elsewhere)
+            let round: u32 = 2; // DWMWCP_ROUND
+            DwmSetWindowAttribute(hwnd, 33, &round as *const u32 as *const c_void, 4);
+            anim_ms();
+        }
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
-        focus(a, ID_PRIM);
+        if auto {
+            start_install(a);
+        } else {
+            focus(a, ID_PRIM);
+        }
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {

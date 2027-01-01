@@ -190,9 +190,10 @@ fn post(hwnd: usize, msg: u32, wparam: usize) {
 }
 
 /// Runs the NSIS package silently: `/S` quiet, `/NS` no desktop shortcut, `/D=` folder (must be last).
-pub fn start(hwnd: usize, job: Arc<Job>, desktop: bool) {
+/// `update`: started by the app, `/UPDATE` keeps the shortcuts as they are.
+pub fn start(hwnd: usize, job: Arc<Job>, desktop: bool, update: bool) {
     thread::spawn(move || {
-        let code = run(&job, desktop);
+        let code = run(&job, desktop, update);
         if job.cancel.load(Ordering::SeqCst) {
             clean_up(&job);
             post(hwnd, MSG_CANCELLED, 0);
@@ -202,7 +203,7 @@ pub fn start(hwnd: usize, job: Arc<Job>, desktop: bool) {
     });
 }
 
-fn run(job: &Job, desktop: bool) -> i32 {
+fn run(job: &Job, desktop: bool, update: bool) -> i32 {
     let tmp = std::env::temp_dir().join(format!("bbpaint-setup-{}", std::process::id()));
     let exe = tmp.join("bbpaint-package.exe");
     if fs::create_dir_all(&tmp).and_then(|_| fs::write(&exe, PAYLOAD)).is_err() {
@@ -216,7 +217,9 @@ fn run(job: &Job, desktop: bool) -> i32 {
     }
     let mut cmd = Command::new(&exe);
     cmd.arg("/S");
-    if !desktop {
+    if update {
+        cmd.arg("/UPDATE");
+    } else if !desktop {
         cmd.arg("/NS");
     }
     raw_arg(&mut cmd, format!("/D={}", job.dir.to_string_lossy()));

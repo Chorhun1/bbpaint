@@ -1542,6 +1542,11 @@
     "anyKey": "key"
   },
   "update": {
+    "button": "Update",
+    "buttonTip": "Version {v} is ready",
+    "fetching": "Downloading the new version",
+    "handoff": "Starting the install",
+    "handoffHint": "The install window opens in a moment, and bbpaint starts again when it is done.",
     "menu": "Check for updates",
     "title": "New version",
     "available": "A new version is out. {cur} → {v}",
@@ -1728,6 +1733,7 @@
     "ch_view": "View and workspace"
   },
   "notes": {
+    "v1_2_10": "Updates\n* When a new version is out, an Update button appears at the top right of the menu bar. Click it to see what changed and update right away.\n* While the new version downloads and installs, a pudding slime hops in place and shows the progress.\n* bbpaint starts again by itself when the install is done.",
     "v1_2_9": "Number input\n* Number boxes take simple formulas. Type 24/2, 24*3, 96-8 or (16+4)*2 and the result is used.\n* x and × also multiply, ÷ also divides.",
     "v1_2_8": "Updates\n* When a new version is out, the app tells you at startup. Update now downloads it, installs it and starts the app again.\n* If there is unsaved work, you are asked whether to save it first.\n* Help > Check for updates checks at any time.\n* Settings > General > Check for a new version at startup turns the check off.",
     "v1_2_7": "Drawing\n* Hold the wheel button while drawing to move the canvas. Let go and the stroke goes on from the same spot.\n* Press Alt while drawing to pick a colour where the pointer is. Let go of Alt to keep drawing with the picked colour.",

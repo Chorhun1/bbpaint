@@ -43,3 +43,5 @@ versionNewer=より新しいバージョン {old} がすでにインストール
 updating=BBPAINT をアップデートしています
 updated=アップデート完了
 updatedText=BBPAINT をバージョン {new} にアップデートしました。インストール先は次のとおりです。
+autoRelaunch={new} で bbpaint を再起動します
+retry=もう一度試す

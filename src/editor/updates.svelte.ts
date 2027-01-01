@@ -9,8 +9,10 @@ import { settings } from './settings.svelte';
 export type UpdateInfo = { version: string; current: string; notes: string; url: string; name: string; size: number; sha256: string };
 
 class Updates {
-  /** the newer version found (shown in the update window while set) */
+  /** the newer version found: the update button shows in the menu bar while set */
   found = $state<UpdateInfo | null>(null);
+  /** the update window (what changed, Update now) is open */
+  open = $state(false);
   checking = $state(false);
   /** download progress 0..1, or null when not downloading */
   progress = $state<number | null>(null);
@@ -40,6 +42,8 @@ export async function checkForUpdate(manual = false): Promise<void> {
       updates.error = '';
       updates.progress = null;
       updates.found = u;
+      // at startup only the button appears; from the Help menu the window opens at once
+      if (manual) updates.open = true;
     } else if (manual) ed.toast('update.upToDate');
   } catch {
     if (manual) ed.toast('update.checkFailed');
@@ -61,6 +65,7 @@ export async function installUpdate(): Promise<void> {
   const { confirmQuit } = await import('./fileOps');
   if (!(await confirmQuit())) return;
   updates.error = '';
+  updates.open = false;
   updates.progress = 0;
   const off = await listen<{ done: number; total: number }>('update-progress', (e) => {
     const total = e.payload.total || u.size;
@@ -71,6 +76,7 @@ export async function installUpdate(): Promise<void> {
   } catch {
     updates.progress = null;
     updates.error = 'update.failed';
+    updates.open = true;
   } finally {
     off();
   }

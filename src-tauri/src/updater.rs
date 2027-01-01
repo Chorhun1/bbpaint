@@ -1,12 +1,12 @@
 //! Update check and install.
 //!
 //! New versions are published as GitHub releases of Chorhun1/bbpaint (the CI workflow uploads
-//! `bbpaint_<version>_update.exe`, the plain NSIS package, next to the setup program).
+//! `bbpaint_<version>_update.exe`, a copy of the setup program, next to it).
 //!
-//! Flow: find the newest release above the running version -> the app asks the user -> download the
-//! package with progress -> check its SHA-256 against the one GitHub reports -> run it in passive
-//! mode (/P /UPDATE /R: progress bar only, keeps settings and shortcuts, starts the app again) ->
-//! quit so the installer can replace the files.
+//! Flow: find the newest release above the running version -> the update button in the menu bar ->
+//! download the package with progress -> check its SHA-256 against the one GitHub reports -> run it
+//! with /P /UPDATE /R (the setup program's small update window: installs into the same folder,
+//! keeps settings and shortcuts, starts the app again) -> quit so the files can be replaced.
 //! Always the newest release: no stepping through versions in between.
 
 use serde::Serialize;
@@ -153,9 +153,16 @@ pub async fn update_install(app: AppHandle, url: String, sha256: String, name: S
             return Err("downloaded file does not match (SHA-256)".into());
         }
     }
+    // the setup program shows the same hopping pudding while it installs, then starts the app again
     std::process::Command::new(&path).args(["/P", "/UPDATE", "/R"]).spawn().map_err(|e| e.to_string())?;
+    // let its window come up before this one goes, so the two screens overlap instead of flashing
+    pause(Duration::from_millis(700)).await;
     app.exit(0);
     Ok(())
+}
+
+async fn pause(d: Duration) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
 #[cfg(test)]

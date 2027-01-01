@@ -65,6 +65,7 @@
   });
   import PatchNotes from './dialogs/PatchNotes.svelte';
   import UpdateDialog from './dialogs/UpdateDialog.svelte';
+  import UpdateOverlay from './dialogs/UpdateOverlay.svelte';
   import { updates, scheduleUpdateCheck } from './updates.svelte';
   import { APP_VERSION, unseenNotes } from './patchNotes';
   // The editing window: menu, document tabs, shared options bar, tool bar, the panel tree with the
@@ -678,8 +679,11 @@
     }} />
 {/if}
 
-{#if updates.found && !ed.notesOpen && !ed.tourOpen}
+{#if updates.found && updates.open && updates.progress === null && !ed.notesOpen && !ed.tourOpen}
   <UpdateDialog />
+{/if}
+{#if updates.progress !== null}
+  <UpdateOverlay />
 {/if}
 
 {#if ed.tourOpen}

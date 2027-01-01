@@ -43,3 +43,5 @@ versionNewer=A newer version, {old}, is already installed
 updating=Updating BBPAINT
 updated=Update complete
 updatedText=BBPAINT was updated to version {new}. It is installed here.
+autoRelaunch=Opening bbpaint {new} again
+retry=Try again

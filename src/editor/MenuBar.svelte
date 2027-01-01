@@ -14,6 +14,8 @@
   import { commandById, shortcutText } from './commands';
   import logo from '../assets/logo.png';
   import Icon from '../ui/Icon.svelte';
+  import Pudding from '../ui/Pudding.svelte';
+  import { updates } from './updates.svelte';
 
   let { menus }: { menus: Menu[] } = $props();
 
@@ -149,6 +151,12 @@
       {/if}
     </div>
   {/each}
+  {#if updates.found}
+    <button class="upd" title={t('update.buttonTip', { v: updates.found.version })} onclick={() => (updates.open = true)}>
+      <span class="hop"><Pudding px={1} still /></span>
+      {t('update.button')}
+    </button>
+  {/if}
 </nav>
 
 <style>
@@ -162,6 +170,61 @@
     border-bottom: 1px solid var(--ui-border);
     position: relative;
     z-index: 50;
+  }
+  .upd {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0 10px 0 6px;
+    border: 0;
+    border-radius: 11px;
+    background: var(--ui-accent);
+    color: #fff;
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    animation: upd-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .upd:hover {
+    filter: brightness(1.1);
+  }
+  .hop {
+    display: block;
+    transform-origin: 50% 100%;
+    animation: hop 3.2s ease-in-out infinite;
+  }
+  .upd:hover .hop {
+    animation-duration: 0.9s;
+  }
+  @keyframes hop {
+    0%,
+    70%,
+    100% {
+      transform: none;
+    }
+    74% {
+      transform: scale(1.2, 0.8);
+    }
+    80% {
+      transform: translateY(-4px) scale(0.9, 1.12);
+    }
+    86% {
+      transform: translateY(-5px);
+    }
+    92% {
+      transform: scale(1.22, 0.78);
+    }
+    96% {
+      transform: scale(0.95, 1.05);
+    }
+  }
+  @keyframes upd-in {
+    from {
+      transform: scale(0.6);
+      opacity: 0;
+    }
   }
   .mark {
     width: 18px;

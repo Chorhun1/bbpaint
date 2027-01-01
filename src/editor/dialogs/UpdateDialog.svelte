@@ -1,12 +1,11 @@
 <script lang="ts">
-  // A newer version is out: what changed, then [Update now] or [Later].
-  // Update now saves or asks about open work like quitting, downloads with a bar, installs and starts again.
+  // A newer version is out: what changed, then [Update now] or [Later] (the menu bar button stays).
+  // Update now saves or asks about open work like quitting; the download shows on UpdateOverlay.
   import { t } from '../../i18n';
   import Dialog from '../../ui/Dialog.svelte';
   import { updates, installUpdate, notesFromRelease } from '../updates.svelte';
 
   const u = $derived(updates.found!);
-  const busy = $derived(updates.progress !== null);
   const sections = $derived(
     notesFromRelease(u.notes)
       .split(/\n\s*\n/)
@@ -21,11 +20,11 @@
   const mb = $derived(u.size ? (u.size / 1048576).toFixed(1) : '');
 
   function close() {
-    if (!busy) updates.found = null;
+    updates.open = false;
   }
 </script>
 
-<Dialog title={t('update.title')} onclose={close} onapply={() => void installUpdate()} applyLabel={t('update.now')} applyDisabled={busy} closeLabel={t('update.later')} width={560} height={560}>
+<Dialog title={t('update.title')} onclose={close} onapply={() => void installUpdate()} applyLabel={t('update.now')} closeLabel={t('update.later')} width={560} height={560}>
   <div class="upd">
     <p class="head">{t('update.available', { v: u.version, cur: u.current })}</p>
     <div class="list">
@@ -39,12 +38,7 @@
         <p>{t('update.noNotes')}</p>
       {/each}
     </div>
-    {#if busy}
-      <div class="bar" role="progressbar" aria-valuenow={Math.round((updates.progress ?? 0) * 100)} aria-valuemin={0} aria-valuemax={100}>
-        <div style:width="{(updates.progress ?? 0) * 100}%"></div>
-      </div>
-      <p class="hint">{t('update.downloading', { p: Math.round((updates.progress ?? 0) * 100) })}</p>
-    {:else if updates.error}
+    {#if updates.error}
       <p class="err">{t(updates.error)}</p>
     {:else}
       <p class="hint">{t('update.hint', { mb })}</p>
@@ -93,17 +87,6 @@
     padding-left: 18px;
     line-height: 1.6;
     color: var(--ui-text-dim);
-  }
-  .bar {
-    height: 8px;
-    border-radius: 4px;
-    background: var(--ui-border);
-    overflow: hidden;
-  }
-  .bar div {
-    height: 100%;
-    background: var(--ui-accent);
-    transition: width 0.15s;
   }
   .hint,
   .err {

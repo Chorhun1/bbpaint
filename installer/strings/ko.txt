@@ -43,3 +43,5 @@ versionNewer=더 새로운 {old} 버전이 이미 설치되어 있습니다
 updating=BBPAINT 업데이트 중
 updated=업데이트 완료
 updatedText=BBPAINT를 {new} 버전으로 업데이트했습니다. 설치 위치는 다음과 같습니다.
+autoRelaunch={new} 버전으로 bbpaint를 다시 엽니다
+retry=다시 시도
